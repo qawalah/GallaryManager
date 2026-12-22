@@ -3,9 +3,9 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
-## Unreleased
+## 4.0.1 - 2026-12-22
 
-First-time setup, on Windows and on the NAS.
+First-time setup, on Windows and on the NAS, and a new icon.
 
 ### Added
 
@@ -16,6 +16,7 @@ First-time setup, on Windows and on the NAS.
 
 ### Changed
 
+- **A new app icon**: one photo drawn up between two folders.
 - **Checklist** calls a part that was never set up "Optional", not "Worth a
   look", so what is left as a warning is one.
 - **The NAS compose file has one line to edit**, down from two that had to
