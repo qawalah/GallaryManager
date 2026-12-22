@@ -69,15 +69,10 @@ function foldOnly(key){
 
 /* A folder on this board is a folder in the grid - the same files, by the same
    index - so pressing it goes there rather than opening a second way of
-   looking at the same thing. Folder view, and straight to that heading. */
-async function showFolder(path){
+   looking at the same thing. */
+function showFolder(path){
   if (typeof closeMenu === "function") closeMenu();
-  FILTER = {};
-  ALBUM = "";
-  VIEWBY = "folder";
   try{ localStorage.setItem("pm-viewby", "folder"); }catch(e){}
-  goScreen("photos");
-  for (let wait = 0; wait < 40 && !GROUPS.length; wait++)
-    await new Promise(r => setTimeout(r, 50));
-  if (GROUPS.some(g => g.key === path)) jumpGroup(path);
+  /* With everything below it, which is what the board counted. */
+  goScreen("photos", {filter: {}, album: "", by: "folder", where: path, deeper: true});
 }

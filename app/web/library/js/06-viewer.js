@@ -10,7 +10,7 @@
 let INFO = {tab: "details", path: "", data: null};
 
 function openShot(path){
-  peek(path, SHOTS.map(s => s.path));
+  peek(path, (SCREEN === "home" ? HOMESHOTS : SHOTS).map(s => s.path));
   infoOpen(wantsInfo());
   // The panel follows the viewer rather than being told once - see the wrapper
   // around `viewerShow` at the bottom of this file. Telling it here as well

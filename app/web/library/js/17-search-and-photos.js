@@ -15,7 +15,9 @@ const READS_INDEX = "Photos reads the library index. Search reads the folders "
    point of going to Search is usually to pick a folder first. */
 function searchInstead(){
   const box = document.getElementById("filters");
-  const ask = {};
+  const album = ALBUM && ALBUMS.find(a => a.key === ALBUM);
+  const ask = Object.assign({}, album ? album.ask : {}, unseenAsks(FILTER));
+  if (FILTER.name) ask.name = FILTER.name;
   if (box) box.querySelectorAll("[data-f]").forEach(el => {
     const v = String(el.value || "").trim();
     if (v) ask[el.dataset.f] = v;
@@ -49,22 +51,30 @@ function searchedFolders(){
              : [];
 }
 
-/* From a search to Photos, with the same criteria as the grid's filter. The
-   folders stay behind: the grid is the whole library, which is why the button
-   is only offered when the search was inside it. */
+/* From a search to Photos, with the same criteria as the grid's filter. One
+   folder goes along, with everything below it. Several cannot, because the grid
+   stands in one place, and the button says so. */
+function searchedOne(){
+  const folders = searchedFolders();
+  const same = p => String(p || "").replace(/[\\/]+$/, "");
+  return folders.length === 1 && same(folders[0]) !== same(TREES.library)
+    ? same(folders[0]) : "";
+}
+
 function showInPhotos(){
   const ask = typeof searchNow === "function" ? searchNow() : {};
   delete ask.folders;
-  FILTER = {};
+  const filter = {}, one = searchedOne();
   for (const [k, v] of Object.entries(ask))
-    if (v !== "" && v != null && v !== false) FILTER[k] = v === true ? "1" : String(v);
-  ALBUM = "";
-  if (typeof VIEWBY !== "undefined" && VIEWBY === "folder") VIEWBY = "date";
-  goScreen("photos");
+    if (v !== "" && v != null && v !== false) filter[k] = v === true ? "1" : String(v);
+  goScreen("photos", one
+    ? {filter: filter, album: "", by: "folder", where: one, deeper: true}
+    : {filter: filter, album: "", by: "date"});
 }
 
 function showInPhotosButton(){
   if (!underLibrary(searchedFolders())) return "";
   return `<button class="ghost" id="showinphotos" onclick="showInPhotos()"
-    >${icon("photos")} Show in Photos</button>`;
+    >${icon("photos")} ${esc(searchedFolders().length > 1
+      ? S.showInPhotosAll : S.showInPhotos)}</button>`;
 }

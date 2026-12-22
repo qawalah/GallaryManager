@@ -921,6 +921,9 @@ class Job:
             # pay for it, and the next refresh reads only what actually moved.
             try:
                 from core import catalogue as _cat
+                # What moved is known to the file, so Photos has it at once.
+                # What was rewritten where it lies is for the next pass.
+                _cat.changed(moves=getattr(self.result, "moves", None) or ())
                 _cat.touch()
             except Exception:                          # noqa: BLE001
                 pass
@@ -1630,8 +1633,10 @@ class Handler(BaseHTTPRequestHandler):
             by = str(flat.pop("by", "date") or "date")
             flat.pop("t", None)
             try:
-                ask = _b.album_ask(album) if album else (
-                    _find.from_dict(flat) if flat else None)
+                ask = _find.from_dict(flat) if flat else None
+                # An album narrowed: the search box and Filters work inside it.
+                if album:
+                    ask = _b.within_album(album, ask)
             except _find.Refused as bad:
                 return self._json({"error": str(bad)}, 400)
             return self._json(
@@ -2534,8 +2539,15 @@ class Handler(BaseHTTPRequestHandler):
                            "missing": missing})
 
     def _photo_edit(self):
-        """One change to one photo, from the viewer. Same fence as everything."""
-        from core import quickedit as QE
+        """One change to one photo, from the viewer. Same fence as everything.
+
+        The answer carries the index's own count of changes: the page has
+        already drawn this one, so it must not take the count going up for news.
+        """
+        from core import catalogue as _cat, quickedit as QE
+
+        def said(out):
+            return self._json(dict(out, changes=_cat.shared().changes))
         try:
             body = self._body()
         except ValueError:
@@ -2546,7 +2558,7 @@ class Handler(BaseHTTPRequestHandler):
             moves = [m for m in (body.get("moves") or [])
                      if isinstance(m, list) and len(m) == 2
                      and path_allowed(str(m[0])) and path_allowed(str(m[1]))]
-            return self._json(QE.undo(moves))
+            return said(QE.undo(moves))
         if not path_allowed(path):
             return self._json({"error": "outside the allowed folders"}, 403)
         value = body.get("value")
@@ -2576,7 +2588,7 @@ class Handler(BaseHTTPRequestHandler):
                              details=[f"{m[0]}  ->  {m[1]}" for m in out["moves"]]
                              + [f"{k}: left where it is - its share has no "
                                 f"Recycle Bin" for k in out.get("kept", [])])
-                return self._json(out)
+                return said(out)
             if do == "unlocate":
                 out = QE.unlocate(path)
                 from core import runlog
@@ -2584,19 +2596,19 @@ class Handler(BaseHTTPRequestHandler):
                                details=[f"location removed from {os.path.basename(path)}"
                                         f" and {out.get('copies', 1) - 1} copy(s)"])
                 runlog.record("unlocate", {"photo": path}, res)
-                return self._json(out)
+                return said(out)
             if do == "rename":
                 from core import filesops
                 try:
                     got = filesops.rename(path, str(body.get("name") or ""))
                     record_moves("rename", {"folder": os.path.dirname(path)},
                                  got.get("moves"))
-                    return self._json(got)
+                    return said(got)
                 except filesops.Refused as exc:
                     return self._json({"error": str(exc)}, 409)
             if do not in acts:
                 return self._json({"error": f"nothing called {do!r}"}, 400)
-            return self._json(acts[do](path, value))
+            return said(acts[do](path, value))
         except QE.Refused as exc:
             return self._json({"error": str(exc)}, 409)
         except Exception as exc:                       # noqa: BLE001
@@ -2630,7 +2642,7 @@ class Handler(BaseHTTPRequestHandler):
                 if refused:
                     return self._json({"error": refused, "busy": True}, 409)
                 job.started = True
-            threading.Thread(target=job.run, daemon=True).start()
+            threading.Thread(target=run_then_look, args=(job,), daemon=True).start()
             return self._json(job.state())
         except Exception:                          # noqa: BLE001
             return self._json({"error": traceback.format_exc(limit=4)}, 500)
@@ -2781,6 +2793,16 @@ def automation_loop(stop=None) -> None:
 # Set when Setup is saved, so the index loop looks at once rather than on its
 # next minute.
 INDEX_NUDGE = threading.Event()
+# Set when a run somebody pressed the button for has ended. They are about to go
+# and look at what it did, so the pass starts now and not on the minute. A flow
+# does not set it: six steps would be six passes.
+INDEX_DUE = threading.Event()
+
+
+def run_then_look(job) -> None:
+    job.run()
+    INDEX_DUE.set()
+    INDEX_NUDGE.set()
 
 
 def index_loop(every: int = 60, glance: float = 2.0) -> None:
@@ -2812,7 +2834,7 @@ def index_loop(every: int = 60, glance: float = 2.0) -> None:
         now = _s.stamp()
         if now != stamp:
             stamp, look = now, True
-        due = waited >= every
+        due = waited >= every or INDEX_DUE.is_set()
         if not (look or due):
             continue
         if due:
@@ -2822,8 +2844,10 @@ def index_loop(every: int = 60, glance: float = 2.0) -> None:
             # next glance takes it.
             if look_at_index(due) not in ("busy", "stopped"):
                 look = False
+                INDEX_DUE.clear()
         except Exception:                              # noqa: BLE001
             look = False
+            INDEX_DUE.clear()
 
 
 def follow_setup() -> None:

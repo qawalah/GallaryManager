@@ -196,6 +196,7 @@ async function albumMake(ask, was){
   if (!box) return;
   if (!box.hidden && !ask){ box.hidden = true; return; }
   ask = ask || {};
+  ALBUMHAS = unseenAsks(ask);
   await loadChoices();
   box.hidden = false;
   box.innerHTML = `<div class="card"><b>${was ? "Change this album" : "A new album"}</b>
@@ -216,8 +217,12 @@ async function albumMake(ask, was){
   if (was) albumTry();
 }
 
+/* What the album asks that the form has no box for: a place, mostly. Saving an
+   album made from a pin used to drop the pin. */
+let ALBUMHAS = {};
+
 function albumAsk(){
-  const out = {};
+  const out = Object.assign({}, ALBUMHAS);
   document.querySelectorAll("#albumasks [data-a]").forEach(el => {
     const v = String(el.value || "").trim();
     if (v) out[el.dataset.a] = v;

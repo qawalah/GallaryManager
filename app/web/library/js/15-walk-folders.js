@@ -23,10 +23,10 @@ async function loadInside(reset){
   if (LOADING && !reset) return;           // the same rule as loadShots
   const my = ++SHOTREQ;
   LOADING = true;
-  if (reset){ SHOTS = []; OFFSET = 0; MORE = true; pickClear(true); }
+  if (reset) gridReset();
   const tiles = document.getElementById("tiles");
-  if (tiles && reset) tiles.innerHTML = reading();
-  const bits = [`offset=${OFFSET}`, `limit=240`,
+  if (tiles && reset && !LANDAT) tiles.innerHTML = reading();
+  const bits = [`offset=${OFFSET}`, `limit=${gridPage()}`,
                 `deep=${DEEPER ? 1 : 0}`,
                 WHERE ? "path=" + encodeURIComponent(WHERE) : ""];
   for (const [k, v] of Object.entries(FILTER))
@@ -36,11 +36,13 @@ async function loadInside(reset){
   catch(e){
     if (my !== SHOTREQ) return;
     LOADING = false;
+    LANDAT = null;
     if (tiles && reset) tiles.innerHTML = couldNotReach("");
     return;
   }
   if (my !== SHOTREQ) return;
   if (got.error){
+    LANDAT = null;
     if (tiles) tiles.innerHTML = couldNotReach(got.error);
     LOADING = false;
     return;
@@ -52,8 +54,8 @@ async function loadInside(reset){
   drawHideChip();
   TOTAL = got.total || 0;
   SHOTS = reset ? (got.items || []) : SHOTS.concat(got.items || []);
-  OFFSET = SHOTS.length;
-  MORE = SHOTS.length < TOTAL;
+  OFFSET = BASE + SHOTS.length;
+  MORE = OFFSET < TOTAL;
   LOADING = false;
   /* The month rail belongs to the timeline. Standing in a folder, the months
      of the whole library are not a way to anywhere. */
@@ -62,6 +64,7 @@ async function loadInside(reset){
   drawWhere();
   drawWall();
   drawShots();
+  gridLand();
   watchBottom();
 }
 

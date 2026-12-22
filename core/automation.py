@@ -179,6 +179,20 @@ def fingerprint(root: str, deep: bool = True) -> Look:
                 seconds=time.time() - began)
 
 
+def look_at(folders, deep: bool = True) -> Look:
+    """One look at everything a step watches: usually one tree, sometimes the
+    several folders typed into it. All of them have to be there."""
+    looks = [fingerprint(f, deep=deep) for f in folders] or [Look(there=False)]
+    if len(looks) == 1:
+        return looks[0]
+    there = all(one.there for one in looks)
+    return Look(mark="|".join(one.mark for one in looks) if there else "",
+                files=sum(one.files for one in looks),
+                folders=sum(one.folders for one in looks),
+                newest=max(one.newest for one in looks),
+                seconds=sum(one.seconds for one in looks), there=there)
+
+
 def changed(key: str, look: Look, state: dict | None = None) -> bool:
     """Is this different from the last time that step looked?
 

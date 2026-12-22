@@ -124,6 +124,44 @@ class WhatAStepWatches(Flows):
         self.assertEqual(F.watched_key(Bare()), "")
 
 
+    def test_a_box_for_several_folders_is_watched_like_any_other(self):
+        """Sort into folders and Tag photos have one. A flow with either was
+        saved, switched on, and never did anything."""
+        for name in ("bydate", "tags"):
+            self.assertEqual(F.watched(R.get(name))[0], [self.lib], name)
+        self.assertEqual(F.watched(R.get("delfolder")), ([], ""))
+
+    def test_a_step_with_its_own_folders_watches_those(self):
+        step = F.Step(id="s", task="bydate",
+                      opts={"folder": self.inbox + "\n" + self.dev})
+        self.assertEqual(F.watched(R.get("bydate"), step),
+                         ([self.inbox, self.dev], "Exports, Develop"))
+        step.watch = "previews"
+        self.assertEqual(F.watched(R.get("bydate"), step)[0], [self.prev])
+
+    def test_and_runs_when_one_of_them_changes(self):
+        from app.tasks import automation as AT
+        step = F.Step(id="s", task="bydate", do="run", opts={
+            "folder": self.inbox, "into": self.lib})
+        flow = F.Flow(id="new", name="New photos", on=True, steps=[step])
+        self.assertIn("nothing to do", AT.one_pass(flow)[0]["said"])
+        shutil.copy(os.path.join(FIX, "plain.jpg"), self.inbox)
+        got = AT.one_pass(flow)[0]
+        self.assertTrue(got["ran"], got)
+        self.assertEqual(os.listdir(self.inbox), [])
+        with open(os.path.join(self.lib, "mine.txt"), "w"):
+            pass
+        AT.one_pass(flow)
+        self.assertIn("nothing has changed", AT.one_pass(flow)[0]["said"])
+
+    def test_no_folder_at_all_says_where_to_choose_one(self):
+        from app.tasks import automation as AT
+        flow = F.Flow(id="x", name="x", on=True,
+                      steps=[F.Step(id="s", task="delfolder", do="run")])
+        self.assertIn("choose one in this step's Settings",
+                      AT.one_pass(flow)[0]["said"])
+
+
 class TheOrderIsTheChain(Flows):
     def test_each_step_keeps_its_own_mark_when_it_is_moved(self):
         """The marks are filed by the step's identity, not its position - or

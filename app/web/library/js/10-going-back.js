@@ -24,11 +24,13 @@ function hereNow(){
     return {kind: "feature", name: (typeof CURRENT === "object" && CURRENT
                                     ? CURRENT.name : ""), fam: TOOLFAM};
   return {kind: "screen", name: SCREEN, album: ALBUM, fam: TOOLFAM,
-          filter: Object.assign({}, FILTER), by: VIEWBY};
+          filter: Object.assign({}, FILTER), by: VIEWBY, where: WHERE,
+          deeper: DEEPER, at: SCREEN === "photos" ? gridSpot() : null};
 }
 
 function sameSpot(a, b){
-  try{ return JSON.stringify(a) === JSON.stringify(b); }
+  const place = s => JSON.stringify(Object.assign({}, s, {at: null}));
+  try{ return place(a) === place(b); }
   catch(e){ return false; }
 }
 
@@ -88,11 +90,11 @@ function stepBack(){
   GOINGBACK = true;
   try{
     if (spot.kind === "feature" && spot.name) show(spot.name);
-    else goScreen(spot.name, {filter: spot.filter || {}, album: spot.album || "",
-                              fam: spot.fam || ""});
-    if (spot.by && spot.by !== VIEWBY && spot.kind !== "feature"){
-      VIEWBY = spot.by;
-      if (SCREEN === "photos") drawPhotos();
+    else {
+      LANDAT = spot.at || null;
+      goScreen(spot.name, {filter: spot.filter || {}, album: spot.album || "",
+                           fam: spot.fam || "", by: spot.by, where: spot.where,
+                           deeper: spot.deeper});
     }
   } finally {
     GOINGBACK = false;

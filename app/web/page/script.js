@@ -1862,7 +1862,9 @@ function editable(path){
 
 function peek(path, list){
   VIEW.list = (Array.isArray(list) && list.length) ? list.slice() : [path];
-  VIEW.at = Math.max(0, VIEW.list.indexOf(path));
+  /* Not in the list it came with: a list of one, never the list's first. */
+  if (VIEW.list.indexOf(path) < 0) VIEW.list = [path];
+  VIEW.at = VIEW.list.indexOf(path);
   if (!document.getElementById("viewer")){
     overlaySaved();
     viewerBuild();
@@ -2028,6 +2030,7 @@ function viewerClose(){
   if (v) v.remove();
   document.body.classList.remove("viewing");
   if (VIEW.unhold){ const let_go = VIEW.unhold; VIEW.unhold = null; let_go(); }
+  if (GRIDBEHIND) gridTouched();
   /* The toast is NOT cancelled here, and that is a real bug fixed: deleting the
      last photograph closes the viewer, and closing it used to clear the timer
      that hides the "Deleted - Undo" line. So the one toast you most want to be
@@ -2642,6 +2645,7 @@ async function viewerRename(path){
   delete VABOUT[path];
   toast(got.sidecars ? say("renamedWithSidecars", {n: got.sidecars}) : "Renamed", 3000);
   viewerShow(0);
+  gridTouched();
   if (document.getElementById("fileman")) fmRefresh();
 }
 
@@ -2678,8 +2682,10 @@ async function viewerSend(body, it, undoTo){
       headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
     const got = await r.json();
     if (!r.ok || got.error) throw new Error(got.error || "it did not save");
+    gridTouched();
     if (it && got.path){
       it.stars = got.stars; it.colour = got.colour; it.tags = got.tags;
+      it.fresh = true;
       if (viewerPath() === got.path) viewerDraw(); else tileRefresh(it);
       if (got.failed && got.failed.length) toast("Saved, but: " + got.failed[0]);
       else if (got.copies > 1) toast(`Saved to ${got.copies} copies`, 1400);
@@ -2750,6 +2756,7 @@ async function viewerDelete(){
     const said = await back.json().catch(() => ({}));
     VIEW.list.splice(Math.min(at, VIEW.list.length), 0, path);
     toast(said.restored ? "Put back" : "Could not put it back", 2500);
+    gridTouched();
     if (document.getElementById("viewer")){ VIEW.at = Math.min(at, VIEW.list.length - 1); viewerShow(0); }
   });
   if (!VIEW.list.length){ viewerClose(); return; }
@@ -2794,6 +2801,7 @@ function tileRefresh(it){
                              tags: it.tags || []};
   });
   if (document.getElementById("fileman")) drawFiles();
+  gridMark(it);
 }
 
 function tileRemove(path){
@@ -2803,6 +2811,7 @@ function tileRemove(path){
     pane.sel = pane.sel.filter(x => x !== path);
     if (pane.marks) delete pane.marks[path];
   });
+  gridDrop(path);
   if (document.getElementById("fileman")) drawFiles();
 }
 
@@ -2995,6 +3004,14 @@ addEventListener("keydown", e => {
   if (!document.getElementById("viewer")) return;
   if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   const k = e.key;
+  /* With a menu open the keys belong to it. Tags open and a word typed at it
+     used to rate the photo, and Backspace put it in the Recycle Bin. */
+  const menu = document.querySelector("#viewer .vpop:not([hidden])");
+  if (menu && k !== "Escape"){
+    if (menu.id === "vtagpop" && !e.ctrlKey && !e.metaKey && !e.altKey)
+      document.getElementById("vtagin").focus();
+    return;
+  }
   if (clipKey(k)){ e.preventDefault(); return; }
   if (k === "ArrowRight"){ viewerStep(1); }
   else if (k === "ArrowLeft"){ viewerStep(-1); }
@@ -7470,8 +7487,9 @@ function stepCard(f, i, s, j){
       <span class="stepn">${j + 1}</span>
       <span class="steptitle">${esc(s.title)}${s.missing
         ? ` <span class="bad">(no such tool any more)</span>` : ""}</span>
-      <span class="note">watches ${esc(s.watches_label || "-")}${
-        s.watches_path ? "" : " - not set up in Setup"}</span>
+      <span class="note">${esc(!s.watches_label ? S.stepNoFolder
+        : say(s.watches_path ? "stepWatches" : "stepNotSetUp",
+              {tree: s.watches_label}))}</span>
       <span class="stepacts">
         <button class="ghost" onclick="moveStep(${i},${j},-1)"
           ${j === 0 || lock ? "disabled" : ""}
@@ -8168,6 +8186,7 @@ async function poll(){
     if (here) markRows(s);
     const box = SEEN[WATCH.task] || (SEEN[WATCH.task] = {});
     box.done = s;
+    indexSoon();
     if (here) finish(s);
     // if you are elsewhere, box.done is what show() finishes the card with
     WATCH = null;

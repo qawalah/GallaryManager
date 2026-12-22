@@ -3,6 +3,34 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.0.4 - 2026-12-22
+
+What one screen does now shows on the others.
+
+### Fixed
+
+- **A star, colour, tag, rename, delete or Undo shows in Photos at once**, on
+  the photo, in the side panel, in filters, albums and counts. It took up to six
+  minutes, and a photo then moved kept its old stars for good.
+- Photos catches up after any run without being left and reopened. It keeps
+  your scroll position and your selection.
+- **A person, a place or a filter shows the whole library**, not the last folder
+  Photos stood in. A folder on Home opens that folder, with all below it.
+- Search in one folder, then Show in Photos, stays in that folder.
+- Filters and the search box now work inside an album. The Filters panel keeps
+  what it has no box for, such as a place, and shows it as a chip.
+- Editing an album made from a place keeps the place. Search a folder instead
+  takes the album and the search text with it.
+- A kept search or album of unrated photos is no longer kept as every photo.
+- **A selection in several folders** sent to a tool that takes one says which
+  one it has, and offers the others.
+- **Typing in Tags no longer rates or deletes the photo.** On a phone, the menu
+  in the viewer no longer sits under the stars.
+- Home's Latest opens the photo you pressed.
+- Back to a tool finds its form and its list as you left them.
+- **A flow with Sort into folders or Tag photos now runs.** A step with folders
+  of its own watches those. A step with none says where to choose one.
+
 ## 4.0.3 - 2026-12-22
 
 No more ways to lose something, a sample library worth learning on, and a limit

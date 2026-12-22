@@ -29,6 +29,7 @@ import os
 import threading
 import time
 from collections import OrderedDict
+from dataclasses import dataclass
 
 # How close two photographs must be to be one pin on the map, in degrees, at
 # each zoom. Rounded rather than clustered properly on purpose: a real
@@ -85,6 +86,17 @@ def is_hidden(path: str, folders=None) -> bool:
     return False
 
 
+@dataclass(frozen=True)
+class Both:
+    """Two searches a photo must answer to: an album, and what narrows it.
+
+    Not one search made of the two, because they can ask the same thing twice:
+    the album "tag: travel" narrowed to the tag Sara wants both.
+    """
+    first: object
+    second: object
+
+
 def matching(cat, ask=None, kinds_default: bool = True, show_all: bool = False) -> list:
     """(sort key, path) for everything that matches, newest first.
 
@@ -93,6 +105,10 @@ def matching(cat, ask=None, kinds_default: bool = True, show_all: bool = False) 
     grid, and a timeline showing both shows everything twice.
     """
     from . import find
+    if isinstance(ask, Both):
+        also = {path for _k, path in matching(cat, ask.second, kinds_default, show_all)}
+        return [row for row in matching(cat, ask.first, kinds_default, show_all)
+                if row[1] in also]
     rows = cat.rows()
     hide = [] if show_all else hidden_folders()
     if ask is None:
@@ -1175,6 +1191,8 @@ def albums(cat, show_all: bool = False) -> list:
     # ones, the ones you made and the ones made out of your tags all answer to
     # the same button. An album is a question; putting it away is declining to
     # ask it, and the question is still there to be asked again.
+    for one in out:
+        one["ask"] = _find._clean(album_ask(one["key"]))     # for Search
     away = hidden_albums()
     if away and not show_all:
         out = [a for a in out if a["key"] not in away]
@@ -1234,6 +1252,21 @@ def album_ask(key: str):
             if name == key[5:]:
                 return find.from_dict(ask)
     return find.Ask()
+
+
+def within_album(key: str, ask=None):
+    """An album's search, narrowed by another when there is one."""
+    from dataclasses import replace
+    from . import find
+    album = album_ask(key)
+    if ask is None or ask == find.Ask():
+        return album
+    # RAWs are left out unless asked for, and one of the two asking is enough.
+    if album.kinds and not ask.kinds:
+        ask = replace(ask, kinds=album.kinds)
+    elif ask.kinds and not album.kinds:
+        album = replace(album, kinds=ask.kinds)
+    return Both(album, ask)
 
 
 # ---------------------------------------------------------------- the people
