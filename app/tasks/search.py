@@ -78,7 +78,7 @@ def _ask_from(opts) -> find.Ask:
         "located": opts.get("located"), "country": opts.get("country"),
         "city": opts.get("city"), "name": opts.get("name"),
         "text": opts.get("text"),
-        "kinds": [kinds] if kinds else [],
+        "kinds": [kinds] if kinds else list(find.PHOTOS),
         "missing": opts.get("missing"),
     })
 
@@ -148,7 +148,7 @@ def plan(opts, progress=None) -> Plan:
                        f"{found.matched - len(found.hits[:SHOW]):,} more matched. "
                        f"Narrow it to see every one.")
     for why, n in sorted(found.unanswerable.items(), key=lambda kv: -kv[1]):
-        p.skipped.append((f"{n:,} photograph(s)",
+        p.skipped.append((f"{n:,} photo(s)",
                           f"{why} - so they could not answer this search either "
                           f"way, and are neither in nor out"))
     if not found.hits:
@@ -255,13 +255,13 @@ register(Task(
                help="The lowest ISO to include. Blank means no lower limit."),
         Number("iso_to", "ISO to", default="", group="Exposure",
                help="The highest ISO to include. Blank means no upper limit."),
-        Option("faster_than", "Shutter faster than", default="",
+        Option("faster_than", "Slowest shutter speed", default="",
                group="Exposure",
-               help="Only shutter speeds faster than this, written as a "
+               help="Only this shutter speed or faster, written as a "
                     "camera shows it: 1/250, or 2 for two seconds. Blank "
                     "means no limit."),
-        Option("slower_than", "Shutter slower than", default="", group="Exposure",
-               help="Only shutter speeds slower than this, written as a "
+        Option("slower_than", "Fastest shutter speed", default="", group="Exposure",
+               help="Only this shutter speed or slower, written as a "
                     "camera shows it: 1/30, or 2 for two seconds. Blank "
                     "means no limit."),
 

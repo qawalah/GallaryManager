@@ -77,6 +77,10 @@ def plan(opts) -> Plan:
     if os.path.realpath(library) == os.path.realpath(raw_root):
         p.blocked = "The library and the RAW tree are the same folder."
         return p
+    if under(raw_root, library) or under(library, raw_root):
+        p.blocked = ("The RAW tree is inside the library, or the other way round. "
+                     "They have to be separate trees for one to mirror the other.")
+        return p
 
     lib_walk = walk.walk(library)
     raw_walk = walk.walk(raw_root)
@@ -272,8 +276,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("RAWs moved", f"{result.done:,}"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
-    if not result.details:
-        result.details.append("Every RAW is now beside where its JPEG lives.")
+    result.close("Every RAW is now beside where its JPEG lives.")
     return result
 
 
@@ -285,6 +288,7 @@ register(Task(
     undo="Only the position changes - nothing leaves the RAW tree.",
     reads=('library', 'raw'),
     moves_to=('raw',),
+    within=True,
     title="Re-mirror RAWs",
     summary="Moves RAW files within the RAW tree so it matches the library's "
             "current shape.",

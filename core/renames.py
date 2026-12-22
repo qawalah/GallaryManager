@@ -41,6 +41,9 @@ from .paths import companions, mirror, relative_under, skip_folder, under
 from .photo import kind
 
 CAP = 3000
+# Names a PC will not open, whatever comes after the dot.
+RESERVED = ({"CON", "PRN", "AUX", "NUL"} | {f"COM{n}" for n in range(1, 10)}
+            | {f"LPT{n}" for n in range(1, 10)})
 BAD = '\\/:*?"<>|'
 HIDDEN_START = (".", "@", "#")
 TREES = ("library", "raw", "previews", "video", "develop", "inbox")
@@ -186,9 +189,39 @@ def trouble(name: str) -> str:
         return "a name cannot end with a full stop"
     if name.startswith(HIDDEN_START):
         return "a name starting with . @ or # is hidden - the app skips those"
-    if len(name) > 200:
-        return "that is too long for a folder name"
+    if len(name) > 200 or len(name.encode("utf-8", "replace")) > 240:
+        return "that is too long for a name"
+    if name.split(".")[0].strip().upper() in RESERVED:
+        return "Windows keeps that name for itself"
     return ""
+
+
+def lost_ending(path: str, name: str) -> str:
+    """Why this new name would stop the app knowing the file, or ""."""
+    if os.path.isdir(path):
+        return ""
+    ext = os.path.splitext(path)[1]
+    if ext and kind(path) != "other" and kind(name) != kind(path):
+        return f"it needs its ending, {ext}, or the app no longer knows the file"
+    return ""
+
+
+def tree_at(path: str) -> str:
+    """The Setup folder this is, or holds, or "". Those are not renamed, moved or
+    deleted from a file list: Setup would go on pointing at nothing."""
+    saved = S.load()
+    here = os.path.abspath(path)
+    for key in TREES:
+        root = str(saved[key] or "").strip()
+        if root and os.path.isdir(here) and under(os.path.abspath(root), here):
+            return root
+    return ""
+
+
+def in_setup(path: str) -> str:
+    root = tree_at(path)
+    return (f"it is, or holds, a folder Setup points at ({root}). Change it in "
+            f"Setup first" if root else "")
 
 
 def check(wanted) -> dict:
@@ -209,7 +242,8 @@ def check(wanted) -> dict:
         elif name == was:
             row["same"] = True
         else:
-            row["problem"] = trouble(name)
+            row["problem"] = (trouble(name) or lost_ending(path, name)
+                              or in_setup(path))
         rows.append(row)
         if row["problem"] or row.get("same"):
             continue

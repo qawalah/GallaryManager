@@ -36,7 +36,7 @@ from . import perms
 from . import sidecar as sc
 from . import tags as tagread
 from .photo import kind
-from .replace import replace_file
+from .replace import write_over
 
 XP_KEYWORDS = 0x9C9E
 
@@ -56,26 +56,27 @@ def _bag(keywords) -> str:
     return f"<dc:subject><rdf:Bag>{items}</rdf:Bag></dc:subject>"
 
 
-def packet_with(text: str, keywords) -> str:
+def packet_with(text: str, keywords, added=()) -> str:
     """An XMP packet carrying these keywords - editing one if there is one."""
-    block = _bag(keywords)
-    if not text.strip():
-        return _PACKET.format(body=block)
-    if _BAG.search(text):
-        return _BAG.sub(lambda _m: block, text, count=1)
+    flat, levels = sc.sorted_words(text, keywords, added)
+    block = _bag(flat)
     m = _DESC.search(text)
-    if not m:
-        return _PACKET.format(body=block)
-    head = m.group(0)
-    if "xmlns:dc=" not in head:
-        closing = "/>" if m.group(1) else ">"
-        head = head[:-len(closing)] + ' xmlns:dc="http://purl.org/dc/elements/1.1/"' \
-            + closing
-    if m.group(1):
-        head = head[:-2].rstrip() + ">"
-        return (text[:m.start()] + head + block + "</rdf:Description>"
-                + text[m.end():])
-    return text[:m.start()] + head + block + text[m.end():]
+    if _BAG.search(text):
+        text = _BAG.sub(lambda _m: block, text, count=1)
+    elif not m:
+        text = _PACKET.format(body=block)
+    else:
+        head = m.group(0)
+        if "xmlns:dc=" not in head:
+            closing = "/>" if m.group(1) else ">"
+            head = head[:-len(closing)] \
+                + ' xmlns:dc="http://purl.org/dc/elements/1.1/"' + closing
+        if m.group(1):
+            text = (text[:m.start()] + head[:-2].rstrip() + ">" + block
+                    + "</rdf:Description>" + text[m.end():])
+        else:
+            text = text[:m.start()] + head + block + text[m.end():]
+    return sc.with_levels(text, levels)
 
 
 def _replace_segment(buf: bytes, marker: int, payload: bytes,
@@ -98,7 +99,7 @@ def _replace_segment(buf: bytes, marker: int, payload: bytes,
     return buf[:insert_at] + head + payload + buf[insert_at:]
 
 
-def write_xmp_keywords(path: str, keywords) -> bool:
+def write_xmp_keywords(path: str, keywords, added=()) -> bool:
     """Put a keyword list into a JPEG's XMP packet. True when the file changed."""
     with open(path, "rb") as fh:
         original = fh.read()
@@ -107,14 +108,14 @@ def write_xmp_keywords(path: str, keywords) -> bool:
     # From the bytes in hand, not a header read: a packet past the first
     # quarter megabyte was read as none, and a fresh one then replaced it.
     was = jpegseg.packet_to_edit(original)
-    body = packet_with(was, keywords).encode("utf-8")
+    body = packet_with(was, keywords, added).encode("utf-8")
     payload = jpegseg.XMP_NS + b"\x00" + body
     rewritten = _replace_segment(original, 0xE1, payload,
                                  lambda d: d.startswith(jpegseg.XMP_NS))
     return _save(path, original, rewritten)
 
 
-def write_xp_keywords(path: str, keywords) -> bool:
+def write_xp_keywords(path: str, keywords, added=()) -> bool:
     """Put a keyword list into EXIF's XPKeywords, where Explorer's Tags box looks.
 
     UTF-16LE, semicolon separated, NUL terminated, and typed as a list of BYTEs -
@@ -126,6 +127,9 @@ def write_xp_keywords(path: str, keywords) -> bool:
     already there are copied verbatim, and every offset inside them still counts
     from the same place, so nothing else in the block has to be understood.
     """
+    # Windows has one flat list, so a hierarchy ("Travel|Italy|Rome") stays in the
+    # XMP, where it means something.
+    keywords = sc.sorted_words(jpegseg.xmp_packet(path), keywords, added)[0]
     text = ";".join(sc._CONTROL.sub("", str(k)).strip()
                     for k in keywords if str(k).strip())
     value = text.encode("utf-16-le") + b"\x00\x00"
@@ -145,11 +149,20 @@ def write_xp_keywords(path: str, keywords) -> bool:
     entries_at = ifd0 + 2
     next_ifd = t.u32(entries_at + count * 12)
 
-    keep = [(t.u16(entries_at + e * 12),
-             tiff[entries_at + e * 12:entries_at + e * 12 + 12])
-            for e in range(count) if t.u16(entries_at + e * 12) != XP_KEYWORDS]
+    keep, was_at, was_long = [], 0, 0
+    for e in range(count):
+        at_entry = entries_at + e * 12
+        if t.u16(at_entry) != XP_KEYWORDS:
+            keep.append((t.u16(at_entry), tiff[at_entry:at_entry + 12]))
+        elif t.u32(at_entry + 4) > 4:
+            was_at, was_long = t.u32(at_entry + 8), t.u32(at_entry + 4)
     if not text and len(keep) == count:
         return False
+    # Our own last edit is taken off the end first. Appending after it every time
+    # grew the block by a list a tag, until the photo could take no more.
+    table = entries_at + count * 12 + 4
+    if len(tiff) in (table, was_at + was_long) and was_at in (0, table):
+        tiff = tiff[:ifd0]
     if not text:
         value = b""
     elif len(value) <= 4:
@@ -202,10 +215,7 @@ def _save(path: str, original: bytes, rewritten: bytes) -> bool:
     if rewritten == original:
         return False
     stamp, acl = os.stat(path), perms.xattrs_of(path)
-    tmp = path + ".tagtmp"
-    with open(tmp, "wb") as fh:
-        fh.write(rewritten)
-    replace_file(tmp, path)
+    write_over(path, rewritten, ".tagtmp")
     # The capture time is what pairs this file to its negative and its preview.
     # A keyword must not become "this file changed today" to every backup tool
     # and every sort-by-date in the house.
@@ -239,13 +249,15 @@ def _held_in_file(path: str, have) -> list:
     Italy and Rome by Lightroom, with a sidecar saying Beach, came out of one
     added tag holding Beach and the new one.
     """
-    found: list = []
-    for read in (tagread.embedded_xmp, tagread.windows_tags, tagread.iptc_tags):
+    lots: list = []
+    for read in (tagread.embedded_xmp, tagread.iptc_tags, tagread.windows_tags):
         try:
-            found.extend(read(path))
+            lots.append(read(path))
         except Exception:                              # noqa: BLE001
-            pass
-    return _plus(tagread._clean(found), have)
+            lots.append([])
+    inside, older, windows = lots
+    windows = tagread.beyond(windows, inside + older + list(have))
+    return _plus(tagread._clean(inside + windows + older), have)
 
 
 def add(path: str, keywords, in_file: bool = True, in_sidecar: bool = True) -> dict:
@@ -265,7 +277,7 @@ def add(path: str, keywords, in_file: bool = True, in_sidecar: bool = True) -> d
 
     if in_sidecar:
         try:
-            sc.set_keywords(path, merged)
+            sc.set_keywords(path, merged, added=keywords)
             done["sidecar"] = True
         except (OSError, ValueError) as exc:
             done["errors"].append(f"sidecar: {exc}")
@@ -282,7 +294,7 @@ def add(path: str, keywords, in_file: bool = True, in_sidecar: bool = True) -> d
         for name, write in (("xmp", write_xmp_keywords),
                             ("windows", write_xp_keywords)):
             try:
-                done[name] = write(path, in_photo)
+                done[name] = write(path, in_photo, keywords)
             except Exception as exc:                   # noqa: BLE001
                 done["errors"].append(f"{name}: {exc}")
     return done

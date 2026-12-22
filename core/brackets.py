@@ -181,6 +181,14 @@ def split_run(run):
     return sets
 
 
+def _opens(path: str) -> bool:
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(2) in (b"\xff\xd8", b"\x89P", b"II", b"MM", b"RI")
+    except OSError:
+        return False
+
+
 def read_frames(paths, progress=None, reader=None):
     """Read every picture once. Returns frames, no-time paths, unreadable paths.
 
@@ -199,7 +207,8 @@ def read_frames(paths, progress=None, reader=None):
         c: Capture = (reader.capture(path) if reader is not None
                       else read_capture(path))
         if not c.ok:
-            unreadable.append(path)
+            # A sound photo with no EXIF at all is not a damaged one.
+            (no_time if _opens(path) else unreadable).append(path)
             continue
         if not c.taken:
             no_time.append(path)

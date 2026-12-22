@@ -107,7 +107,7 @@ class WhatItFinds(Tree):
         self.put("2022/Spain/_Culled", name="b.JPG", fixture="rated")
         _t, p = self.plan()
         cells = " ".join(p.rows[0].cells)
-        self.assertIn("2 file(s)", cells)
+        self.assertIn("2 files", cells)
         self.assertIn("KB", cells)
         self.assertIn(time.strftime("%Y"), cells)
 

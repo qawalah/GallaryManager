@@ -3,6 +3,74 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.0.6 - 2026-12-22
+
+Every medium and low bug of the December audit: 133 findings.
+
+### Changed
+
+- **Back and Forward work everywhere.** A filter, a folder and a jump are steps
+  of their own, Forward goes forward, and Back closes an open photo or the folder
+  picker first. A reload keeps your place and the way back.
+- **The viewer walks the whole library**, not only the photos loaded so far.
+- After a jump to a month, **Newer photos** loads what is above it. Select all on
+  a month takes the whole month.
+- **Tag** is on the selection bar. The map can be dragged and pinched by touch.
+- The buttons of the folder picker can be used from the keyboard.
+- Counts read as words: "1 file", "12 copies".
+- The sample library has a bracket inside the library, so Thin brackets has
+  something to show.
+- A backup also holds the Wording edits, Hijri month starts and window setting.
+
+### Fixed
+
+Photos, albums and places:
+
+- Keep as an album keeps what the open Filters panel says, and Enter no longer
+  asks for the name twice.
+- A card on Albums, People and Places counts what it opens.
+- Geotag opened from a photo gets its folder. A selection is still there after
+  Back. A new screen opens at its top.
+- The folder table on Home has the full width of a phone.
+
+Files:
+
+- Sort into folders takes a window of 0 hours as none, moves `a.JPG.xmp` with its
+  photo, and refuses a pattern that begins in a pile.
+- Power rename can swap two names. Undo puts back folders inside folders.
+- File explorer: a move onto the same folder changes nothing, the library itself
+  cannot be renamed or deleted, and names the app would hide are refused.
+- Separate RAWs with Copy, and File developed with Keep exports, make one copy
+  however often they run. Undo of File developed unmarks the photo.
+- A stopped or failed run no longer says everything was done.
+
+Review and Maintain:
+
+- Cull leaves a photo you rated after the list was made. A bracket is kept or
+  culled whole.
+- Find duplicates moves an exact copy that has a re-saved version beside it, says
+  when only the copy is rated, and leaves empty files alone.
+- Clean up counts nothing as freed until it leaves the Recycle Bin.
+- Library, Storage and Compare count the same photos as Search.
+- Put a run back says when it is partial, and shows From and To the right way.
+
+Metadata:
+
+- Sidecars in UTF-16, Latin-1 or with single quotes survive an edit.
+- Fix the clock keeps the order of a burst, and moves the XMP dates too.
+- Pin reads more kinds of map link. Import timeline survives one odd entry.
+- A photo rejected in Lightroom says so in the viewer.
+
+Server, flows and settings:
+
+- A flow keeps its interval over a restart, two tabs cannot save over each other,
+  and pairs such as Cull and Thin brackets are no longer called a loop.
+- A run cut off by a restart is in History.
+- File explorer and the viewer wait for a run that is writing in the same folder.
+- One wrong value in a settings file no longer stops the app.
+- Sign out everywhere needs you to be signed in. A password changed on the
+  command line counts at once.
+
 ## 4.0.5 - 2026-12-22
 
 Every remaining high bug of the December audit.

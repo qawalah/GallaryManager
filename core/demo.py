@@ -307,7 +307,10 @@ def _faults() -> list:
     for n, (subject, evs) in enumerate((("mosque", (-1, 0, 1)),
                                         ("skyline", (-2, -1, 0, 1, 2)))):
         for i, ev in enumerate(evs):
-            out.append((f"{INBOX}/100CANON/IMG_{8000 + n * 10 + i}.JPG",
+            # One in the heap, one already filed: Thin works in the library only.
+            where = (f"{INBOX}/100CANON" if not n
+                     else f"{LIBRARY}/2026/Skyline at dusk")
+            out.append((f"{where}/IMG_{8000 + n * 10 + i}.JPG",
                         f"2026:04:12 19:{10 + n * 5}:0{i // 3}", R6, 100, 8.0,
                         int(250 / 2 ** ev), 24,
                         {"subject": subject, "light": "dusk", "ev": ev, "mode": 2,

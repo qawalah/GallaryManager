@@ -278,6 +278,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         status = "OK"
         path, add = row.data["path"], row.data["tags"]
         try:
+            if not os.path.isfile(path):
+                # Its sidecar would be waiting for the next photo of that name.
+                raise FileNotFoundError("it is no longer there")
             got = tagwrite.add(path, add, in_file=in_file, in_sidecar=True)
             if not got["sidecar"] and not got["xmp"] and not got["windows"]:
                 raise RuntimeError("; ".join(got["errors"])
@@ -316,7 +319,7 @@ register(Task(
     fold_groups=True,
     line="Put tags on a whole folder, or on whatever matches a rule.",
     verb="Tag",
-    unit="photographs",
+    unit="photos",
     reads=("library", "raw", "previews"),
     title="Tag photos",
     parent="ratings",

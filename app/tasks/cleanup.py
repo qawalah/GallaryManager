@@ -61,7 +61,7 @@ def _roots(opts) -> list:
     """The trees to clean, without repeats and without one inside another."""
     from core.paths import without_nested
     picked = []
-    for key in ("folder", "raw", "previews", "develop"):
+    for key in ("folder", "raw", "previews", "develop", "video"):
         for one in str(opts.get(key) or "").splitlines():
             one = one.strip()
             if one and os.path.isdir(one) and one not in picked:
@@ -120,7 +120,8 @@ def plan(opts, progress=None) -> Plan:
     for root in roots:
         if progress:
             progress(len(p.rows), len(p.rows) + 1, root, "OK")
-        for pile in C.piles_under(root, wanted):
+        links: list = []
+        for pile in C.piles_under(root, wanted, links):
             if pile.files == 0 and pile.folders == 0:
                 where = _target(pile.path, root, bins)
                 p.rows.append(Row(
@@ -156,6 +157,9 @@ def plan(opts, progress=None) -> Plan:
                 p.errors.append(f"{pile.unreadable} file(s) in {pile.path} could "
                                 f"not be read, so its size is a guess")
 
+        for one in links:
+            p.skipped.append((one, "a link to a folder somewhere else - left alone"))
+        listed = {r.source for r in p.rows}
         if bool(opts.get("leftovers")):
             for folder in C.leftovers_under(root):
                 where = _target(folder, root, bins)
@@ -169,6 +173,8 @@ def plan(opts, progress=None) -> Plan:
 
         if bool(opts.get("empty")):
             for folder in C.empty_under(root):
+                if folder in listed:
+                    continue                      # an empty pile, listed as one
                 p.rows.append(Row(
                     what="empty folder", name=os.path.basename(folder),
                     source=folder, target="",
@@ -291,7 +297,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.failed = 0
         return result
 
-    freed = files = 0
+    freed = binned = files = 0
     ways = set()
     for i, row in enumerate(plan.rows, 1):
         if cancelled and cancelled():
@@ -315,7 +321,10 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             if _holds_something(row):
                 ways.add("recycled" if into else "deleted")
             files += int(row.data.get("files") or 0)
-            freed += row.size
+            if into:
+                binned += row.size
+            else:
+                freed += row.size
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
             status = result.blame(where, exc)
@@ -327,10 +336,13 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Folders removed", f"{result.done:,}"),
                     ("Files in them", f"{files:,}"),
                     ("Space freed", _size(freed)),
+                    ("In the Recycle Bin, still taking space", _size(binned)),
                     ("Failed", f"{result.failed:,}")]
     if not result.failed and not result.cancelled:
         result.details.append(
-            f"{_size(freed)} back. Nothing outside the piles this app made was "
+            (f"{_size(freed)} back. " if freed or not binned else
+             "The space comes back when DSM empties the Recycle Bin. ")
+            + f"Nothing outside the piles this app made was "
             f"touched." if result.done else "There was nothing to remove.")
     return result
 
@@ -394,7 +406,7 @@ register(Task(
     undo="On a share with a Recycle Bin they can be restored from File "
          "Station. Without one, this is the one thing in the app that "
          "really loses photos.",
-    reads=('library', 'raw', 'previews', 'develop'),
+    reads=('library', 'raw', 'previews', 'develop', 'video'),
     title="Clean up",
     summary="Deletes the piles other tools made, such as _Culled and "
             "_Duplicates. The only tool that really deletes.",
@@ -464,6 +476,11 @@ register(Task(
                must_exist=False, setting="develop", group="Other trees",
                advanced=True,
                help="The top of the develop tree, so its piles are cleaned "
+                    "too. Blank leaves it alone."),
+        Folder("video", "Video tree", tree=True, default="",
+               must_exist=False, setting="video", group="Other trees",
+               advanced=True,
+               help="The top of the video tree, so its piles are cleaned "
                     "too. Blank leaves it alone."),
     ],
     plan=plan,

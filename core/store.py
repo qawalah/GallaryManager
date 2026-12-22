@@ -72,6 +72,18 @@ def writable() -> tuple[bool, str]:
         return False, f"{folder} ({exc.strerror or exc})"
 
 
+_KEEPS: list = []
+
+
+def cannot_save() -> str:
+    """The folder settings cannot be kept in, or "". Asked once: the page asks
+    every few seconds, and a probe each time would keep the disks awake."""
+    if not _KEEPS:
+        ok, where = writable()
+        _KEEPS.append("" if ok else where)
+    return _KEEPS[0]
+
+
 def store_path(name: str) -> str:
     return os.path.join(data_dir(), name)
 

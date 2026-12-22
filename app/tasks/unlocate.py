@@ -192,7 +192,7 @@ register(Task(
     name="unlocate",
     line="Take the location off a folder of photos.",
     verb="Strip the location from",
-    unit="photographs",
+    unit="photos",
     risk="high",
     undo="The location is removed from the file itself. Nothing here "
          "can put it back.",

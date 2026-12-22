@@ -46,7 +46,7 @@ import time
 
 from . import exclude
 from .paths import skip_folder
-from .store import store_path
+from .store import store_path, write_text
 
 FILE = "automation.json"
 
@@ -83,8 +83,7 @@ def write(state: dict) -> bool:
     if not where:
         return False
     try:
-        with open(where, "w", encoding="utf-8") as fh:
-            json.dump(state, fh, indent=1, sort_keys=True)
+        write_text(where, json.dumps(state, indent=1, sort_keys=True))
         return True
     except OSError:
         return False

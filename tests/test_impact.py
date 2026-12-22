@@ -152,7 +152,7 @@ class WhereItWouldHappen(unittest.TestCase):
 class ThePageSaysIt(unittest.TestCase):
     def test_the_button_is_built_from_the_verb(self):
         self.assertIn("function opWords", P.SCRIPT)
-        self.assertIn("${im.verb} ${num(n)} ${im.unit}", P.SCRIPT)
+        self.assertIn("${im.verb} ${num(n)} ${unitFor(n, im.unit)}", P.SCRIPT)
 
     def test_there_is_a_card_naming_what_changes(self):
         for want in ["function changingCard", "Out of", "Operation", "Afterwards"]:

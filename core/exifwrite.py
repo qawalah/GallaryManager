@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import os
+import re as _re
 import shutil
 import struct
 
@@ -30,8 +31,8 @@ from . import exif as E
 from . import jpegseg
 from . import perms
 from . import sidecar as sc
-from .photo import kind, sane_coordinate
-from .replace import replace_file
+from .photo import kind, read_capture, sane_coordinate
+from .replace import write_over
 
 # GPS directory tags
 G_VERSION = 0x0000
@@ -59,25 +60,33 @@ def to_rationals(value: float) -> list[tuple[int, int]]:
     Seconds keep four decimal places - about a centimetre, far finer than needed,
     but it means the number that goes in is the number that comes back out.
     """
-    v = abs(float(value))
-    deg = int(v)
-    minutes_full = (v - deg) * 60.0
-    minutes = int(minutes_full)
-    seconds = (minutes_full - minutes) * 60.0
-    return [(deg, 1), (minutes, 1), (int(round(seconds * 10000)), 10000)]
+    # Rounded once, as ten-thousandths of a second, then divided out. Rounding
+    # only the seconds wrote 53 minutes and 60 seconds for 54 minutes.
+    minutes_full, seconds = divmod(round(abs(float(value)) * 3600 * 10000), 600000)
+    deg, minutes = divmod(minutes_full, 60)
+    return [(deg, 1), (minutes, 1), (seconds, 10000)]
+
+
+# What a camera with no fix still records in its GPS block, and what stays true
+# of a photo whose position is corrected: the satellite time and date, the speed,
+# and which way it was pointing.
+GPS_KEPT = (0x0007, 0x000C, 0x000D, 0x000E, 0x000F, 0x0010, 0x0011, 0x001D)
 
 
 def gps_directory(lat: float, lon: float, altitude: float | None,
-                  end: str, at: int) -> bytes:
+                  end: str, at: int, kept=()) -> bytes:
     """A complete GPS directory, ready to sit at a known offset in the block.
 
     Values of four bytes or fewer live inside their entry; latitude and longitude
     are three rationals each - twenty-four bytes - so they follow the entries and
     are referenced by offset counted from the start of the TIFF block, which is
     why the caller must say where this will land.
+
+    `kept` is entries of the directory this one replaces, as (tag, bytes): copied
+    as they are, since the values they point at have not moved.
     """
     has_alt = altitude is not None
-    n = 7 if has_alt else 5
+    n = (7 if has_alt else 5) + len(kept)
     size = 2 + n * 12 + 4
     data_at = at + size
 
@@ -95,6 +104,8 @@ def gps_directory(lat: float, lon: float, altitude: float | None,
         below = 1 if float(altitude) < 0 else 0
         out += _entry(end, 0x0005, 1, 1, inline=bytes([below, 0, 0, 0]))
         out += _entry(end, 0x0006, 5, 1, offset=data_at + 48)
+    for _tag, raw in sorted(kept):
+        out += raw
     out += _u32(end, 0)                      # no directory after this one
 
     for num, den in to_rationals(lat):
@@ -136,12 +147,28 @@ def _rebuild_ifd0(tiff: bytes, t: E.Tiff, extra: dict[int, int]) -> bytes:
     return out + _u32(end, next_ifd)
 
 
+def _gps_kept(tiff: bytes, t: E.Tiff) -> list:
+    """The entries of this photo's GPS block that are not about where it was."""
+    at = t.directory(t.first_ifd(), {E.T_GPS_IFD}).get(E.T_GPS_IFD)
+    if not at:
+        return []
+    at = int(at)
+    try:
+        n = t.u16(at)
+        if n > 40 or at + 2 + n * 12 > len(tiff):
+            return []
+        return [(t.u16(at + 2 + e * 12), tiff[at + 2 + e * 12:at + 14 + e * 12])
+                for e in range(n) if t.u16(at + 2 + e * 12) in GPS_KEPT]
+    except (struct.error, IndexError):
+        return []
+
+
 def block_with_gps(tiff: bytes, lat: float, lon: float,
                    altitude: float | None = None) -> bytes:
     """The existing EXIF block with a GPS directory added, by appending only."""
     t = E.Tiff(tiff, 0)
     gps_at = len(tiff)
-    gps = gps_directory(lat, lon, altitude, t.end, gps_at)
+    gps = gps_directory(lat, lon, altitude, t.end, gps_at, _gps_kept(tiff, t))
     new_ifd0_at = gps_at + len(gps)
     out = bytearray(tiff + gps + _rebuild_ifd0(tiff, t, {E.T_GPS_IFD: gps_at}))
     # the single in-place change in the whole operation
@@ -233,10 +260,7 @@ def write_gps(path: str, lat: float, lon: float, altitude: float | None = None,
         perms.like(dest, path)
 
     stamp = os.stat(path)
-    tmp = path + ".gpstmp"
-    with open(tmp, "wb") as fh:
-        fh.write(rewritten)
-    replace_file(tmp, path)
+    write_over(path, rewritten, ".gpstmp")
     # the photo was taken when it was taken; adding a location is not a new version
     # In NANOSECONDS, not seconds. "Put the date back" has to actually put it
     # back: a float pair keeps the second and quietly loses everything below it,
@@ -363,16 +387,27 @@ def strip_gps(path: str) -> bool:
     if not ok:
         raise ValueError(f"refusing to write: {why}")
     stamp = os.stat(path)
-    tmp = path + ".gpstmp"
-    with open(tmp, "wb") as fh:
-        fh.write(rewritten)
-    replace_file(tmp, path)
+    write_over(path, rewritten, ".gpstmp")
     os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
     perms.restore(path, stamp, acl)
     return True
 
 
 # --------------------------------------------------------------------- ratings
+
+RATING_PERCENT = 0x4749
+_PERCENT = (0, 1, 25, 50, 75, 99)       # what Windows writes for each star
+
+
+def _rating_percent(block: bytearray, t: E.Tiff, stars: int) -> None:
+    """Windows' second copy of the stars, when the photo has one."""
+    ifd0 = t.first_ifd()
+    for e in range(t.u16(ifd0)):
+        at = ifd0 + 2 + e * 12
+        if t.u16(at) == RATING_PERCENT:
+            block[at:at + 12] = _entry(t.end, RATING_PERCENT, 3, 1,
+                                       inline=_u16(t.end, _PERCENT[stars]))
+
 
 def write_rating(path: str, stars: int) -> bool:
     """The star rating, in IFD0 where Windows Explorer looks for it.
@@ -403,8 +438,12 @@ def write_rating(path: str, stars: int) -> bool:
     for e in range(count):
         at_entry = ifd0 + 2 + e * 12
         if t.u16(at_entry) == E.T_RATING:
+            # The whole entry, not two bytes of it: some programs store the
+            # number as a LONG, where those two bytes are the wrong half.
             block = bytearray(tiff)
-            block[at_entry + 8:at_entry + 10] = _u16(end, int(stars))
+            block[at_entry:at_entry + 12] = _entry(end, E.T_RATING, 3, 1,
+                                                   inline=_u16(end, int(stars)))
+            _rating_percent(block, t, int(stars))
             rewritten = _splice(original, bytes(block))
             break
     else:
@@ -419,6 +458,7 @@ def write_rating(path: str, stars: int) -> bool:
         new_ifd0 = _u16(end, len(keep)) + b"".join(r for _t, r in keep) + _u32(end, next_ifd)
         block = bytearray(tiff + new_ifd0)
         block[4:8] = _u32(end, len(tiff))
+        _rating_percent(block, E.Tiff(bytes(block), 0), int(stars))
         rewritten = _splice(original, bytes(block))
 
     # And the XMP packet, when the photo has one. Lightroom, Bridge, darktable
@@ -434,10 +474,7 @@ def write_rating(path: str, stars: int) -> bool:
         raise ValueError(f"refusing to write: {why}")
 
     stamp = os.stat(path)
-    tmp = path + ".rattmp"
-    with open(tmp, "wb") as fh:
-        fh.write(rewritten)
-    replace_file(tmp, path)
+    write_over(path, rewritten, ".rattmp")
     # In NANOSECONDS, not seconds. "Put the date back" has to actually put it
     # back: a float pair keeps the second and quietly loses everything below it,
     # and the automation watch compares dates at the resolution the filesystem
@@ -478,6 +515,15 @@ def _stamp(when) -> bytes:
     return when.strftime("%Y:%m:%d %H:%M:%S").encode("ascii") + b"\0"
 
 
+def _taken_in(tiff: bytes, t: E.Tiff):
+    """The capture time these bytes hold, to the second. None when they hold none."""
+    head = t.directory(t.first_ifd(), {E.T_DATETIME, E.T_EXIF_IFD})
+    sub = t.directory(t.base + int(head[E.T_EXIF_IFD]), {E.T_DATE_ORIGINAL}) \
+        if E.T_EXIF_IFD in head else {}
+    return (E.parse_datetime(sub.get(E.T_DATE_ORIGINAL))
+            or E.parse_datetime(head.get(E.T_DATETIME)))
+
+
 def _datetime_slots(tiff: bytes, t: E.Tiff) -> list[int]:
     """Where every datetime value sits inside the block, ready to be overwritten.
 
@@ -514,8 +560,39 @@ def _datetime_slots(tiff: bytes, t: E.Tiff) -> list[int]:
     return slots
 
 
+def _said_at(block: bytes, where: int):
+    try:
+        return _dt.datetime.strptime(
+            bytes(block[where:where + 19]).decode("ascii"), "%Y:%m:%d %H:%M:%S")
+    except ValueError:
+        return None
+
+
+# The dates of the picture in XMP. When it was last edited is not one of them: the
+# computer that edited it had its own clock.
+XMP_DATES = ("exif:DateTimeOriginal", "exif:DateTimeDigitized",
+             "photoshop:DateCreated", "xmp:CreateDate")
+_XMP_DATE = _re.compile(r"(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(?::\d\d)?)")
+
+
+def _moved_dates(text: str, by) -> str:
+    """This XMP with every capture date in it moved by the same amount."""
+    def moved(m):
+        long = len(m.group(2)) > 5
+        form = "%Y-%m-%dT%H:%M" + (":%S" if long else "")
+        try:
+            now = _dt.datetime.strptime(f"{m.group(1)}T{m.group(2)}", form) + by
+        except (ValueError, OverflowError):
+            return m.group(0)
+        return now.strftime(form)
+    values = {name: _XMP_DATE.sub(moved, said, count=1)
+              for name, said in sc.values_in(text, XMP_DATES).items()}
+    return sc.merge(text, values) if values else text
+
+
 def write_datetime(path: str, when) -> int:
-    """Write this capture time into every datetime field the photo has.
+    """Move the capture time to `when`, and every other date of the picture by
+    as much. A scan taken in 1987 and digitised in 2015 is still both.
 
     Returns how many fields were written. Zero means the photo carries no
     datetime at all - nothing was changed, and nothing was invented either.
@@ -536,11 +613,19 @@ def write_datetime(path: str, when) -> int:
     if not slots:
         return 0
 
-    stamp = _stamp(when)
     block = bytearray(tiff)
+    was = _taken_in(tiff, t) or next(filter(None, (_said_at(tiff, w) for w in slots)),
+                                     None)
+    by = when.replace(microsecond=0) - was if was else None
     for where in slots:
-        block[where:where + 20] = stamp
+        said = _said_at(tiff, where)
+        block[where:where + 20] = _stamp(said + by if said and by is not None else when)
     rewritten = _splice(original, bytes(block))
+    packet = jpegseg.packet_to_edit(original)
+    if packet and by is not None:
+        moved = _moved_dates(packet, by)
+        if moved != packet:
+            rewritten = _with_packet(rewritten, moved)
 
     ok, why = jpegseg.picture_unchanged(original, rewritten)
     if not ok:
@@ -550,10 +635,7 @@ def write_datetime(path: str, when) -> int:
     # camera clock is the one write here that SHOULD move the file's own date -
     # the metadata really did change today - but it must not move the owner.
     was = perms.stat_of(path)
-    tmp = path + ".dttmp"
-    with open(tmp, "wb") as fh:
-        fh.write(rewritten)
-    replace_file(tmp, path)
+    write_over(path, rewritten, ".dttmp")
     perms.restore(path, was, acl)
     return len(slots)
 
@@ -585,12 +667,7 @@ def packet_rating(path: str) -> int | None:
     if kind(path) != "jpeg":
         return None
     raw = sc.values_in(jpegseg.xmp_packet(path)).get("xmp:Rating")
-    if raw is None:
-        return None
-    try:
-        return int(float(str(raw).strip()))
-    except (TypeError, ValueError):
-        return None
+    return _stars_said(raw)
 
 
 # --------------------------------------------------------------------- sidecars
@@ -622,16 +699,25 @@ def write_datetime_sidecar(image_path: str, when) -> str:
                     **{"exif:DateTimeOriginal": when.strftime("%Y-%m-%dT%H:%M:%S")})
 
 
+def _stars_said(raw) -> int | None:
+    try:
+        return int(float(str(raw).strip()))
+    except (TypeError, ValueError):
+        return None
+
+
+def rejected(path: str) -> bool:
+    """Marked "rejected" in Lightroom or Bridge, which is a rating of -1. Read as
+    unrated everywhere here; the viewer says which of the two it is."""
+    raw = sc.read(path).get("xmp:Rating")
+    return (_stars_said(raw) if raw is not None else packet_rating(path)) == -1
+
+
 def read_rating_sidecar(image_path: str) -> int | None:
     """The rating from a sidecar, or None. Zero means unrated, as everywhere else."""
     raw = sc.read(image_path).get("xmp:Rating")
-    if raw is None:
-        return None
-    try:
-        v = int(float(str(raw).strip()))
-    except (TypeError, ValueError):
-        return None
-    return v if v > 0 else None
+    v = _stars_said(raw)
+    return v if v is not None and v > 0 else None
 
 
 def rating_of(path: str) -> int | None:
@@ -641,9 +727,10 @@ def rating_of(path: str) -> int | None:
     person edited most recently in every tool that writes them, and it is the only
     one a RAW can have at all.
     """
-    side = read_rating_sidecar(path)
-    if side is not None:
-        return side
+    if "xmp:Rating" in sc.read(path):
+        side = _stars_said(sc.read(path)["xmp:Rating"])
+        if side is not None:              # it says 0, which is an answer: no stars
+            return side if side > 0 else None
     try:
         return read_rating(path)
     except Exception:                              # noqa: BLE001
@@ -676,7 +763,18 @@ def set_rating(path: str, stars: int) -> str:
 
 def set_datetime(path: str, when) -> str:
     """Correct the capture time of anything. Returns "photo" or "sidecar"."""
-    if kind(path) == "jpeg" and write_datetime(path, when):
-        return "photo"
-    write_datetime_sidecar(path, when)
-    return "sidecar"
+    was, side, moved = read_capture(path).taken, sc.beside(path), {}
+    if was and side:
+        # The other dates of the picture that the sidecar states, by as much.
+        text = sc.text_of(side)
+        by = when.replace(microsecond=0) - was.replace(microsecond=0)
+        said = sc.values_in(text, XMP_DATES)
+        moved = {k: v for k, v in
+                 sc.values_in(_moved_dates(text, by), XMP_DATES).items()
+                 if v != said.get(k)}
+    where = "photo" if kind(path) == "jpeg" and write_datetime(path, when) else "sidecar"
+    if moved:
+        sc.write(path, **moved)
+    if where == "sidecar":
+        write_datetime_sidecar(path, when)
+    return where

@@ -45,7 +45,7 @@ def plan(opts, progress=None) -> Plan:
     p = Plan(task="remirror_video")
     library = (opts.get("library") or "").strip()
     video_root = (opts.get("video") or "").strip()
-    near_hours = float(opts.get("near_hours") or shoots.NEAR_HOURS)
+    near_hours = shoots.hours_of(opts.get("near_hours"))
     shift = int(opts.get("shift_minutes") or 0)
     shape = str(opts.get("shape") or "year_month")
 
@@ -181,10 +181,11 @@ register(Task(
     name="remirror_video",
     line="Move each video to where the photos of its moment now live.",
     verb="Move",
-    unit="clips",
+    unit="videos",
     undo="Only the position changes - nothing leaves the video tree.",
     reads=('library', 'video'),
     moves_to=('video',),
+    within=True,
     title="Re-mirror video",
     summary="Moves each video to the place in the video tree that matches "
             "the photos taken at the same time.",

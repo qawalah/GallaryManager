@@ -41,6 +41,8 @@ async function drawFolderBoard(again){
   box.innerHTML = `<div class="fchips" style="margin-bottom:8px">${chips}</div>`
     + (BOARD.rows && BOARD.rows.length
        ? treeCard({tree: BOARD.rows})
+       : !(IDX.photos || IDX.raws) ? nothingHere({icon: "folder",
+                      title: "No folders yet", said: S.noLibrary, acts: []})
        : nothingHere({icon: "folder", title: "No folder answers to that",
                       said: "Every folder in the library is finished, as far as "
                           + "the index can see.",

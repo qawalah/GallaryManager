@@ -53,6 +53,39 @@ FIELDS = ["library", "raw", "previews", "video", "also_allowed",
          "key_info", "key_histogram", "quick_tags", "developer"]
 
 
+def _in_the_way(opts):
+    """Folders that cannot be what they are asked to be: (the settings, why)."""
+    from core.paths import under
+    from core.renames import trouble
+    got = {k: str(opts.get(k) or "").strip()
+           for k in ("library", "raw", "develop", "inbox", "filed_into")}
+
+    def inside(a, b):
+        """a is b, or is somewhere in it."""
+        if not got[a] or not got[b]:
+            return False
+        x, y = os.path.realpath(got[a]), os.path.realpath(got[b])
+        return x == y or under(x, y)
+
+    if inside("raw", "library"):
+        yield ("library", "raw"), (
+            "The RAW tree is inside the library, so every tool would find the "
+            "RAW files there again. Choose a folder beside the library.")
+    if inside("inbox", "develop") or inside("develop", "inbox"):
+        yield ("develop", "inbox"), (
+            "The export folder and the develop tree are the same place, or one "
+            "is inside the other. What is sent would be filed straight back. "
+            "Give them separate folders.")
+    if inside("inbox", "library"):
+        yield ("library", "inbox"), (
+            "The export folder is inside the library, so an export counts as a "
+            "photo of its own before it is filed. Choose a folder beside the "
+            "library.")
+    said = trouble(got["filed_into"]) if got["filed_into"] else ""
+    if said:
+        yield ("filed_into",), f"Subfolder name: {said}"
+
+
 def plan(opts) -> Plan:
     p = Plan(task="setup")
     saved = S.load()
@@ -76,10 +109,18 @@ def plan(opts) -> Plan:
                      "could ever qualify.")
         return p
 
+    for keys, why in _in_the_way(opts):
+        # One saved long ago is said and not refused, or nothing else on this
+        # page could be saved until it was put right.
+        if any(str(saved[k] or "") != str(opts.get(k) or "") for k in keys):
+            p.blocked = why
+            return p
+        p.notes.insert(0, why)
+
     changes = 0
     for name in FIELDS:
         was, now = saved[name], opts[name]
-        if str(was) != str(now):
+        if str(was) != str(now) and {str(was), str(now)} != {"", "0"}:
             changes += 1
             p.rows.append(Row(what="setting", name=name, source=str(was),
                               target=str(now),

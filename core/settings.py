@@ -385,6 +385,30 @@ def _stamp(path: str):
     return (st.st_size, st.st_mtime_ns, st.st_ino)
 
 
+def _like(default, value):
+    """The value, or the default where a number or a switch is neither.
+
+    A file edited by hand can say anything, and a word where a number belongs
+    stopped Cull, Previews and the app itself with a traceback.
+    """
+    if isinstance(default, bool):
+        if isinstance(value, (bool, int)):
+            return bool(value)
+        word = str(value).strip().lower()
+        return (True if word in ("1", "true", "yes", "on") else
+                False if word in ("0", "false", "no", "off", "") else default)
+    if isinstance(default, (int, float)):
+        try:
+            n = float(value)
+            if n != n or n in (float("inf"), float("-inf")):
+                return default
+        except (TypeError, ValueError):
+            return default
+        return value if isinstance(value, (int, float)) else (
+            int(n) if n == int(n) else n)
+    return value
+
+
 def _read(path: str) -> tuple:
     values = dict(DEFAULTS)
     existed = False
@@ -394,7 +418,7 @@ def _read(path: str) -> tuple:
         if isinstance(stored, dict):
             for k, v in stored.items():
                 if k in DEFAULTS:
-                    values[k] = v
+                    values[k] = _like(DEFAULTS[k], v)
             existed = True
     except (OSError, ValueError):
         pass                        # no file, or a damaged one: the defaults stand

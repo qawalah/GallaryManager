@@ -114,9 +114,22 @@ def _path() -> str:
         return ""
 
 
+def _minutes(given) -> int:
+    """Whole minutes, at least one. A wrong value is the usual fifteen: this is
+    read as the app starts, and one bad character stopped it starting."""
+    try:
+        return max(1, int(float(given or 15)))
+    except (TypeError, ValueError, OverflowError):
+        return 15
+
+
+def _listed(given) -> list:
+    return given if isinstance(given, list) else []
+
+
 def _as_flow(raw: dict) -> Flow:
     steps = []
-    for s in (raw.get("steps") or []):
+    for s in _listed(raw.get("steps")):
         if not isinstance(s, dict):
             continue
         steps.append(Step(
@@ -125,21 +138,22 @@ def _as_flow(raw: dict) -> Flow:
             on=bool(s.get("on", True)),
             do=str(s.get("do") or "run"),
             watch=str(s.get("watch") or ""),
-            opts=dict(s.get("opts") or {})))
+            opts=dict(s["opts"]) if isinstance(s.get("opts"), dict) else {}))
     return Flow(
         id=str(raw.get("id") or ""),
         name=str(raw.get("name") or "Flow"),
         on=bool(raw.get("on", False)),
-        every=max(1, int(raw.get("every") or 15)),
+        every=_minutes(raw.get("every")),
         deep=bool(raw.get("deep", True)),
         fired_by=str(raw.get("fired_by") or BY_APP),
-        exclude=[str(x).strip() for x in (raw.get("exclude") or [])
+        exclude=[str(x).strip() for x in _listed(raw.get("exclude"))
                  if str(x).strip()],
         steps=steps)
 
 
 def read() -> list:
-    """Every flow. Never raises, and never empty - see `_first_time`."""
+    """Every flow. Never raises. Before any was saved it is `_first_time`; an
+    empty list somebody saved stays empty."""
     where = _path()
     stored = None
     if where and os.path.isfile(where):
@@ -150,7 +164,7 @@ def read() -> list:
                 stored = got.get("flows")
         except (OSError, ValueError):
             stored = None
-    if not isinstance(stored, list) or not stored:
+    if not isinstance(stored, list):
         return _first_time()
     return [_as_flow(f) for f in stored if isinstance(f, dict)]
 
@@ -184,6 +198,37 @@ def write(flows: list) -> bool:
         return True
     except OSError:
         return False
+
+
+def stamp() -> str:
+    """Which version of the flows file this is, so two tabs cannot save over
+    each other without either being told."""
+    try:
+        st = os.stat(_path())
+    except OSError:
+        return "none"
+    return f"{st.st_mtime_ns}-{st.st_ino}-{st.st_size}"
+
+
+FIRED = "flows-fired.json"
+
+
+def fired() -> dict:
+    """{flow id: when the app last started it}, kept over a restart: a weekly
+    flow used to run half a minute after every one."""
+    try:
+        with open(store_path(FIRED), encoding="utf-8") as fh:
+            got = json.load(fh)
+        return {str(k): float(v) for k, v in got.items()}
+    except Exception:                                  # noqa: BLE001
+        return {}
+
+
+def note_fired(seen: dict) -> None:
+    try:
+        store.write_text(store_path(FIRED), json.dumps(seen))
+    except Exception:                                  # noqa: BLE001
+        pass
 
 
 def get(flow_id: str, flows: list | None = None) -> Flow | None:
@@ -275,7 +320,7 @@ def _first_time() -> list:
             do=str(saved[f"auto_{key}_do"] or one["do"])))
     return [Flow(id=DEVELOPING, name="Developing loop",
                  on=bool(saved["auto_on"]),
-                 every=int(saved["auto_every"] or 15),
+                 every=_minutes(saved["auto_every"]),
                  deep=bool(saved["auto_deep"]),
                  fired_by=BY_APP, steps=steps)]
 
@@ -454,9 +499,11 @@ def trouble(flow: Flow, saved=None, tasks=None) -> list:
     where = {key: str(saved[key] or "").strip() for key, _label in TREES}
 
     for step, task in known:
+        if getattr(task, "within", False):
+            continue
         for lands in list(task.copies_to) + list(task.moves_to):
             for other, other_task in known:
-                if other is step:
+                if other is step or getattr(other_task, "within", False):
                     continue
                 for taken in other_task.moves_to:
                     if not other_task.reads:

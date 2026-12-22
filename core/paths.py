@@ -6,6 +6,7 @@ that exact thing wrong once and moved photos somewhere unexpected.
 
 from __future__ import annotations
 
+import filecmp
 import os
 import shutil
 
@@ -300,12 +301,17 @@ def companions(path: str) -> list[str]:
     you made is not lost loudly, it is lost quietly: the RAW reads as unrated
     from then on, and a later cull judges it on that.
     """
+    # darktable names its sidecar after the whole file, a.JPG.xmp. This app does
+    # not read those, but leaving one behind loses the edits all the same.
     stem, _ = os.path.splitext(path)
     found = []
-    for ext in (".xmp", ".XMP"):
-        side = stem + ext
-        if side != path and os.path.isfile(side) and side not in found:
-            found.append(side)
+    for side in (stem + ".xmp", stem + ".XMP", path + ".xmp", path + ".XMP"):
+        if side == path or not os.path.isfile(side):
+            continue
+        # A disk that ignores case answers yes to both spellings of one file.
+        if any(os.path.samefile(side, other) for other in found):
+            continue
+        found.append(side)
     return found
 
 
@@ -386,6 +392,30 @@ def safe_target(path: str) -> str:
     return f"{stem}_{n}{ext}"
 
 
+def same_content(a: str, b: str) -> bool:
+    """Do these two files hold the same bytes? Size first, so it is quick."""
+    try:
+        return (os.path.getsize(a) == os.path.getsize(b)
+                and filecmp.cmp(a, b, shallow=False))
+    except OSError:
+        return False
+
+
+def already_at(source: str, target: str) -> str:
+    """The copy of this file already at `target`, or under a number beside it.
+
+    What stops a run that copies from making x_1, x_2 and x_3 of one file.
+    """
+    stem, ext = os.path.splitext(target)
+    n, here = 0, target
+    while os.path.isfile(here):
+        if same_content(source, here):
+            return here
+        n += 1
+        here = f"{stem}_{n}{ext}"
+    return ""
+
+
 def number_together(pairs, claimed=None, leaving=()) -> list:
     """Free targets for all the files of ONE shot, sharing one number.
 
@@ -419,12 +449,14 @@ def number_together(pairs, claimed=None, leaving=()) -> list:
         stem, ext = os.path.splitext(name)
         return os.path.join(folder, f"{stem}_{n}{ext}")
 
-    def free(path):
+    def free(source, path):
+        # A file already standing where it belongs is not in its own way.
         return key(path) not in claimed and (
-            not os.path.exists(path) or key(path) in leaving)
+            not os.path.exists(path) or key(path) in leaving
+            or key(path) == key(source))
 
     n = 0
-    while not all(free(numbered(t, n)) for _s, t in pairs):
+    while not all(free(s, numbered(t, n)) for s, t in pairs):
         n += 1
     out = []
     for _source, target in pairs:

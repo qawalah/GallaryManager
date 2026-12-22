@@ -49,7 +49,8 @@ def plan(opts) -> Plan:
 
     photos = already = 0
     for path in sorted(found.files):
-        if not is_picture(path):
+        # A RAW as well: its position goes into the .xmp beside it.
+        if not is_picture(path) and kind(path) != "raw":
             continue
         photos += 1
         g = read_gps(path)
@@ -138,10 +139,14 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Locations written into photos", f"{written:,}"),
                     ("Sidecars written", f"{sidecars:,}"),
                     ("Failed", f"{result.failed:,}")]
-    if not result.details:
+    if written and not sidecars and not result.failed and not result.cancelled:
         result.details.append(
             "Every location was written and read back from the file afterwards. The "
             "pixel data in each one was verified unchanged before it was replaced.")
+    elif written or sidecars:
+        result.details.append(
+            f"{written:,} written into photos and read back afterwards, "
+            f"{sidecars:,} into a .xmp beside the file.")
     return result
 
 
@@ -149,7 +154,7 @@ register(Task(
     name="pin",
     line="Give a whole folder one location, from a map link you pasted.",
     verb="Pin",
-    unit="photographs",
+    unit="photos",
     undo=UNDO,
     title="Pin a place by hand",
     summary="Gives every photo in a folder one location, from a map link you "

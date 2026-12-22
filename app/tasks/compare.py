@@ -87,7 +87,7 @@ def plan(opts, progress=None) -> Plan:
     for n, name in enumerate(grid["rows"]):
         row = grid["grid"][n]
         p.rows.append(Row(what="row", name=name, source="",
-                          detail=f"{sum(row):,} photograph(s)",
+                          detail=f"{sum(row):,} photo(s)",
                           cells=[f"{v:,}" if v else "-" for v in row]
                                 + [f"{sum(row):,}"],
                           data={"row": name}))
@@ -95,7 +95,8 @@ def plan(opts, progress=None) -> Plan:
     p.stats = [
         ("Rows", ST.DIMS[down][0]),
         ("Columns", ST.DIMS[across][0]),
-        ("Photos", f"{got.photos:,}"),
+        ("Photos", f"{got.photos - got.videos:,}"),
+        ("Videos", f"{got.videos:,}"),
         ("Biggest cell", f"{grid['most']:,}"),
         ("Files opened", got.read),
     ]
@@ -144,7 +145,7 @@ register(Task(
              help="Uses the full-frame equivalent focal length, so 25mm on a "
                   "GH4 counts as 50mm. Only matters when rows or columns are "
                   "focal length. A photo that does not record the equivalent "
-                  "is left out."),
+                  "counts as not said."),
     ],
     plan=plan,
     apply=apply,

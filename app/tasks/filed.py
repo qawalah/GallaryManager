@@ -34,9 +34,10 @@ from app.registry import (Choice, Flag, Folder, Option, Plan, Result, Row,
                           Task, register)
 from core import facts, meter
 from core import cleanup, moves, perms
-from core import ledger, walk
+from core import ledger, renames, walk
+from core import settings as S
 from core.pairs import build_index, find_partner, identity
-from core.paths import anchor_for, ensure_folder, safe_target, under
+from core.paths import already_at, anchor_for, ensure_folder, safe_target, under
 from core.photo import kind, read_capture
 
 WHERE = [
@@ -45,8 +46,8 @@ WHERE = [
 ]
 
 
-def _same_file(a: str, b: str) -> bool:
-    """Is what is already filed there this very export, arriving again?
+def _same_file(a: str, b: str) -> str:
+    """Which filed copy, if any, is this very export? Is what is already filed there this very export, arriving again?
 
     The export folder is a ONE-WAY sync from the tablet, and one-way means the
     tablet keeps its copy: moving the file out of the inbox here can have it
@@ -54,16 +55,14 @@ def _same_file(a: str, b: str) -> bool:
     land beside the first as "photo (1).jpg". A week of that is a shoot folder
     full of numbered copies of one photograph.
 
-    Name and size, not content: an export that came back byte-identical is the
-    sync doing its job, and an export you deliberately made again after more
-    editing is a different number of bytes and SHOULD land. Hashing every pair
-    would be minutes of reading to separate those two, and the answer would be
-    the same one.
+    The same bytes, not only the same size. The copy in the export folder is
+    removed on this answer, and where the share has no Recycle Bin that is for
+    good. Only files of equal size are read, so it costs little.
+
+    Every numbered version is asked: a second export filed as x_1.jpg came back
+    with the next sync and was filed again as x_2, x_3 and so on.
     """
-    try:
-        return os.path.getsize(a) == os.path.getsize(b)
-    except OSError:
-        return False
+    return already_at(a, b)
 
 
 def plan(opts, progress=None) -> Plan:
@@ -72,11 +71,17 @@ def plan(opts, progress=None) -> Plan:
     library = (opts.get("folder") or "").strip()
     where = str(opts.get("where") or "subfolder")
     into = (opts.get("subfolder") or "Developed").strip() or "Developed"
-    tidy = bool(opts.get("tidy_resync", True))
+    keep = bool(opts.get("keep_exports", False))
+    # Kept means kept: the next run must not clear what this one was told to leave.
+    tidy = bool(opts.get("tidy_resync", True)) and not keep
 
     if not inbox or not os.path.isdir(inbox):
         p.blocked = (f"There is no folder at {inbox!r}. This is the folder "
                      f"Lightroom exports into on the tablet, synced back to the NAS.")
+        return p
+    why = renames.trouble(into) if where == "subfolder" else ""
+    if why:
+        p.blocked = f"The subfolder name {into!r} cannot be used: {why}."
         return p
     if not library or not os.path.isdir(library):
         p.blocked = f"There is no library at {library!r}"
@@ -147,7 +152,8 @@ def plan(opts, progress=None) -> Plan:
         target = os.path.join(home, os.path.basename(path))
 
         # Already filed, and here again because the sync put it back.
-        if os.path.isfile(target) and _same_file(path, target):
+        have = _same_file(path, target)
+        if have:
             again += 1
             if tidy:
                 p.rows.append(Row(
@@ -159,9 +165,9 @@ def plan(opts, progress=None) -> Plan:
                     data={"from": path, "to": "", "drop": True}))
             else:
                 p.skipped.append((path,
-                                  f"already filed in {os.path.dirname(target)}, "
-                                  f"same size - the tablet's sync put this copy "
-                                  f"back. Left where it is."))
+                                  f"already filed in {os.path.dirname(target)}. "
+                                  f"This copy is the same file, and is left where "
+                                  f"it is."))
             continue
         # A DIFFERENT file of the same name already filed there: you exported
         # this photograph again after more editing. Both are kept - the newer
@@ -210,6 +216,10 @@ def plan(opts, progress=None) -> Plan:
     p.notes.append("Each export is matched to its original by capture time, camera "
                    "and name - it has no path of its own to go by, and Lightroom "
                    "writes them all into one folder.")
+    if where == "subfolder" and into.lower() not in S.load().ignored():
+        p.data["skip_name"] = into
+        p.notes.append(f"{into} is added to the folders the app never scans, in "
+                       f"Setup. Exports read as photos would be listed twice.")
     if where == "subfolder":
         p.notes.append(f"They go into a '{into}' subfolder of the shoot. An export "
                        f"has the same name, time and camera as the original JPEG, so "
@@ -277,9 +287,10 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 continue
             if keep:
                 ensure_folder(os.path.dirname(dst))
-                dst = safe_target(dst)
-                shutil.copy2(src, dst)
-                meter.copied(row.size)
+                dst = already_at(src, dst) or safe_target(dst)
+                if not os.path.exists(dst):
+                    shutil.copy2(src, dst)
+                    meter.copied(row.size)
             else:
                 # Written down as it is made, so History can put it back.
                 dst = moves.shift(result, src, dst)
@@ -293,7 +304,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             else:
                 perms.like_parent(dst)
             if row.data.get("mark"):
-                marks.append(row.data["mark"])
+                marks.append(dict(row.data["mark"], filed=dst))
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
             status = result.blame(row.name, exc)
@@ -303,13 +314,17 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     # Only what actually landed is recorded. Marking a photo developed when its
     # export failed to move would take it off the tablet with the work not done.
     written = ledger.add(marks)
+    name = plan.data.get("skip_name")
+    if name and marks:
+        S.save({"ignore": ", ".join(
+            [x for x in [str(S.load()["ignore"] or "").strip().strip(",")] if x]
+            + [name])})
     result.stats = [("Filed", f"{result.done:,}"),
                     ("Recorded as developed", f"{written:,}"),
                     ("Failed", f"{result.failed:,}")]
-    if not result.details:
-        result.details.append(
-            "Each one is beside the photo it came from, and recorded as developed - "
-            "so the next 'Send to develop' takes it off the tablet.")
+    result.close(
+        "Each one is beside the photo it came from, and recorded as developed - "
+        "so the next 'Send to develop' takes it off the tablet.")
     return result
 
 

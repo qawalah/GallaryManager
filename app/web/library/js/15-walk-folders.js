@@ -144,6 +144,7 @@ function wallMenu(path){
 function goFolder(path){
   WHERE = path || "";
   DEEPER = false;
+  window.scrollTo({top: 0, behavior: "instant"});
   SHOTS = []; OFFSET = 0; MORE = true;
   loadInside(true);
 }

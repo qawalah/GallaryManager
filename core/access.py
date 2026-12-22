@@ -54,6 +54,7 @@ DAYS = 30                       # how long a ticket lasts before you sign in aga
 # re-reading a file from a spinning disk is a page that feels slow for no
 # reason. Every write goes through here, so the copy cannot go stale.
 _HELD: dict = {}
+_STAMP = None
 
 # What tickets are signed with when it cannot be written down: a data folder
 # nobody may write to. Made up new each start, so a restart signs everybody out.
@@ -67,11 +68,22 @@ def _path() -> str:
         return ""
 
 
+def _stamp(where: str):
+    try:
+        st = os.stat(where)
+    except (OSError, ValueError):
+        return None
+    return (st.st_size, st.st_mtime_ns, st.st_ino)
+
+
 def _read() -> dict:
-    global _HELD
-    if _HELD:
-        return _HELD
+    global _HELD, _STAMP
     where = _path()
+    # Changed from the command line, the file is new and the copy is not: the
+    # old password went on opening the door. A stat, not a read.
+    now = _stamp(where)
+    if _HELD and now == _STAMP:
+        return _HELD
     got = {}
     if where and os.path.exists(where):
         try:
@@ -84,7 +96,7 @@ def _read() -> dict:
             # be said, and "none" is the one answer that opens the door. Not
             # kept, so a file put right is noticed.
             return {"damaged": True}
-    _HELD = got
+    _HELD, _STAMP = got, now
     return _HELD
 
 
@@ -94,7 +106,7 @@ def damaged() -> bool:
 
 
 def _write(what: dict) -> bool:
-    global _HELD
+    global _HELD, _STAMP
     where = _path()
     if not where:
         return False
@@ -109,7 +121,7 @@ def _write(what: dict) -> bool:
             os.chmod(where, 0o600)
         except OSError:
             pass
-        _HELD = dict(what)
+        _HELD, _STAMP = dict(what), _stamp(where)
         return True
     except OSError:
         return False

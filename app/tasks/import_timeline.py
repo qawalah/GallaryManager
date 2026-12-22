@@ -78,6 +78,10 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.details.append(
             "Your original export is not needed again - the app reads its own copy "
             "from now on, and only the dates it needs for the photos in front of it.")
+        if info.odd:
+            result.details.append(
+                f"{info.odd:,} entries in the export could not be read and were "
+                f"left out. Everything else in it was imported.")
         result.details.append("Re-import whenever you take a fresh export from your phone.")
     except Exception as exc:                       # noqa: BLE001
         result.failed = 1

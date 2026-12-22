@@ -38,9 +38,8 @@ import statistics
 from app.registry import Choice, Flag, Folder, Number, Option, Plan, Result, Row, Task, register
 from core import moves
 from core import facts, tagwrite, walk
-from core.exifwrite import sidecar_path
 from core.pairs import Claims, build_index, find_partner, why_left
-from core.paths import CULLED, preview_for, under
+from core.paths import CULLED, companions, preview_for, under
 from core.photo import kind
 
 GRID = 4
@@ -174,19 +173,20 @@ def plan(opts, progress=None) -> Plan:
                        f"tag '{word}'" if word else "nothing: no tag given"],
                 data={"action": "tag", "path": path, "word": word}))
             continue
-        batch = [("JPEG", path, library), ("sidecar", sidecar_path(path), library)]
+        batch = [("JPEG", path, library)]
+        batch += [("sidecar", side, library) for side in companions(path)]
         if prev_root:
             prev = preview_for(path, library, prev_root)
-            batch += [("preview", prev, prev_root),
-                      ("sidecar", sidecar_path(prev), prev_root)]
+            batch += [("preview", prev, prev_root)]
+            batch += [("sidecar", side, prev_root) for side in companions(prev)]
         if raw_index is not None:
             m = find_partner(path, reader.capture(path), raw_index)
             stays = why_left(m, claims.others(m.jpeg, path)) if m.jpeg else ""
             if stays:
                 p.skipped.append((path, stays))
             elif m.jpeg:
-                batch += [("RAW", m.jpeg, raw_root),
-                          ("sidecar", sidecar_path(m.jpeg), raw_root)]
+                batch += [("RAW", m.jpeg, raw_root)]
+                batch += [("sidecar", side, raw_root) for side in companions(m.jpeg)]
         before = len(p.rows)
         for what, target, root in batch:
             if not target or not os.path.isfile(target) or not under(target, root):
@@ -243,6 +243,8 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     import shutil
     from core.paths import ensure_folder, roots_of, safe_target, tidy_empty_folders
     in_file = bool((plan.opts or {}).get("in_file", True))
+    if plan.rows and all(r.data["action"] == "tag" for r in plan.rows):
+        result.action = "tagged"
     touched = set()
     freed = 0
     for i, row in enumerate(plan.rows, 1):
@@ -252,6 +254,8 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         status = "OK"
         try:
             if row.data["action"] == "tag":
+                if not os.path.isfile(row.data["path"]):
+                    raise FileNotFoundError("it is no longer there")
                 got = tagwrite.add(row.data["path"], [row.data["word"]],
                                    in_file=in_file, in_sidecar=True)
                 if not (got["sidecar"] or got["xmp"] or got["windows"]):
@@ -281,12 +285,13 @@ register(Task(
     fold_groups=True,
     line="Measure how sharp each photo is, and act on the blurry ones.",
     verb="Move aside",
-    unit="photographs",
+    unit="photos",
     undo="They are moved into a pile, not deleted. Clean up is the "
          "only tool that finally removes them, and it tells you how "
          "much came back.",
     reads=("library", "raw", "previews"),
     moves_to=("library",),
+    within=True,
     title="Find blurry",
     parent="cull",
     tab="Find blurry",

@@ -54,6 +54,7 @@ function drawPhotos(){
     <div id="more" style="height:60px"></div>`;
   drawIndexing();
   drawQuick();
+  if (!LANDAT) window.scrollTo({top: 0, behavior: "instant"});
   const box = document.getElementById("findshots");
   let typing = 0;
   box.value = FILTER.text || "";
@@ -134,7 +135,7 @@ function noPlacesWhy(){
   const p = (CHOICES || {}).places || {};
   if (!p.table)
     return "No place table has been imported, so coordinates have no names yet - "
-         + "run Import places.";
+         + "import one with Place names.";
   if (!p.located)
     return S.noLocationYet;
   return "";
@@ -349,7 +350,8 @@ function drawShots(){
   }
   else if (said) said.textContent = TOTAL
     ? count(TOTAL, "photo")
-      + (SHOTS.length < TOTAL ? ` - showing the newest ${num(SHOTS.length)}` : "")
+      + (BASE ? ` - ${say("showingFrom", {from: BASE + 1, to: BASE + SHOTS.length})}`
+         : SHOTS.length < TOTAL ? ` - showing the newest ${num(SHOTS.length)}` : "")
       + (IDX.building ? ", and still reading" : "")
     : (IDX.building ? "Still reading the library..." : "Nothing matches.");
   if (!SHOTS.length){
@@ -414,7 +416,10 @@ function drawShots(){
     html += shotHtml(one);
   }
   html += `</div>`;
-  tiles.innerHTML = html;
+  /* Jumped to a month: what is newer is above it, a press away. */
+  tiles.innerHTML = (BASE && !folderBrowsing()
+    ? `<button type="button" class="fchip" id="newershots" onclick="loadNewer()"
+        >${icon("collapse-one")} ${esc(S.newerPhotos)}</button>` : "") + html;
   drawScrub();
   drawPickBar();
 }
@@ -493,7 +498,7 @@ function shotHtml(one, small){
   /* What a screen reader says for the tile: the name, and the marks that are
      otherwise only a row of glyphs and a coloured dot. */
   const named = [String(one.path).split(/[\\/]/).pop(),
-                 one.kind === "video" ? "clip" : "",
+                 one.kind === "video" ? "video" : "",
                  one.stars ? count(one.stars, "star") : "",
                  one.colour ? `${one.colour} label` : ""].filter(Boolean).join(", ");
   return `<a class="shot${PICK.has(one.path) ? " picked" : ""}" data-p="${esc(one.path)}"
@@ -595,6 +600,29 @@ async function jumpGroup(key){
   drawShots();
   window.scrollTo({top: 0});
   watchBottom();
+}
+
+/* The page before the first one on screen, put above it with the photos you are
+   looking at staying where they are. */
+async function loadNewer(){
+  if (LOADING || !BASE || folderBrowsing()) return false;
+  const my = ++SHOTREQ, from = Math.max(0, BASE - 240);
+  LOADING = true;
+  let page = {};
+  try{
+    page = await (await fetch("api/timeline?" + shotQuery(from)
+      .replace(/limit=\d+/, "limit=" + (BASE - from)))).json();
+  }catch(e){ page = {error: S.notAnswering}; }
+  if (my !== SHOTREQ) return false;
+  LOADING = false;
+  if (page.error){ toast(page.error, 4000); return false; }
+  const tall = document.documentElement.scrollHeight, y = window.scrollY;
+  SHOTS = (page.items || []).concat(SHOTS);
+  BASE = from;
+  drawShots();
+  window.scrollTo({top: y + document.documentElement.scrollHeight - tall,
+                   behavior: "instant"});
+  return true;
 }
 
 let bottomWatch = null;

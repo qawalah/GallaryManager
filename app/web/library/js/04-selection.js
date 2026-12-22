@@ -53,9 +53,30 @@ function pickToggle(path, range){
   paintPicks();
 }
 
-function pickGroup(group){
-  document.body.classList.add("picking");
+/* The whole month, as its heading counts it. A month that runs past the photos
+   loaded so far is asked for, or 24 on the heading selected 7. */
+async function groupPaths(group){
   const mine = SHOTS.filter(s => s.group === group).map(s => s.path);
+  const m = GROUPS.find(x => x.key === group);
+  if (folderBrowsing() || !m || mine.length >= m.count) return mine;
+  let at = 0;
+  for (const one of GROUPS){ if (one.key === group) break; at += one.count; }
+  const out = [], end = at + m.count;
+  try{
+    while (at < end){
+      const page = await (await fetch("api/timeline?" + shotQuery(at)
+        .replace(/limit=\d+/, "limit=" + Math.min(600, end - at)))).json();
+      if (!(page.items || []).length) break;
+      for (const s of page.items) if (s.group === group) out.push(s.path);
+      at += page.items.length;
+    }
+  }catch(e){ return mine; }
+  return out.length ? out : mine;
+}
+
+async function pickGroup(group){
+  document.body.classList.add("picking");
+  const mine = await groupPaths(group);
   const all = mine.every(p => PICK.has(p));
   for (const p of mine){ if (all) PICK.delete(p); else PICK.add(p); }
   paintPicks();
@@ -113,6 +134,8 @@ const PICKBAR = [
    S.selSortTip],
   ["dev", "send", "Send to develop", "pickInto('develop')",
    S.selDevelopTip],
+  ["", "tag", "Tag", "tagThem()",
+   S.selTagTip],
   ["", "tools", "Tools", "toolsMenu(event)",
    S.selToolsTip],
   ["", "menu", "More", "moreMenu(event)",
@@ -241,6 +264,12 @@ function rateThem(n){
 function colourThem(c){
   closePageMenu();
   eachPicked({do: "colour", value: c}, c ? `Labelled ${c}` : "Cleared the label on");
+}
+
+async function tagThem(){
+  closePageMenu();
+  const word = await fmAsk({title: say("tagHow", {n: PICK.size}), value: "", yes: "Tag"});
+  if (word) eachPicked({do: "tag", value: word}, `Tagged ${word} on`);
 }
 
 /* The bridge. The folders the selection sits in, written into the feature's own

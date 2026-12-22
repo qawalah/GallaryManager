@@ -61,10 +61,12 @@ async function shellStart(){
   /* A new install has no library, and nothing works until it does - so it
      opens on Get started, which asks for that one thing and says what can
      wait. */
+  const kept = typeof trailRestore === "function" ? trailRestore() : null;
   const fresh = ARRIVED === "start"
     || (!ARRIVED && typeof TREES !== "undefined" && !TREES.library);
   if (task) goScreen("feature");
   else if (fresh) goScreen("start");
+  else if (kept && kept.kind === "screen" && kept.name !== "start") arriveAt(kept);
   else goScreen(remembered());
   // Where the app opens is not a place you have been, so there is nothing
   // behind it. The trail starts recording from your first move.
@@ -145,6 +147,8 @@ function goScreen(name, how){
     try{ localStorage.setItem("pm-screen", name); }catch(e){}
   }
   SCREEN = name;
+  /* A new screen opens at its top. Back puts you where you were itself. */
+  if (!GOINGBACK) window.scrollTo({top: 0, behavior: "instant"});
   if (name !== "photos") pickClear(true);
   if (how.filter !== undefined) FILTER = how.filter || {};
   if (how.album !== undefined) ALBUM = how.album || "";
@@ -156,7 +160,7 @@ function goScreen(name, how){
      hash, and leaving that behind on a library screen meant a reload landed on
      the last feature you happened to visit rather than where you were. */
   if (name !== "feature" && location.hash){
-    try{ history.replaceState(null, "", location.pathname + location.search); }
+    try{ history.replaceState(history.state, "", location.pathname + location.search); }
     catch(e){}
   }
   if (name === "feature") return;

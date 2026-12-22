@@ -16,8 +16,9 @@ the reader import the writer would tie a knot in the imports for no reason.
 from __future__ import annotations
 
 from . import meter
-from .replace import replace_file
+from .replace import write_over
 
+import codecs
 import datetime as dt
 import os
 import re
@@ -116,12 +117,29 @@ def beside(image_path: str) -> str | None:
 
 def dms_text(value: float, positive: str, negative: str) -> str:
     """XMP writes a coordinate as "25,17.12300N", not as a decimal."""
-    degrees = int(abs(value))
-    minutes = (abs(value) - degrees) * 60.0
-    return f"{degrees},{minutes:.5f}{negative if value < 0 else positive}"
+    # Rounded as one number, so 59.999999 minutes is the next degree, not "60".
+    degrees, rest = divmod(round(abs(value) * 60 * 100_000), 60 * 100_000)
+    return f"{degrees},{rest / 100_000:.5f}{negative if value < 0 else positive}"
 
 
-def values_in(text: str) -> dict:
+def _spelt(name: str, text: str) -> str:
+    """A pattern for this property under every prefix the document gives it.
+
+    XMP is matched by namespace, not by prefix: an older program writes the same
+    rating as `xap:Rating`, and adding a second `xmp:Rating` beside it is one
+    attribute twice, which no reader can parse.
+    """
+    prefix, _, local = name.partition(":")
+    uri = NAMESPACES.get(prefix, "")
+    known = {prefix}
+    if uri:
+        known.update(re.findall(
+            rf"""xmlns:([\w.-]+)\s*=\s*["']{re.escape(uri)}["']""", text or ""))
+    return (r"(?<![\w.:-])(?:" + "|".join(re.escape(k) for k in sorted(known))
+            + "):" + local)
+
+
+def values_in(text: str, names=ATTRS) -> dict:
     """What a piece of XMP says, whether it is a sidecar or a JPEG's own packet.
 
     Separate from `read` because the two callers hold the same XML for different
@@ -130,14 +148,42 @@ def values_in(text: str) -> dict:
     back by exactly the code that reads it out of a sidecar.
     """
     out = {}
-    for name in ATTRS:
-        m = re.search(rf'{re.escape(name)}\s*=\s*"([^"]*)"', text or "")
-        if not m:                       # some writers use elements, not attributes
-            m = re.search(rf"<{re.escape(name)}>([^<]*)</{re.escape(name)}>",
-                          text or "")
+    for name in names:
+        spelt = _spelt(name, text)
+        m = re.search(rf"""{spelt}\s*=\s*(["'])(.*?)\1""", text or "", re.S)
+        if m:
+            out[name] = _plain(m.group(2).strip())
+            continue                    # some writers use elements, not attributes
+        m = re.search(rf"<{spelt}(?:\s[^>]*)?>([^<]*)</", text or "")
         if m:
             out[name] = _plain(m.group(1).strip())
     return out
+
+
+_SAYS = re.compile(rb"""<\?xml[^>]*?encoding\s*=\s*["']([\w.-]+)["']""")
+
+
+def _encoding(raw: bytes) -> str:
+    """How this sidecar is written, or "" when nothing says and it is not UTF-8."""
+    if raw.startswith(codecs.BOM_UTF16_LE) or raw[:4].endswith(b"\0") and raw[:1] == b"<":
+        return "utf-16-le"
+    if raw.startswith(codecs.BOM_UTF16_BE) or raw[:2] == b"\0<":
+        return "utf-16-be"
+    said = _SAYS.search(raw[:200])
+    for name in ("utf-8", said.group(1).decode("ascii") if said else ""):
+        try:
+            raw.decode(name)
+            return name
+        except (LookupError, UnicodeDecodeError):
+            continue
+    return ""
+
+
+def text_of(path: str) -> str:
+    """What a sidecar holds, for reading only. Raises OSError."""
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    return raw.decode(_encoding(raw) or "utf-8", "replace")
 
 
 def read(image_path: str) -> dict:
@@ -146,8 +192,7 @@ def read(image_path: str) -> dict:
     if not path:
         return {}
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
-            text = fh.read()
+        text = text_of(path)
     except OSError:
         return {}
     meter.read(len(text))
@@ -159,6 +204,7 @@ NAMESPACES = {
     "xmp": "http://ns.adobe.com/xap/1.0/",
     "dc": "http://purl.org/dc/elements/1.1/",
     "lr": "http://ns.adobe.com/lightroom/1.0/",
+    "photoshop": "http://ns.adobe.com/photoshop/1.0/",
 }
 
 TEMPLATE = """<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>
@@ -203,13 +249,18 @@ def mend(text: str) -> str:
     return _LOOSE.sub(inside, text or "")
 
 
-def _on_file(path: str) -> str:
-    """The sidecar's text, to be edited. One that cannot be read raises: a fresh
-    one written over it would lose whatever it holds. An empty one holds nothing,
-    so it starts again from the template."""
-    with open(path, "r", encoding="utf-8", errors="replace") as fh:
-        text = fh.read()
-    return text if text.strip("\ufeff \t\r\n\0") else TEMPLATE.format(body="")
+def _on_file(path: str) -> tuple:
+    """(the sidecar's text, to be edited, and how it is encoded). One that cannot
+    be read raises: a fresh one written over it would lose whatever it holds. An
+    empty one holds nothing, so it starts again from the template."""
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    if not raw.strip(b"\xef\xbb\xbf\xff\xfe \t\r\n\0"):
+        return TEMPLATE.format(body=""), "utf-8"
+    how = _encoding(raw)
+    if not how:
+        raise _cannot(path)
+    return raw.decode(how), how
 
 
 def _cannot(path: str) -> ValueError:
@@ -218,7 +269,7 @@ def _cannot(path: str) -> ValueError:
                       f"try again")
 
 
-def _put(path: str, text: str, image_path: str) -> None:
+def _put(path: str, text: str, image_path: str, how: str = "utf-8") -> None:
     """The whole sidecar in one step: written beside, then swapped in.
 
     Opened for writing in place, a full disk cut it short, and what was lost was
@@ -226,17 +277,9 @@ def _put(path: str, text: str, image_path: str) -> None:
     from . import perms
     was = perms.stat_of(path) if os.path.exists(path) else None
     acl = perms.xattrs_of(path) if was else None
-    tmp = path + ".sidetmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        replace_file(tmp, path)
-    except BaseException:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        raise
+    # In the encoding it came in, with the line ends it had. A letter that
+    # encoding has no room for is written the way XML writes any letter.
+    write_over(path, text.encode(how, "xmlcharrefreplace"), ".sidetmp")
     # The folder listing above is keyed on the folder's own date, and a sidecar
     # created here moves it - but a filesystem whose directory clock is coarse
     # can land two changes in one tick, so the writer says so directly rather
@@ -271,15 +314,16 @@ def write(image_path: str, **attrs) -> str:
     if not path:
         body = "".join(f'\n    {k}="{_escape(v)}"' for k, v in sorted(wanted.items()))
         text = TEMPLATE.format(body=body)
-        path = sidecar_path(image_path)
+        path, how = sidecar_path(image_path), "utf-8"
     else:
-        text = merge(mend(_on_file(path)), wanted)
+        text, how = _on_file(path)
+        text = merge(mend(text), wanted)
     # `merge` leaves a document it cannot place a value in as it was. Saying
     # "saved" after that is how a rating vanished without a word.
-    said = values_in(text)
+    said = values_in(text, tuple(wanted))
     if any(said.get(k) != _plain(_escape(v)).strip() for k, v in wanted.items()):
         raise _cannot(path)
-    _put(path, text, image_path)
+    _put(path, text, image_path, how)
     return path
 
 
@@ -297,21 +341,19 @@ def drop(image_path: str, prefix: str) -> int:
     path = beside(image_path)
     if not path or not prefix:
         return 0
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
-            text = fh.read()
-    except OSError:
+    if not without(text_of(path), prefix)[1]:
         return 0
+    text, how = _on_file(path)
     new, total = without(mend(text), prefix)
     if total:
-        _put(path, new, image_path)
+        _put(path, new, image_path, how)
     return total
 
 
 def without(text: str, prefix: str) -> tuple:
     """(this XMP with every property starting `prefix` gone, how many went)."""
-    name = re.escape(prefix) + r"[\w.:-]*"
-    attr = re.compile(r"\s+" + name + r'\s*=\s*"[^"]*"')
+    name = _spelt(prefix, text) + r"[\w.-]*"
+    attr = re.compile(r"\s+" + name + r"""\s*=\s*(?:"[^"]*"|'[^']*')""")
     elem = re.compile(r"\s*<(" + name + r")\b[^>]*>.*?</\1>", re.S)
     lone = re.compile(r"\s*<" + name + r"\b[^>]*/>")
     new, n1 = attr.subn("", text)
@@ -325,11 +367,14 @@ def merge(text: str, values: dict) -> str:
     missing = {}
     for name, value in values.items():
         value = _escape(value)
-        attr = re.compile(rf'({re.escape(name)}\s*=\s*")([^"]*)(")')
+        spelt = _spelt(name, text)
+        attr = re.compile(rf"""({spelt}\s*=\s*(["']))(.*?)(\2)""", re.S)
         if attr.search(text):
-            text = attr.sub(lambda m: m.group(1) + value + m.group(3), text, count=1)
+            quoted = value.replace("'", "&apos;")
+            text = attr.sub(lambda m: m.group(1) + (
+                quoted if m.group(2) == "'" else value) + m.group(4), text, count=1)
             continue
-        element = re.compile(rf"(<{re.escape(name)}>)([^<]*)(</{re.escape(name)}>)")
+        element = re.compile(rf"(<{spelt}(?:\s[^>]*)?>)([^<]*)(</)")
         if element.search(text):
             text = element.sub(lambda m: m.group(1) + value + m.group(3), text, count=1)
             continue
@@ -353,9 +398,21 @@ def merge(text: str, values: dict) -> str:
 
 
 def _plain(text: str) -> str:
-    """The value as it was typed: the five XML escapes undone, nothing else."""
-    return (text.replace("&quot;", '"').replace("&apos;", "'").replace("&lt;", "<")
-            .replace("&gt;", ">").replace("&amp;", "&"))
+    """The value as it was typed: XML's escapes undone, once, and nothing else."""
+    return _ESCAPES.sub(_one_escape, text)
+
+
+_NAMED = {"quot": '"', "apos": "'", "lt": "<", "gt": ">", "amp": "&"}
+_ESCAPES = re.compile(r"&(?:(quot|apos|lt|gt|amp)|#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6}));")
+
+
+def _one_escape(m) -> str:
+    if m.group(1):
+        return _NAMED[m.group(1)]
+    try:
+        return chr(int(m.group(2)) if m.group(2) else int(m.group(3), 16))
+    except (ValueError, OverflowError):
+        return m.group(0)
 
 
 # Characters XML cannot hold at all. One of them in a tag and no other program
@@ -377,7 +434,58 @@ def subject_block(keywords) -> str:
     return f"<dc:subject>\n    <rdf:Bag>{items}\n    </rdf:Bag>\n   </dc:subject>"
 
 
-def set_keywords(image_path: str, keywords) -> str:
+_LEVELS = re.compile(
+    r"\s*<((?:\w+:)?hierarchicalSubject)\b[^>]*?(?:/>|>(.*?)</\1>)", re.S | re.I)
+_LI = re.compile(r"<(?:\w+:)?li\b[^>]*>(.*?)</(?:\w+:)?li>", re.S | re.I)
+
+
+def keyword_lists(text: str) -> tuple:
+    """(the plain keywords, the ones kept as a hierarchy), as two lists.
+
+    Lightroom writes both, and they are not one list: "Travel|Italy|Rome" belongs
+    in the second only. As one, it could not be removed, and any tag edit copied
+    it into the plain list as if it were a word.
+    """
+    def items(found):
+        return [w for w in (_plain(re.sub(r"<[^>]+>", "", i)).strip()
+                            for i in _LI.findall(found or "")) if w]
+    flat, levels = _BAG.search(text or ""), _LEVELS.search(text or "")
+    return (items(flat.group(2)) if flat else [],
+            items(levels.group(2)) if levels else [])
+
+
+def sorted_words(text: str, keywords, added=()) -> tuple:
+    """These keywords as the two lists above, for writing into this document."""
+    was_flat, was_levels = ({w.lower() for w in part} for part in keyword_lists(text))
+    new = {str(k).lower() for k in added}
+    flat, levels = [], []
+    for word in keywords:
+        low = word.lower()
+        nested = low in was_levels or ("|" in word and low not in was_flat | new)
+        if nested:
+            levels.append(word)
+        if not nested or low in was_flat | new:
+            flat.append(word)
+    return flat, levels
+
+
+def with_levels(text: str, levels) -> str:
+    """The hierarchical list replaced by this one. Left as it is when it says
+    the same already."""
+    if [w.lower() for w in keyword_lists(text)[1]] == [w.lower() for w in levels]:
+        return text
+    block = ""
+    if levels:
+        items = "".join(f"<rdf:li>{_escape(w)}</rdf:li>" for w in levels)
+        block = (f'<lr:hierarchicalSubject xmlns:lr="{NAMESPACES["lr"]}">'
+                 f"<rdf:Bag>{items}</rdf:Bag></lr:hierarchicalSubject>")
+    if _LEVELS.search(text):
+        return _LEVELS.sub(lambda _m: block, text, count=1)
+    at = _BAG.search(text)                # there is one: the plain list goes first
+    return text[:at.end()] + block + text[at.end():] if at else text
+
+
+def set_keywords(image_path: str, keywords, added=()) -> str:
     """Write this keyword list into the sidecar, touching nothing else.
 
     Same rule as `write`: an existing document is edited, never rebuilt. A
@@ -385,15 +493,16 @@ def set_keywords(image_path: str, keywords) -> str:
     somebody's cataloguing program also cares about.
     """
     keywords = [str(k).strip() for k in keywords if str(k).strip()]
-    block = subject_block(keywords)
     path = beside(image_path)
     if not path:
-        text = TEMPLATE.format(body="")
+        text, how = TEMPLATE.format(body=""), "utf-8"
         path = sidecar_path(image_path)
     else:
-        text = _on_file(path)
+        text, how = _on_file(path)
 
     text = mend(text)
+    flat, levels = sorted_words(text, keywords, added)
+    block = subject_block(flat)
     if _BAG.search(text):
         text = _BAG.sub(lambda _m: block, text, count=1)
     else:
@@ -413,7 +522,7 @@ def set_keywords(image_path: str, keywords) -> str:
                     + text[m.end():])
         else:
             text = text[:m.start()] + head + f"\n   {block}" + text[m.end():]
-    _put(path, text, image_path)
+    _put(path, with_levels(text, levels), image_path, how)
     return path
 
 

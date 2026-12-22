@@ -30,6 +30,13 @@ async function keepAsAlbum(){
   const ask = {};
   for (const [k, v] of Object.entries(FILTER))
     if (v !== "" && v != null) ask[k] = v;
+  /* The panel counts as well, pressed Show these or not: it is what is on
+     screen when the button in it is pressed. */
+  const panel = document.getElementById("filters");
+  if (panel && !panel.hidden) panel.querySelectorAll("[data-f]").forEach(el => {
+    const v = String(el.value || "").trim();
+    if (v) ask[el.dataset.f] = v; else delete ask[el.dataset.f];
+  });
   if (!Object.keys(ask).length)
     return toast(S.nothingNarrowed, 3500);
   const name = await fmAsk({title: "Call this album what?", value: "",

@@ -368,7 +368,8 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                     ("  of those, into a .xmp beside a RAW", f"{sidecars:,}"),
                     ("Colours written", f"{colours_done:,}"),
                     ("Failed", f"{result.failed:,}")]
-    if not result.details:
+    if result.done and not result.failed and not result.cancelled \
+            and not result.details:
         result.details.append(
             "Every rating was read back afterwards. A JPEG was rated in place, with "
             "its pixel data verified unchanged before it was replaced; a RAW got a "

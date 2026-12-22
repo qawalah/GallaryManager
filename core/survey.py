@@ -27,7 +27,7 @@ import zlib
 from dataclasses import dataclass, field, asdict
 
 from . import exif as E
-from . import heif
+from . import exclude, heif
 from .paths import CULLED, mirror, relative_under, skip_folder
 from .photo import is_picture, kind
 
@@ -520,6 +520,7 @@ def survey(library: str, raw_root: str = "", previews_root: str = "",
     cache = cache if cache is not None else Cache()
 
     folders = []
+    away = exclude.now()
     for here, dirs, _names in os.walk(
             library, onerror=lambda e: out.errors.append(
                 f"{getattr(e, 'filename', library)}: {e.strerror or e}")):
@@ -528,6 +529,13 @@ def survey(library: str, raw_root: str = "", previews_root: str = "",
             if skip_folder(d):
                 continue
             if left_out(os.path.join(here, d)):
+                out.left_out += 1
+                continue
+            hit = exclude.blocks(os.path.join(here, d), away) if away else ""
+            if hit:
+                # Setup's skip list, as every other tool counts it.
+                exclude.met(hit, sum(len(names) for _h, _d, names in
+                                     os.walk(os.path.join(here, d))))
                 out.left_out += 1
                 continue
             keep.append(d)

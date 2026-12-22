@@ -107,6 +107,10 @@ class ShapeChoice(Choice):
         text = str(raw or "")
         if text in naming.LEGACY or text.startswith("saved:") or text == "custom":
             return text
+        # One nobody knows is handed on for `plan` to refuse. The first of the
+        # list in its place sorted a library by year and month.
+        if isinstance(raw, str) and text and text not in {key for key, _label, _group in shapes()}:
+            return text
         return super().coerce(raw)
 
 
@@ -179,6 +183,17 @@ def plan(opts, progress=None) -> Plan:
          if line.strip()])
     shape = str(opts.get("shape") or "year_month")
     pattern = naming.pattern_for(shape, opts.get("pattern"))
+    known = {key for key, _label, _group in shapes()} | set(naming.LEGACY)
+    if shape != "custom" and not shape.startswith("saved:") and shape not in known:
+        # It used to be read as year and month, and sorted a library by it.
+        p.blocked = f"There is no folder pattern called {shape!r}."
+        return p
+    typed = str(opts.get("pattern") or "").strip()
+    if (typed and shape != "custom" and typed != pattern
+            and typed != "{year}/{month}"):
+        p.notes.append(f"The pattern {typed} is not used, because the folder "
+                       f"pattern chosen is {naming.label(pattern)}. Choose your own "
+                       f"pattern (custom) to use it.")
     starts_on = str(opts.get("week_starts") or "monday")
     raw_root = (opts.get("raw") or "").strip()
     prev_root = (opts.get("previews") or "").strip()
@@ -351,13 +366,21 @@ def plan(opts, progress=None) -> Plan:
     claimed: set = set()
     known: dict = {}                  # coordinates already looked up, rounded
     files = sorted(found.files)
+    names: set = {os.path.normcase(f) for f in files}
+    names |= {os.path.splitext(f)[0] for f in names
+              if not f.endswith(".xmp")}
     todo: list = []                    # (path, kind, capture, place), read
     for i, path in enumerate(files, 1):
         if progress:
             progress(i, len(files), os.path.basename(path))
         k = kind(path)
         if k == "sidecar":
-            continue                      # it travels with its file, not alone
+            # It travels with its file, not alone. One whose file is gone goes
+            # nowhere, and is worth knowing about.
+            if not _has_owner(path, names):
+                p.skipped.append((path, "a sidecar whose photo is not in this "
+                                        "folder - left where it is"))
+            continue
         if os.path.splitext(path)[1].lower() in VIDEO_COMPANION_EXTS:
             # A proxy or a thumbnail. Like a sidecar, it travels with the clip it
             # belongs to and is never filed on its own - listing it here as well
@@ -475,6 +498,12 @@ def plan(opts, progress=None) -> Plan:
                                    os.path.basename(m.jpeg)),
                       f"the RAW file of {os.path.basename(path)}", claimed,
                       _shot(path))
+            elif not m.jpeg and m.candidates > 1:
+                # `m.how` is written for a RAW looking for its photo. This is the
+                # other way round.
+                p.skipped.append((path, f"its RAW files were left where they are - "
+                                        f"{m.how.replace('JPEGs', 'RAW files')}, "
+                                        f"so which one is its own is a guess"))
         if k != "raw" and prev_root and os.path.isdir(prev_root):
             # Always .jpg in lower case, whatever the photo is called. One made by
             # hand under the photo's own name is taken too.
@@ -546,7 +575,7 @@ def plan(opts, progress=None) -> Plan:
     # in the folder those photographs are moving to rather than the one they are
     # leaving.
     windows = shoots.build(landing)
-    near_hours = float(opts.get("near_hours") or shoots.NEAR_HOURS)
+    near_hours = shoots.hours_of(opts.get("near_hours"))
     shift = int(opts.get("shift_minutes") or 0)
     with_shoot = by_own_date = no_clue = 0
     for path in sorted(clips):
@@ -790,6 +819,12 @@ def _clip_companions(path: str, everything) -> list:
     return out
 
 
+def _has_owner(side: str, names) -> bool:
+    """Is the photo this sidecar is about in the list? Under either naming:
+    a.xmp, or a.JPG.xmp."""
+    return os.path.normcase(os.path.splitext(side)[0]) in names
+
+
 def _shot(path: str) -> str:
     """Files with one name in one folder are one shot, and move as one."""
     return os.path.normcase(os.path.splitext(os.path.abspath(path))[0])
@@ -825,7 +860,9 @@ def _number_shots(p: Plan) -> int:
                 row.detail += (f", as {os.path.basename(target)}: that name "
                                f"is taken there")
             leaving.add(os.path.normcase(os.path.abspath(row.data["from"])))
-        p.rows += rows
+        # A RAW already standing in the right folder is not a move.
+        p.rows += [r for r in rows if os.path.abspath(r.data["from"])
+                   != os.path.abspath(r.data["to"])]
     return numbered
 
 
@@ -924,10 +961,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Files moved", f"{result.done:,}"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
-    if not result.details:
-        result.details.append(
-            "Every photo is under the year and month it was taken. Anything "
-            "without a capture time is exactly where it was.")
+    result.close(
+        "Every photo is under the year and month it was taken. Anything "
+        "without a capture time is exactly where it was.")
     return result
 
 

@@ -959,10 +959,14 @@ def choices(cat, most: int = 200) -> dict:
     # getting nothing back tells you nothing about whether the name was wrong,
     # the photographs have no location, or no place table was ever imported.
     namer = place_namer()
+    # Counted as the grid they open will be: without the folders left out of it.
+    hide = hidden_folders()
+    located = 0
     for _key, path in cat.rows():
         e = cat.entry(path)
-        if e is None:
+        if e is None or is_hidden(path, hide):
             continue
+        located += e[12] is not None
         kinds[e[1]] = kinds.get(e[1], 0) + 1
         if e[1] == "raw":
             continue
@@ -1009,8 +1013,7 @@ def choices(cat, most: int = 200) -> dict:
         # Said out loud, because "no towns offered" has two very different
         # causes and the screen has to be able to tell them apart.
         "places": {"table": place_table() is not None,
-                   "located": sum(1 for _k, p in cat.rows()
-                                  if (cat.entry(p) or [None] * 13)[12] is not None)},
+                   "located": located},
         "state": cat.state(),
     }
 
@@ -1037,9 +1040,11 @@ def clusters(cat, zoom: int = 4, limit: int = 400) -> dict:
 def _clusters(cat, zoom: int, limit: int) -> dict:
     step = GRIDS.get(int(zoom), 1.0)
     cells: dict = {}
+    hide = hidden_folders()
     for _key, path in cat.rows():
         e = cat.entry(path)
-        if e is None or e[12] is None:
+        # The grid a pin opens has no RAW files and no left out folders in it.
+        if e is None or e[12] is None or e[1] == "raw" or is_hidden(path, hide):
             continue
         cell = (round(e[12] / step), round(e[13] / step))
         got = cells.get(cell)
@@ -1058,7 +1063,43 @@ def _clusters(cat, zoom: int, limit: int) -> dict:
     for one in out:
         one["lat"] = round(one["lat"], 6)
         one["lon"] = round(one["lon"], 6)
+    _within(cat, out)
     return {"pins": out, "located": sum(c["count"] for c in cells.values())}
+
+
+# What a press on a pin or a card opens: everything this close to it.
+NEAR_KM = 25
+
+
+def _within(cat, spots: list) -> None:
+    """Put on each spot how many photos its press will show.
+
+    A pin counted its own square of a grid and opened a circle, so 45 on the
+    card was 57 on the screen. The same distance, over the same photos.
+    """
+    from .places import distance_km
+    from math import cos, radians
+    box: dict = {}
+    hide = hidden_folders()
+    for _key, path in cat.rows():
+        e = cat.entry(path)
+        if e is None or e[12] is None or e[1] == "raw" or is_hidden(path, hide):
+            continue
+        here = box.setdefault((int(e[12] // 1), int(e[13] // 1)), {})
+        spot = (e[12], e[13])
+        here[spot] = here.get(spot, 0) + 1
+    for one in spots:
+        lat, lon = one["lat"], one["lon"]
+        tall = NEAR_KM / 110.0
+        wide = min(180.0, tall / max(0.02, cos(radians(lat))))
+        n = 0
+        for a in range(int((lat - tall) // 1), int((lat + tall) // 1) + 1):
+            for b in range(int((lon - wide) // 1), int((lon + wide) // 1) + 1):
+                around = (b + 180) % 360 - 180
+                for (y, x), many in box.get((a, around), {}).items():
+                    if distance_km(lat, lon, y, x) <= NEAR_KM:
+                        n += many
+        one["count"] = n
 
 
 def named_places(cat, most: int = 40) -> list:
@@ -1306,9 +1347,10 @@ def tag_counts(cat) -> list:
     """
     counts: dict = {}
     covers: dict = {}
+    hide = hidden_folders()
     for key, path in cat.rows():
         e = cat.entry(path)
-        if e is None:
+        if e is None or e[1] == "raw" or is_hidden(path, hide):
             continue
         for word in (e[11] or []):
             word = str(word).strip()

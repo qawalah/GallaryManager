@@ -37,9 +37,9 @@ from app.registry import Flag, Folder, Plan, Result, Row, Task, register
 from core import moves
 from core import facts
 from core import walk
-from core.exifwrite import rating_of, sidecar_path
+from core.exifwrite import rating_of
 from core.pairs import Claims, build_index, find_partner, why_left
-from core.paths import (CULLED, mirror_anchor, ensure_folder, mirror, preview_for,
+from core.paths import (CULLED, companions, mirror_anchor, ensure_folder, mirror, preview_for,
                         relative_under, safe_target, tidy_empty_folders, roots_of, under)
 from core.photo import read_capture
 
@@ -107,7 +107,9 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = f"There is no folder at {scan!r}"
         return p
     if library != scan and not under(scan, library):
-        p.blocked = f"{scan!r} is not inside the library {library!r}."
+        p.blocked = (f"{scan!r} is not inside the library {library!r}. Thinning "
+                     f"takes the RAW and the preview at the same position, and only "
+                     f"the library has one. Sort these photos into it first.")
         return p
 
     found = walk.walk(scan)
@@ -160,12 +162,13 @@ def plan(opts, progress=None) -> Plan:
                       f"({why})")
             cells = [s.label(), chosen.name, why,
                      f"{stars} star" if stars else "unrated", CULLED]
-            batch = [("JPEG", m.path, library),
-                     ("sidecar", sidecar_path(m.path), library)]
+            batch = [("JPEG", m.path, library)]
+            batch += [("sidecar", side, library) for side in companions(m.path)]
             if preview_root:
                 prev = preview_for(m.path, library, preview_root)
                 batch.append(("preview", prev, preview_root))
-                batch.append(("sidecar", sidecar_path(prev), preview_root))
+                batch += [("sidecar", side, preview_root)
+                          for side in companions(prev)]
             if raw_index is not None:
                 found_raw = find_partner(m.path, read_capture(m.path), raw_index)
                 stays = why_left(found_raw, claims.others(
@@ -174,7 +177,8 @@ def plan(opts, progress=None) -> Plan:
                     p.skipped.append((m.path, stays))
                 elif found_raw.jpeg:
                     batch.append(("RAW", found_raw.jpeg, raw_root))
-                    batch.append(("sidecar", sidecar_path(found_raw.jpeg), raw_root))
+                    batch += [("sidecar", side, raw_root)
+                              for side in companions(found_raw.jpeg)]
                 elif found_raw.candidates > 1:
                     p.skipped.append((m.path,
                                       f"its RAW is ambiguous - {found_raw.how}, so "
@@ -265,10 +269,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Files moved aside", f"{result.done:,}"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
-    if not result.details:
-        result.details.append(
-            f"Each set is one frame now. The spares are in a {CULLED} folder inside "
-            f"their own tree, at the position they had - nothing was deleted.")
+    result.close(
+        f"Each set is one frame now. The spares are in a {CULLED} folder inside "
+        f"their own tree, at the position they had - nothing was deleted.")
     return result
 
 
@@ -282,6 +285,7 @@ register(Task(
          "much came back.",
     reads=('library', 'raw', 'previews'),
     moves_to=('library',),
+    within=True,
     title="Thin brackets",
     summary="Keeps one frame of each bracket set, the rated or the metered "
             "one, and moves the rest to _Culled.",

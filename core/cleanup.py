@@ -174,7 +174,7 @@ def measure(folder: str) -> Pile:
     return pile
 
 
-def piles_under(root: str, wanted) -> list:
+def piles_under(root: str, wanted, links=None) -> list:
     """Every pile of the wanted kinds inside this tree, measured.
 
     The top-most one only: a `_Culled` folder inside a `_Duplicates` folder is
@@ -191,6 +191,11 @@ def piles_under(root: str, wanted) -> list:
             kind = names.get(name.strip().lower())
             if kind is None:
                 keep.append(name)
+                continue
+            if os.path.islink(os.path.join(here, name)):
+                # A link to a pile somewhere else. Not ours to empty from here.
+                if links is not None:
+                    links.append(os.path.join(here, name))
                 continue
             hit = holds_skipped(os.path.join(here, name))
             if hit:
@@ -289,6 +294,12 @@ def recycle_target(path: str, bin_folder: str) -> str:
     flat = here.strip(os.sep).replace(os.sep, " - ")
     # A path can be longer than any filesystem allows a name to be; the tail is
     # the part that says which folder this was.
-    if len(flat) > 150:
-        flat = "..." + flat[-150:]
+    # Counted in BYTES, which is what the disk counts: a letter of Arabic is two,
+    # and 150 of them did not fit.
+    raw = flat.encode("utf-8", "surrogateescape")
+    if len(raw) > 180:
+        tail = raw[-180:]
+        while tail and (tail[0] & 0xC0) == 0x80:
+            tail = tail[1:]                # not from the middle of a letter
+        flat = "..." + tail.decode("utf-8", "surrogateescape")
     return os.path.join(bin_folder, f"{stamp} {flat}")

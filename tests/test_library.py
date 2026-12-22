@@ -207,7 +207,7 @@ class TheCache(Library):
     def test_the_second_look_reads_nothing(self):
         self.look()
         p = self.look()
-        self.assertIn("0 folder(s) read this time", " ".join(p.notes))
+        self.assertIn("0 folders read this time", " ".join(p.notes))
 
     def test_but_a_changed_folder_is_read_again(self):
         """The dangerous failure: a cache that does not notice, and answers
@@ -233,12 +233,12 @@ class TheCache(Library):
         self.look()
         write_rating(os.path.join(self.shoot, "burst1.JPG"), 4)
         p = self.look()
-        self.assertIn("1 folder(s) read this time", " ".join(p.notes))
+        self.assertIn("1 folder read this time", " ".join(p.notes))
 
     def test_rescan_reads_everything_again(self):
         self.look()
         p = self.look(rescan="on")
-        self.assertNotIn("0 folder(s) read this time", " ".join(p.notes))
+        self.assertNotIn("0 folders read this time", " ".join(p.notes))
 
     def test_a_damaged_cache_file_is_not_fatal(self):
         self.look()

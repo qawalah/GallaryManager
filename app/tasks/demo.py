@@ -68,7 +68,9 @@ def plan(opts) -> Plan:
     p.columns = ["Folder", "What goes in it"]
 
     if not root:
-        p.blocked = ("Choose a folder to build it in first - somewhere of your "
+        p.blocked = ("Choose the folder the sample was built in."
+                     if doing == "remove" else
+                     "Choose a folder to build it in first - somewhere of your "
                      "own, not inside your library. A folder that does not "
                      "exist yet is fine; it is made.")
         return p
@@ -123,7 +125,7 @@ def plan(opts) -> Plan:
     p.impact = {"verb": "Build", "unit": "files",
                 # One row is a folder. What is being written is files, and that
                 # is the number the button should say.
-                "count": recipe["files"],
+                "count": recipe["files"], "from_label": "Built in",
                 "undo": "Nothing of yours is touched. Remove deletes the files "
                         "the sample made, and only those."}
     if here["there"] and here["files"]:
@@ -132,9 +134,8 @@ def plan(opts) -> Plan:
                        f"overwritten - anything missing is added.")
     for folder in recipe["folders"]:
         n, raws, clips = recipe["in"][folder]
-        what = ", ".join(x for x in [f"{n} photos" if n else "",
-                                     f"{raws} RAW files" if raws else "",
-                                     f"{clips} videos" if clips else ""] if x)
+        what = ", ".join(f"{m} {word}{'' if m == 1 else 's'}" for m, word in
+                         ((n, "photo"), (raws, "RAW file"), (clips, "video")) if m)
         p.rows.append(Row(what="build", name=folder, cells=[what, root]))
     if opts.get("point"):
         p.notes.append("Setup will be pointed at the sample while you practise. "
@@ -183,7 +184,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         if out["why"]:
             result.blame(root, out["why"])
             return result
-        result.done = out["gone"]
+        result.done, result.action = out["gone"], "remove"
         for line in out["failed"]:
             result.blame(line.split(":")[0], line)
         result.stats = [("Files deleted", f"{out['gone']:,}"),

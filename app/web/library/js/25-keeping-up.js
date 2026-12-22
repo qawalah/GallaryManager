@@ -15,7 +15,8 @@ let LANDAT = null;            // the place the next answer should be drawn at
 let GRIDBEHIND = false;       // something changed while the viewer covered it
 
 function gridSpot(){
-  return {from: BASE, shown: SHOTS.length, y: window.scrollY || 0};
+  return {from: BASE, shown: SHOTS.length, y: window.scrollY || 0,
+          picked: PICK.size ? [...PICK] : null};
 }
 
 /* A page is 240 photos, or as many as were on screen when asked again. 600 is
@@ -39,6 +40,11 @@ function gridLand(){
     /* A selection holds what is still there. What was not loaded stays. */
     const now = new Set(SHOTS.map(s => s.path));
     for (const p of [...PICK]) if (at.keep.has(p) && !now.has(p)) PICK.delete(p);
+    paintPicks();
+  } else if (at.picked && !at.keep){
+    /* Back from the tool the selection was sent to: it is still selected. */
+    PICK = new Set(at.picked);
+    document.body.classList.add("picking");
     paintPicks();
   }
   window.scrollTo({top: at.y || 0, behavior: "instant"});

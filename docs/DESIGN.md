@@ -91,6 +91,13 @@ worse app wearing a better coat.
 stars, colours, tags, histogram, shot details, swipe, delete - with a panel
 beside it carrying what the index knows and what is on the disk next to it.
 
+**Back and Forward are two lists and a number.** `TRAIL` is where Back goes,
+`AHEAD` where Forward goes, and each history entry carries the number of its step,
+so an answer from the browser says which way it went. A photo or the folder picker
+open over a screen gets an entry of its own. Closed with its own button, that entry
+stays, and the next move takes its place: `history.back()` answers late, after
+whatever the same press did next.
+
 ### Why a registry
 
 Every feature declares its own options as data and provides two functions:
