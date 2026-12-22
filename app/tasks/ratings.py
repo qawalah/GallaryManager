@@ -407,7 +407,7 @@ register(Task(
                help="The top of the library. The originals here receive the "
                     "ratings. Blank skips the library."),
         Flag("mirror", "Trees from Setup", default=True,
-             help="On, the tree boxes below are ignored and the trees come "
+             help="On, the trees come "
                   "from Setup, so files land where every other tool puts "
                   "them. Off, the folders you type below are used for this "
                   "run only. Turning this off does not stop ratings being "

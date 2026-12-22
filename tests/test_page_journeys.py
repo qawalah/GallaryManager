@@ -518,7 +518,7 @@ class Journeys(unittest.TestCase):
             self.settle(pg)
             self.assertEqual(pg.input_value("#o_folders"), may)
             self.assertEqual(pg.input_value("#o_stars_from"), "2")
-            self.assertIn("Country", pg.inner_text("#toast"))
+            self.assertIn("Country", pg.inner_text("#vtoast"))
         self.page(work)
 
     def test_a_selection_brought_back_leaves_out_what_is_gone(self):

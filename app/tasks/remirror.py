@@ -322,7 +322,7 @@ register(Task(
                     "against it, so a photo moved to another shoot is still "
                     "found. To work on one shoot, use Only these folders."),
         Flag("mirror", "Trees from Setup", default=True,
-             help="On, the tree boxes below are ignored and the trees come "
+             help="On, the trees come "
                   "from Setup, so files land where every other tool puts "
                   "them. Off, the folders you type below are used for this "
                   "run only. Turning this off does not stop RAW files or "
