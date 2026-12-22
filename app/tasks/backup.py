@@ -81,13 +81,21 @@ def _folder() -> str:
     return os.path.join(data_dir(), FOLDER)
 
 
+def _order(path: str) -> tuple:
+    stem = os.path.basename(path)[:-4]
+    last = stem.rsplit("-", 1)[-1]
+    again = int(last) if last.isdigit() and len(last) < 6 else 0
+    return (stem[:len("photo-manager-") + 15], again, stem)
+
+
 def _backups() -> list:
     where = _folder()
     if not os.path.isdir(where):
         return []
     out = [os.path.join(where, n) for n in os.listdir(where)
            if n.startswith("photo-manager-") and n.endswith(".zip")]
-    return sorted(out, reverse=True)
+    # Two in one second are x.zip and x-1.zip, and a dash sorts before a dot.
+    return sorted(out, key=_order, reverse=True)
 
 
 def _size(n: int) -> str:
@@ -119,7 +127,7 @@ def make_backup(label: str = "", keep: str = "") -> tuple:
                    "Restore it from Setup > Backup. The password is not in "
                    "here, on purpose.\n")
     os.replace(where + ".part", where)
-    for old in [b for b in _backups()[KEEP:] if b != keep]:
+    for old in [b for b in _backups()[KEEP:] if os.path.abspath(b) != os.path.abspath(keep or b + "?")]:
         try:
             os.remove(old)
         except OSError:

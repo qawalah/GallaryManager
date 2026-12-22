@@ -175,6 +175,16 @@ def set_password(word: str) -> bool:
     })
 
 
+# The last word that was right, as a keyed digest and only in memory. The phone
+# sends its password with every thumbnail, and each check is 240,000 rounds.
+_PASSED: dict = {"for": None, "mark": b"", "key": secrets.token_bytes(32)}
+
+
+def _digest(word: str) -> bytes:
+    return hmac.new(_PASSED["key"], word.encode("utf-8", "surrogateescape"),
+                    hashlib.sha256).digest()
+
+
 def correct(word: str) -> bool:
     """Is this the password? Constant time, and the environment is checked too.
 
@@ -197,7 +207,13 @@ def correct(word: str) -> bool:
         rounds = int(held.get("rounds") or ROUNDS)
     except Exception:                                  # noqa: BLE001
         return False
-    return hmac.compare_digest(_hash(said, salt, rounds), held["hash"])
+    if _PASSED["for"] == held["hash"] and \
+            hmac.compare_digest(_digest(said), _PASSED["mark"]):
+        return True
+    right = hmac.compare_digest(_hash(said, salt, rounds), held["hash"])
+    if right:
+        _PASSED["mark"], _PASSED["for"] = _digest(said), held["hash"]
+    return right
 
 
 # ------------------------------------------------------------- the ticket

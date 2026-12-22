@@ -46,6 +46,7 @@ from app.registry import Choice, Flag, Number, Plan, Result, Row, Task, register
 from core import automation as A
 from core import exclude as X
 from core import flows as F
+from core import receive
 from core import settings as S
 
 DO = F.DO
@@ -182,6 +183,13 @@ def _steps(flow, live, saved, deep, state, allow_writes, progress, force, out,
         report["files"] = look.files
         if not look.there:
             report["said"] = _why_not(folders, tree_name)
+            out.append(report)
+            continue
+
+        if key != force and any(receive.arriving(f) for f in folders):
+            # Not remembered, so the next pass looks again. A shot's photo and
+            # its RAW arrive one after the other.
+            report["said"] = "a phone is still sending photos there"
             out.append(report)
             continue
 

@@ -16,12 +16,13 @@ the reader import the writer would tie a knot in the imports for no reason.
 from __future__ import annotations
 
 from . import meter
-from .replace import write_over
+from .replace import one_at_a_time, write_over
 
 import codecs
 import datetime as dt
 import os
 import re
+from xml.etree import ElementTree
 
 ATTRS = ("exif:GPSLatitude", "exif:GPSLongitude", "exif:GPSVersionID",
          "exif:DateTimeOriginal", "xmp:Rating", "xmp:Label")
@@ -148,6 +149,7 @@ def values_in(text: str, names=ATTRS) -> dict:
     back by exactly the code that reads it out of a sidecar.
     """
     out = {}
+    text = _bare(text or "")
     for name in names:
         spelt = _spelt(name, text)
         m = re.search(rf"""{spelt}\s*=\s*(["'])(.*?)\1""", text or "", re.S)
@@ -157,7 +159,58 @@ def values_in(text: str, names=ATTRS) -> dict:
         m = re.search(rf"<{spelt}(?:\s[^>]*)?>([^<]*)</", text or "")
         if m:
             out[name] = _plain(m.group(1).strip())
+        elif re.search(rf"<{spelt}\s*/>", text or ""):
+            out[name] = ""
     return out
+
+
+_COMMENT = re.compile(r"<!--.*?-->", re.S)
+_CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.S)
+
+
+def _bare(text: str) -> str:
+    """This XML as it reads: no comments, and CDATA as the text it stands for."""
+    if "<!" not in text:
+        return text
+    return _CDATA.sub(lambda m: _escape(m.group(1)), _COMMENT.sub("", text))
+
+
+def _hidden(text: str) -> tuple:
+    """The same with its comments put aside, so no value is written into one."""
+    kept: list = []
+
+    def away(m):
+        kept.append(m.group(0))
+        return f"\ue000{len(kept) - 1}\ue001"
+    return (_COMMENT.sub(away, text) if "<!--" in text else text), kept
+
+
+def _shown(text: str, kept: list) -> str:
+    for n, one in enumerate(kept):
+        text = text.replace(f"\ue000{n}\ue001", one)
+    return text
+
+
+def _reads(text: str) -> bool:
+    """Can a strict reader make sense of this?"""
+    if "<!DOCTYPE" in text or "<!ENTITY" in text:
+        return False
+    try:
+        ElementTree.fromstring(re.sub(r"^\s*<\?xml[^>]*\?>", "",
+                                      text.lstrip("\ufeff")).strip("\0 \r\n\t"))
+        return True
+    except (ElementTree.ParseError, ValueError):
+        return False
+
+
+def sound(was: str, now: str) -> str:
+    """`now`, unless it broke a document that could be read before. Other
+    programs refuse the whole of a file with one mistake in it: its crop, its
+    tags and its stars at once."""
+    if now != was and _reads(was) and not _reads(now):
+        raise ValueError("its XMP is written in a way this app cannot add to, so "
+                         "nothing was changed")
+    return now
 
 
 _SAYS = re.compile(rb"""<\?xml[^>]*?encoding\s*=\s*["']([\w.-]+)["']""")
@@ -220,7 +273,9 @@ TEMPLATE = """<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <?xpacket end="w"?>
 """
 
-_DESCRIPTION = re.compile(r"<rdf:Description\b[^>]*?(/?)>", re.S)
+# A ">" may stand inside a value, so the tag ends at the first one outside quotes.
+_DESCRIPTION = re.compile(
+    r"""<rdf:Description\b(?:[^>"']|"[^"]*"|'[^']*')*?(/?)>""", re.S)
 
 # WHAT THIS APP USED TO WRITE. The template closed its tag before the values, so
 # a new sidecar held them as loose text after it. This app read them back happily,
@@ -294,6 +349,7 @@ def _put(path: str, text: str, image_path: str, how: str = "utf-8") -> None:
         perms.restore(path, was, acl)
 
 
+@one_at_a_time
 def write(image_path: str, **attrs) -> str:
     """Merge these attributes into the sidecar, keeping everything else it holds.
 
@@ -317,7 +373,7 @@ def write(image_path: str, **attrs) -> str:
         path, how = sidecar_path(image_path), "utf-8"
     else:
         text, how = _on_file(path)
-        text = merge(mend(text), wanted)
+        text = sound(text, merge(mend(text), wanted))
     # `merge` leaves a document it cannot place a value in as it was. Saying
     # "saved" after that is how a rating vanished without a word.
     said = values_in(text, tuple(wanted))
@@ -327,6 +383,7 @@ def write(image_path: str, **attrs) -> str:
     return path
 
 
+@one_at_a_time
 def drop(image_path: str, prefix: str) -> int:
     """Take every attribute starting with `prefix` out of the sidecar.
 
@@ -346,7 +403,7 @@ def drop(image_path: str, prefix: str) -> int:
     text, how = _on_file(path)
     new, total = without(mend(text), prefix)
     if total:
-        _put(path, new, image_path, how)
+        _put(path, sound(text, new), image_path, how)
     return total
 
 
@@ -356,14 +413,20 @@ def without(text: str, prefix: str) -> tuple:
     attr = re.compile(r"\s+" + name + r"""\s*=\s*(?:"[^"]*"|'[^']*')""")
     elem = re.compile(r"\s*<(" + name + r")\b[^>]*>.*?</\1>", re.S)
     lone = re.compile(r"\s*<" + name + r"\b[^>]*/>")
-    new, n1 = attr.subn("", text)
-    new, n2 = elem.subn("", new)
+    new, kept = _hidden(text)
+    new, n1 = attr.subn("", new)
     new, n3 = lone.subn("", new)
-    return new, n1 + n2 + n3
+    new, n2 = elem.subn("", new)
+    return _shown(new, kept), n1 + n2 + n3
 
 
 def merge(text: str, values: dict) -> str:
     """Put these attributes into a piece of XMP, leaving everything else alone."""
+    text, kept = _hidden(text)
+    return _shown(_merged(text, values), kept)
+
+
+def _merged(text: str, values: dict) -> str:
     missing = {}
     for name, value in values.items():
         value = _escape(value)
@@ -377,6 +440,11 @@ def merge(text: str, values: dict) -> str:
         element = re.compile(rf"(<{spelt}(?:\s[^>]*)?>)([^<]*)(</)")
         if element.search(text):
             text = element.sub(lambda m: m.group(1) + value + m.group(3), text, count=1)
+            continue
+        empty = re.compile(rf"<({spelt})\s*/>")
+        if empty.search(text):
+            text = empty.sub(lambda m: f"<{m.group(1)}>{value}</{m.group(1)}>",
+                             text, count=1)
             continue
         missing[name] = value
     if not missing:
@@ -425,7 +493,10 @@ def _escape(value) -> str:
     return text.replace(">", "&gt;").replace('"', "&quot;")
 
 
-_BAG = re.compile(r"(<dc:subject\b[^>]*>)(.*?)(</dc:subject>)", re.S | re.I)
+def _bag_in(text: str):
+    """The plain keyword list in this XMP, whatever its prefix, or None."""
+    return re.search(rf"<({_spelt('dc:subject', text)})\b[^>]*?(?:/>|>(.*?)</\1>)",
+                     text, re.S)
 
 
 def subject_block(keywords) -> str:
@@ -449,7 +520,8 @@ def keyword_lists(text: str) -> tuple:
     def items(found):
         return [w for w in (_plain(re.sub(r"<[^>]+>", "", i)).strip()
                             for i in _LI.findall(found or "")) if w]
-    flat, levels = _BAG.search(text or ""), _LEVELS.search(text or "")
+    text = _bare(text or "")
+    flat, levels = _bag_in(text), _LEVELS.search(text)
     return (items(flat.group(2)) if flat else [],
             items(levels.group(2)) if levels else [])
 
@@ -481,10 +553,43 @@ def with_levels(text: str, levels) -> str:
                  f"<rdf:Bag>{items}</rdf:Bag></lr:hierarchicalSubject>")
     if _LEVELS.search(text):
         return _LEVELS.sub(lambda _m: block, text, count=1)
-    at = _BAG.search(text)                # there is one: the plain list goes first
+    at = _bag_in(text)                    # there is one: the plain list goes first
     return text[:at.end()] + block + text[at.end():] if at else text
 
 
+def with_keywords(text: str, keywords, added=()) -> str:
+    """This XMP carrying these keywords. ValueError when it has no place for them."""
+    text, kept = _hidden(text)
+    flat, levels = sorted_words(text, keywords, added)
+    block = subject_block(flat)
+    at = _bag_in(text)
+    if at:
+        # Under whatever prefix it had: the block says what its own means.
+        if at.group(1) != "dc:subject":
+            block = block.replace("<dc:subject>",
+                                  f'<dc:subject xmlns:dc="{NAMESPACES["dc"]}">')
+        text = text[:at.start()] + block + text[at.end():]
+    else:
+        m = _DESCRIPTION.search(text)
+        if not m:
+            raise ValueError("this XMP has no place for tags")
+        head = m.group(0)
+        if "xmlns:dc=" not in head:
+            head = head[:-len("/>" if m.group(1) else ">")] \
+                + f'\n    xmlns:dc="{NAMESPACES["dc"]}"' \
+                + ("/>" if m.group(1) else ">")
+        if m.group(1):
+            # A self-closing description holds attributes only, so it has to be
+            # opened up before an element can go inside it.
+            head = head[:-2].rstrip() + ">"
+            text = (text[:m.start()] + head + f"\n   {block}\n  </rdf:Description>"
+                    + text[m.end():])
+        else:
+            text = text[:m.start()] + head + f"\n   {block}" + text[m.end():]
+    return _shown(with_levels(text, levels), kept)
+
+
+@one_at_a_time
 def set_keywords(image_path: str, keywords, added=()) -> str:
     """Write this keyword list into the sidecar, touching nothing else.
 
@@ -500,29 +605,11 @@ def set_keywords(image_path: str, keywords, added=()) -> str:
     else:
         text, how = _on_file(path)
 
-    text = mend(text)
-    flat, levels = sorted_words(text, keywords, added)
-    block = subject_block(flat)
-    if _BAG.search(text):
-        text = _BAG.sub(lambda _m: block, text, count=1)
-    else:
-        m = _DESCRIPTION.search(text)
-        if not m:
-            raise _cannot(path)
-        head = m.group(0)
-        if "xmlns:dc=" not in head:
-            head = head[:-len("/>" if m.group(1) else ">")] \
-                + f'\n    xmlns:dc="{NAMESPACES["dc"]}"' \
-                + ("/>" if m.group(1) else ">")
-        if m.group(1):
-            # A self-closing description holds attributes only, so it has to be
-            # opened up before an element can go inside it.
-            head = head[:-2].rstrip() + ">"
-            text = (text[:m.start()] + head + f"\n   {block}\n  </rdf:Description>"
-                    + text[m.end():])
-        else:
-            text = text[:m.start()] + head + f"\n   {block}" + text[m.end():]
-    _put(path, with_levels(text, levels), image_path, how)
+    try:
+        new = with_keywords(mend(text), keywords, added)
+    except ValueError:
+        raise _cannot(path) from None
+    _put(path, sound(text, new), image_path, how)
     return path
 
 

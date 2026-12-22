@@ -970,6 +970,11 @@ def used_tags(cat, most: int = 60) -> list:
     return list(out[:most])
 
 
+def forget_waiting() -> None:
+    """Something arrived in the Inbox or was filed: count again."""
+    _WAITING["key"] = None
+
+
 def waiting() -> dict:
     """How many photos sit in the Inbox, outside the library, not filed yet.
 

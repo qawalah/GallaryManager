@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import tempfile
 import unittest
 import urllib.error
 import urllib.parse
@@ -16,6 +17,28 @@ from tests.test_server import FIX, Served
 
 A = open(os.path.join(FIX, "aeb1.jpg"), "rb").read()
 B = open(os.path.join(FIX, "aeb2.jpg"), "rb").read()
+
+
+def _rated(data, stars):
+    """The photo as it is after somebody rated it on the phone."""
+    from core import exifwrite
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "x.jpg")
+        with open(path, "wb") as fh:
+            fh.write(data)
+        exifwrite.write_rating(path, stars)
+        with open(path, "rb") as fh:
+            return fh.read()
+
+
+A5 = _rated(A, 5)
+
+
+def xmp(stars, *words):
+    from core import sidecar
+    text = sidecar.TEMPLATE.format(body=f' xmp:Rating="{stars}"')
+    return text.replace(">\n  </rdf:Description>", ">" + sidecar.subject_block(words)
+                        + "</rdf:Description>").encode() if words else text.encode()
 
 
 def sha(data):
@@ -67,9 +90,89 @@ class Uploading(Served):
 
     def test_an_edit_on_the_phone_replaces_the_copy_it_sent(self):
         self.send(A)
-        self.assertEqual("replaced", self.send(B, replaces=sha(A))[1]["status"])
+        self.assertEqual("replaced", self.send(A5, replaces=sha(A))[1]["status"])
         self.assertEqual(["Camera/IMG_1.jpg"], self.files())
-        self.assertEqual(B, self.held("Camera/IMG_1.jpg"))
+        self.assertEqual(A5, self.held("Camera/IMG_1.jpg"))
+
+    def test_another_photo_never_replaces_the_one_it_was_sent_as(self):
+        """The camera starts again at DSC_0001 after the phone was cleared."""
+        self.send(A)
+        got = self.send(B, replaces=sha(A))[1]
+        self.assertEqual(("saved", "Camera/IMG_1_1.jpg"), (got["status"], got["rel"]))
+        self.assertEqual(A, self.held("Camera/IMG_1.jpg"))
+
+    def test_a_shot_retouched_on_the_phone_goes_over_a_copy_in_the_bin(self):
+        cut = A[:-6] + b"\x01\x02\x03\x04" + A[-2:]
+        self.send(A)
+        self.assertEqual("saved", self.send(cut, replaces=sha(A))[1]["status"],
+                         "no bin to keep the old one in")
+        os.makedirs(os.path.join(self.into, "#recycle"))
+        self.send(A, rel="Camera/IMG_2.jpg")
+        got = self.send(cut, rel="Camera/IMG_2.jpg", replaces=sha(A))[1]
+        self.assertEqual("replaced", got["status"])
+        binned = os.listdir(os.path.join(self.into, "#recycle"))
+        self.assertEqual(1, len(binned))
+        self.assertEqual(A, self.held("#recycle/" + binned[0]))
+
+    def test_marks_given_on_both_sides_are_joined(self):
+        from core import exifwrite, tags, tagwrite
+        path = self.send(A)[1]["path"]
+        tagwrite.add(path, ["Beach"])
+        got = self.send(A5, replaces=sha(A))[1]
+        self.assertEqual(("joined", path), (got["status"], got["path"]))
+        self.assertEqual(sha(A5), got["sha256"])
+        self.assertEqual(5, exifwrite.rating_of(path))
+        self.assertEqual(["Beach"], tags.tags_of(path))
+        self.assertEqual(1, len([f for f in self.files() if f.endswith(".jpg")]))
+
+    def test_a_phone_that_forgot_does_not_undo_the_stars_given_here(self):
+        from core import exifwrite
+        path = self.send(A)[1]["path"]
+        exifwrite.set_rating(path, 2)
+        self.assertEqual("joined", self.send(A5)[1]["status"])
+        self.assertEqual(2, exifwrite.rating_of(path))
+
+    def test_a_sidecar_is_never_numbered(self):
+        from core import exifwrite, tags
+        raw = self.send(A, rel="Camera/IMG_9.dng")[1]["path"]
+        self.send(xmp(3, "Boat"), rel="Camera/IMG_9.xmp")
+        got = self.send(xmp(5, "Beach"), rel="Camera/IMG_9.xmp",
+                        replaces=sha(b"something older"))[1]
+        self.assertEqual("joined", got["status"])
+        self.assertEqual(["Camera/IMG_9.dng", "Camera/IMG_9.xmp"], self.files())
+        self.assertEqual(5, exifwrite.rating_of(raw))
+        self.assertEqual({"Boat", "Beach"}, set(tags.tags_of(raw)))
+
+    def test_a_raw_does_not_stand_beside_another_photo(self):
+        self.send(A, rel="Camera/IMG_9.jpg")
+        other = open(os.path.join(FIX, "burst1.jpg"), "rb").read()
+        self.assertEqual("Camera/IMG_9_1.jpg",
+                         self.send(other, rel="Camera/IMG_9.jpg")[1]["rel"])
+
+    def test_halves_left_by_a_stopped_server_go(self):
+        self.send(A)
+        old = os.path.join(self.into, "Camera", "." + "a" * 32 + ".part")
+        new = os.path.join(self.into, "Camera", "." + "b" * 32 + ".part")
+        for path in (old, new):
+            open(path, "wb").close()
+        os.utime(old, (1, 1))
+        self.send(B, rel="Camera/IMG_2.jpg")
+        self.assertEqual((False, True), (os.path.exists(old), os.path.exists(new)))
+
+    def test_names_no_disk_can_hold(self):
+        got = self.send(A, rel="Camera/" + "\u0645" * 130 + ".jpg")
+        self.assertEqual(200, got[0], got)
+        again = self.send(B, rel="Camera/" + "\u0645" * 130 + ".jpg")
+        self.assertEqual("saved", again[1]["status"])
+        self.assertEqual("Camera/_con.jpg", self.send(A, rel="Camera/con.jpg")[1]["rel"])
+        self.assertEqual(409, self.send(A, rel="_Culled/a.jpg")[0])
+
+    def test_a_date_no_calendar_has(self):
+        for when in ("inf", "nan", "1e30"):
+            self.assertEqual(200, self.send(A, rel=f"{when}.jpg", mtime=when)[0])
+
+    def test_an_empty_file_is_refused(self):
+        self.assertEqual(409, self.send(b"")[0])
 
     def test_a_copy_changed_here_since_is_not_replaced(self):
         self.send(A)
@@ -91,12 +194,12 @@ class Uploading(Served):
         last = os.path.join(self.lib, "2024", "05", "Beach.jpg")
         moves.shift(renamed, there, last)
         runlog.record("rename", {}, renamed)
-        got = self.send(B, replaces=sha(A))[1]
+        got = self.send(A5, replaces=sha(A))[1]
         self.assertEqual(("replaced", last), (got["status"], got["path"]))
         self.assertEqual("Camera/IMG_1.jpg", got["rel"], "asked for by the same name next time")
         self.assertEqual([], self.files())
         with open(last, "rb") as fh:
-            self.assertEqual(B, fh.read())
+            self.assertEqual(A5, fh.read())
 
     def test_a_sorted_copy_changed_since_is_left_alone(self):
         from core import moves, runlog
@@ -168,6 +271,19 @@ class Uploading(Served):
                 code, _got = self.send(A)
                 self.assertEqual(200, code)
         self.assertFalse(os.path.exists(self.into))
+
+    def test_a_flow_waits_until_the_phone_has_finished(self):
+        self.send(A)
+        self.assertTrue(receive.arriving(self.into))
+        self.assertTrue(receive.arriving(self.lib))
+        self.assertFalse(receive.arriving(self.lib + "2"))
+
+    def test_a_numbered_copy_is_found_by_its_fingerprint(self):
+        self.send(A)
+        self.send(B)
+        named = {}
+        receive.have(self.into, [{"rel": "Camera/IMG_1.jpg", "size": len(B)}], named)
+        self.assertEqual({"Camera/IMG_1.jpg": {sha(B): "Camera/IMG_1_1.jpg"}}, named)
 
     def test_what_is_here_already_is_told_by_fingerprint(self):
         self.send(A)

@@ -690,7 +690,7 @@ def from_dict(data: dict) -> Ask:
         elif key in INTS:
             try:
                 setattr(ask, key, int(float(value)))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 raise Refused(f"{key.replace('_', ' ')}: {value!r} is not a number")
         elif key in ("focal35", "all_tags"):
             setattr(ask, key, bool(value) and value not in ("0", "no", "off"))
@@ -698,6 +698,8 @@ def from_dict(data: dict) -> Ask:
             if isinstance(value, str):
                 value = [t.strip().lower() for t in re.split(r"[,\n]", value)
                          if t.strip()]
+            if not isinstance(value, (list, tuple)):
+                raise Refused(f"missing: {value!r} is not a list")
             value = tuple(dict.fromkeys(str(t).strip().lower() for t in value
                                         if str(t).strip()))
             wrong = [t for t in value if t not in UNSAID]
@@ -709,7 +711,9 @@ def from_dict(data: dict) -> Ask:
         elif key in ("tags", "kinds"):
             if isinstance(value, str):
                 value = [t.strip() for t in re.split(r"[,\n]", value) if t.strip()]
-            setattr(ask, key, tuple(value))
+            if not isinstance(value, (list, tuple)):
+                raise Refused(f"{key}: {value!r} is not a list of words")
+            setattr(ask, key, tuple(str(v) for v in value))
         else:
             setattr(ask, key, str(value))
     for name in ("stars_from", "stars_to"):

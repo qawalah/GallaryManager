@@ -124,7 +124,8 @@ def trees() -> list:
     saved = S.load()
     out = []
     for key, label in (("library", "The library"), ("raw", "RAWs"),
-                       ("previews", "Previews"), ("video", "Video")):
+                       ("previews", "Previews"), ("video", "Video"),
+                       ("inbox", "Inbox")):
         path = str(saved[key] or "").strip()
         if not path:
             continue

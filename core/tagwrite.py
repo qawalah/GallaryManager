@@ -36,7 +36,7 @@ from . import perms
 from . import sidecar as sc
 from . import tags as tagread
 from .photo import kind
-from .replace import write_over
+from .replace import one_at_a_time, write_over
 
 XP_KEYWORDS = 0x9C9E
 
@@ -47,36 +47,11 @@ _PACKET = ('<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>'
            'xmlns:dc="http://purl.org/dc/elements/1.1/">{body}</rdf:Description>'
            '</rdf:RDF></x:xmpmeta><?xpacket end="w"?>')
 
-_BAG = re.compile(r"(<dc:subject\b[^>]*>)(.*?)(</dc:subject>)", re.S | re.I)
-_DESC = re.compile(r"<rdf:Description\b[^>]*?(/?)>", re.S)
-
-
-def _bag(keywords) -> str:
-    items = "".join(f"<rdf:li>{sc._escape(k)}</rdf:li>" for k in keywords)
-    return f"<dc:subject><rdf:Bag>{items}</rdf:Bag></dc:subject>"
-
-
 def packet_with(text: str, keywords, added=()) -> str:
     """An XMP packet carrying these keywords - editing one if there is one."""
-    flat, levels = sc.sorted_words(text, keywords, added)
-    block = _bag(flat)
-    m = _DESC.search(text)
-    if _BAG.search(text):
-        text = _BAG.sub(lambda _m: block, text, count=1)
-    elif not m:
-        text = _PACKET.format(body=block)
-    else:
-        head = m.group(0)
-        if "xmlns:dc=" not in head:
-            closing = "/>" if m.group(1) else ">"
-            head = head[:-len(closing)] \
-                + ' xmlns:dc="http://purl.org/dc/elements/1.1/"' + closing
-        if m.group(1):
-            text = (text[:m.start()] + head[:-2].rstrip() + ">" + block
-                    + "</rdf:Description>" + text[m.end():])
-        else:
-            text = text[:m.start()] + head + block + text[m.end():]
-    return sc.with_levels(text, levels)
+    if not sc._DESCRIPTION.search(text):
+        text = _PACKET.format(body="")
+    return sc.with_keywords(text, keywords, added)
 
 
 def _replace_segment(buf: bytes, marker: int, payload: bytes,
@@ -99,6 +74,7 @@ def _replace_segment(buf: bytes, marker: int, payload: bytes,
     return buf[:insert_at] + head + payload + buf[insert_at:]
 
 
+@one_at_a_time
 def write_xmp_keywords(path: str, keywords, added=()) -> bool:
     """Put a keyword list into a JPEG's XMP packet. True when the file changed."""
     with open(path, "rb") as fh:
@@ -108,13 +84,14 @@ def write_xmp_keywords(path: str, keywords, added=()) -> bool:
     # From the bytes in hand, not a header read: a packet past the first
     # quarter megabyte was read as none, and a fresh one then replaced it.
     was = jpegseg.packet_to_edit(original)
-    body = packet_with(was, keywords, added).encode("utf-8")
+    body = sc.sound(was, packet_with(was, keywords, added)).encode("utf-8")
     payload = jpegseg.XMP_NS + b"\x00" + body
     rewritten = _replace_segment(original, 0xE1, payload,
                                  lambda d: d.startswith(jpegseg.XMP_NS))
     return _save(path, original, rewritten)
 
 
+@one_at_a_time
 def write_xp_keywords(path: str, keywords, added=()) -> bool:
     """Put a keyword list into EXIF's XPKeywords, where Explorer's Tags box looks.
 
@@ -260,6 +237,7 @@ def _held_in_file(path: str, have) -> list:
     return _plus(tagread._clean(inside + windows + older), have)
 
 
+@one_at_a_time
 def add(path: str, keywords, in_file: bool = True, in_sidecar: bool = True) -> dict:
     """Add these keywords wherever this file can hold them.
 
@@ -300,6 +278,7 @@ def add(path: str, keywords, in_file: bool = True, in_sidecar: bool = True) -> d
     return done
 
 
+@one_at_a_time
 def remove(path: str, keywords, in_file: bool = True, in_sidecar: bool = True) -> dict:
     """Take these keywords off, wherever this file holds them.
 

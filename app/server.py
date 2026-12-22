@@ -1307,13 +1307,20 @@ def _gzipped(body: bytes) -> bytes:
 # megabyte. Anything over this is a mistake or a nuisance, and reading it would
 # only tie up a thread and the memory to hold it.
 MAX_BODY = 8 * 1024 * 1024
+UPLOAD_PATIENCE = 120.0            # seconds without a byte of an upload
 
 
 # What a request may hold under these names, whichever route it is for. A number
 # where a list belongs used to be an error from deep inside the route.
 SHAPES = {"options": dict, "ask": dict, "paths": list, "rows": list,
           "moves": list, "widgets": list, "groups": list, "folders": list,
-          "flows": list, "pinned": list}
+          "flows": list, "pinned": list, "hidden": list}
+
+
+class _Server(ThreadingHTTPServer):
+    # Waiting at the door. Five is Python's own number, and a phone's screen of
+    # thumbnails is more than that in one instant.
+    request_queue_size = 128
 
 
 class _Nowhere:
@@ -2365,8 +2372,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": f"{into or 'No folder'} is outside "
                                             f"the allowed folders"}, 403)
             files = body.get("files")
-            return self._json({"have": receive.have(
-                into, files if isinstance(files, list) else [])})
+            named: dict = {}
+            have = receive.have(into, files if isinstance(files, list) else [],
+                                named)
+            return self._json({"have": have, "named": named})
         if route == "/api/patterns":
             from core import naming
             try:
@@ -2429,10 +2438,11 @@ class Handler(BaseHTTPRequestHandler):
         This serves files - it must never become a way to read /etc/passwd.
         """
         wanted = (wanted or "").strip()
+        # The fence first: a 404 outside it would say what is on the disk.
+        if wanted and not path_allowed(wanted):
+            return self._send(403, b"outside the allowed folders", "text/plain")
         if not wanted or not os.path.isfile(wanted):
             return self._send(404, b"not there", "text/plain")
-        if not path_allowed(wanted):
-            return self._send(403, b"outside the allowed folders", "text/plain")
         ext = os.path.splitext(wanted)[1].lower()
         if ext not in self.TYPES:
             return self._send(415, b"not a picture", "text/plain")
@@ -2471,10 +2481,11 @@ class Handler(BaseHTTPRequestHandler):
         allowed roots, a real file, and an extension this will admit to.
         """
         wanted = (wanted or "").strip()
+        # The fence first: a 404 outside it would say what is on the disk.
+        if wanted and not path_allowed(wanted):
+            return self._send(403, b"outside the allowed folders", "text/plain")
         if not wanted or not os.path.isfile(wanted):
             return self._send(404, b"not there", "text/plain")
-        if not path_allowed(wanted):
-            return self._send(403, b"outside the allowed folders", "text/plain")
         ext = os.path.splitext(wanted)[1].lower()
         if ext not in self.PLAYS:
             return self._send(415, b"not a clip a browser can play", "text/plain")
@@ -2537,10 +2548,11 @@ class Handler(BaseHTTPRequestHandler):
         """A small picture of one photo - the same fence as /api/file."""
         from core import thumbs
         wanted = (wanted or "").strip()
+        # The fence first: a 404 outside it would say what is on the disk.
+        if wanted and not path_allowed(wanted):
+            return self._send(403, b"outside the allowed folders", "text/plain")
         if not wanted or not os.path.isfile(wanted):
             return self._send(404, b"not there", "text/plain")
-        if not path_allowed(wanted):
-            return self._send(403, b"outside the allowed folders", "text/plain")
         if not thumbs.can_show(wanted):
             return self._send(415, b"not a picture", "text/plain")
         body = thumbs.thumb(wanted, size)
@@ -2556,10 +2568,11 @@ class Handler(BaseHTTPRequestHandler):
         through a phone browser.
         """
         wanted = (wanted or "").strip()
+        # The fence first: a 404 outside it would say what is on the disk.
+        if wanted and not path_allowed(wanted):
+            return self._send(403, b"outside the allowed folders", "text/plain")
         if not wanted or not os.path.isfile(wanted):
             return self._send(404, b"not there", "text/plain")
-        if not path_allowed(wanted):
-            return self._send(403, b"outside the allowed folders", "text/plain")
         try:
             size = os.path.getsize(wanted)
         except OSError as exc:
@@ -2688,6 +2701,9 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items() if v}
         into, rel = q.get("into", ""), q.get("rel", "")
         body = _Counted(self.rfile, length)
+        # A phone that went out of range says nothing more. Without this its
+        # half of a file and this thread waited for ever.
+        self.connection.settimeout(UPLOAD_PATIENCE)
         try:
             when = float(q.get("mtime") or 0)
         except ValueError:
@@ -2704,6 +2720,9 @@ class Handler(BaseHTTPRequestHandler):
         except receive.Refused as exc:
             body.drain()
             return self._json({"error": str(exc)}, 409)
+        except TimeoutError:
+            self.close_connection = True
+            return None
         except OSError as exc:
             body.drain()
             return self._json({"error": f"It could not be written here "
@@ -3292,7 +3311,7 @@ def serve(port: int = PORT) -> None:
         print("  on the network  not answering (turned off in Setup)")
 
     print("  stop with Ctrl+C")
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    _Server(("0.0.0.0", port), Handler).serve_forever()
 
 
 if __name__ == "__main__":

@@ -39,6 +39,7 @@ from . import jpegseg
 from . import sidecar as sc
 from . import tagwrite
 from .photo import kind
+from .replace import one_at_a_time
 
 # In the order every photo tool shows them.
 COLOURS = ["red", "yellow", "green", "blue", "purple"]
@@ -177,7 +178,7 @@ def written_label(path: str) -> str:
     only one a RAW can have at all.
     """
     side = sc.read(path).get("xmp:Label")
-    if side:
+    if side is not None:        # empty is an answer: the colour was taken off
         return str(side).strip()
     return written_label_inside(path)
 
@@ -203,6 +204,7 @@ def colour_of(path: str, saved=None) -> str:
 
 # ------------------------------------------------------------------- writing
 
+@one_at_a_time
 def set_label(path: str, colour: str, keywords=(), in_file: bool = True,
               in_sidecar: bool = True) -> dict:
     """Put a colour on a photograph, and the words that go with it.
@@ -241,8 +243,8 @@ def set_label(path: str, colour: str, keywords=(), in_file: bool = True,
     if words and colour:
         got = tagwrite.add(path, words, in_file=in_file, in_sidecar=in_sidecar)
         out["keywords"] = list(words)
-        if got.get("why") and not out["why"]:
-            out["why"] = got["why"]
+        if got["errors"] and not out["why"]:
+            out["why"] = "; ".join(got["errors"])
     return out
 
 
@@ -251,6 +253,7 @@ def write_label_in_jpeg(path: str, word: str) -> bool:
     return write_in_packet(path, {"xmp:Label": word})
 
 
+@one_at_a_time
 def write_in_packet(path: str, values: dict) -> bool:
     """Put these XMP values into a JPEG's own packet. True when it changed.
 
@@ -266,7 +269,7 @@ def write_in_packet(path: str, values: dict) -> bool:
     was = jpegseg.packet_to_edit(original)
     if not was.strip():
         was = sc.TEMPLATE.format(body="")
-    body = sc.merge(was, values).encode("utf-8")
+    body = sc.sound(was, sc.merge(was, values)).encode("utf-8")
     payload = jpegseg.XMP_NS + b"\x00" + body
     rewritten = tagwrite._replace_segment(original, 0xE1, payload,
                                           lambda d: d.startswith(jpegseg.XMP_NS))
