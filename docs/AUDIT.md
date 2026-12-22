@@ -6,20 +6,21 @@ Linux, with the 400-photo sample library. Nothing here is fixed yet, except the
 sample library itself.
 
 Eight separate audits ran. Their full reports, with steps, causes, fixes and
-tests to add, are in [`docs/audit/`](audit/). An id such as RM1 points into them.
+tests to add, are in [`docs/audit/2026-12-22/`](audit/2026-12-22/). An id such as RM1 points into them.
 
 | Report | Covers | Ids | Reported |
 |---|---|---|---|
-| [newuser-desktop](audit/newuser-desktop.md) | First-time user, desktop | ND | 16 |
-| [newuser-phone](audit/newuser-phone.md) | First-time user, web page on a phone | NP | 13 |
-| [links-browse](audit/links-browse.md) | Links between screens, filters, viewer, Back | LB | 26 |
-| [links-tools](audit/links-tools.md) | Links between tools, index, Undo | LT | 15 |
-| [organize-develop](audit/organize-develop.md) | Organize and Develop tools | OD | 33 |
-| [metadata](audit/metadata.md) | Metadata tools and file writing | MD | 41 |
-| [review-maintain](audit/review-maintain.md) | Review and Maintain tools | RM | 42 |
-| [platform](audit/platform.md) | Server, automation, settings, command line | PL | 31 |
+| [newuser-desktop](audit/2026-12-22/newuser-desktop.md) | First-time user, desktop | ND | 16 |
+| [newuser-phone](audit/2026-12-22/newuser-phone.md) | First-time user, web page on a phone | NP | 13 |
+| [links-browse](audit/2026-12-22/links-browse.md) | Links between screens, filters, viewer, Back | LB | 26 |
+| [links-tools](audit/2026-12-22/links-tools.md) | Links between tools, index, Undo | LT | 15 |
+| [organize-develop](audit/2026-12-22/organize-develop.md) | Organize and Develop tools | OD | 33 |
+| [metadata](audit/2026-12-22/metadata.md) | Metadata tools and file writing | MD | 41 |
+| [review-maintain](audit/2026-12-22/review-maintain.md) | Review and Maintain tools | RM | 42 |
+| [platform](audit/2026-12-22/platform.md) | Server, automation, settings, command line | PL | 31 |
 
-217 reports, about 200 different bugs once repeats are joined.
+217 reports, 198 different bugs once repeats are joined. The same results as data,
+for comparing with a later audit, are in [`docs/audit/runs/`](audit/runs/).
 
 **How far to trust each one.** Every bug was reproduced by the audit that
 reported it, unless its report says otherwise. Those marked **R** below were
@@ -125,9 +126,9 @@ Ranked by how many people each would stop.
 |---|---|
 | Tools / options | 51 / 392 (Setup 40, Search 26, Colour meanings 25) |
 | Cards under All tools | 38 |
-| Python lines, `app` and `core` | about 43,000 |
-| Page source lines | about 15,700 |
-| Page size / gzipped | 746 / 217 KB before 4.0.1 was merged; about 756 KB after |
+| Python lines, `app` and `core` | 43,564 |
+| Page source lines | 15,556 |
+| Page size / gzipped | 757 / 221 KB |
 | Words on Home / Tools | 771 / 638 |
 | Tests | about 2,480, and 261 in a browser. All passed |
 | 5,056 photos: first index / first grid / filter | 2.0 s / 0.20 s / 0.15 s (a NAS will be much slower) |
