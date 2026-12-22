@@ -1,0 +1,41 @@
+{
+    "path": "/home/claude/pmlib/Photos/2024/Doha Corniche/P1010390.JPG",
+    "name": "P1010390.JPG",
+    "folder": "/home/claude/pmlib/Photos/2024/Doha Corniche",
+    "there": true,
+    "taken": "2024-11-09 17:30:52",
+    "kind": "jpeg",
+    "camera": "DMC-GH4",
+    "lens": "LUMIX G VARIO 12-35mm F2.8",
+    "focal": 35.0,
+    "focal35": null,
+    "fnumber": 4.0,
+    "shutter": "1/125",
+    "iso": 800,
+    "stars": 2,
+    "colour": "red",
+    "tags": [
+        "doha",
+        "Edit"
+    ],
+    "lat": 25.3089,
+    "lon": 51.531,
+    "size": 11568,
+    "when": 1793962859.806324,
+    "files": [
+        {
+            "what": "This file",
+            "path": "/home/claude/pmlib/Photos/2024/Doha Corniche/P1010390.JPG",
+            "kind": "self",
+            "size": 11568,
+            "there": true
+        },
+        {
+            "what": "Sidecar",
+            "path": "/home/claude/pmlib/Photos/2024/Doha Corniche/P1010390.xmp",
+            "kind": "sidecar",
+            "size": 533,
+            "there": true
+        }
+    ]
+}

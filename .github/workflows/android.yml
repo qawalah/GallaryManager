@@ -1,0 +1,57 @@
+# The Android client (android/): build, unit tests and lint on every push or
+# pull request that touches it. Releases are not made here; release.yml
+# publishes a signed APK through DevStore when versionCode goes up.
+name: Android
+
+on:
+  push:
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # ScreensTest only runs when PM_TEST_SERVER names a live server, so it
+      # stays off here: CI has no Photo Manager server to drive.
+      - name: Build, test and lint
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-reports
+          path: |
+            android/app/build/reports/
+            android/app/build/test-results/
+          if-no-files-found: ignore
+
+      - name: Keep the debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk

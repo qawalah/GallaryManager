@@ -1,13 +1,17 @@
-# DevStore: every push to main builds both parts. A bumped version in
+# DevStore: every push to main builds all three parts. A bumped version in
 # devstore.json releases the Windows app (tag windows-v...) and the NAS image
-# (tag docker-v..., ghcr.io/qawalah/photo-manager).
+# (tag docker-v..., ghcr.io/qawalah/photo-manager). A bumped versionCode in
+# android/app/build.gradle.kts releases the Android client (tag android-v...,
+# PhotoManager-<version>.apk), which Obtainium installs on the phone. Each
+# part releases on its own.
 name: Release
 
 on:
   push:
     branches: [main]
   # Test builds: every pull request from a branch in this repo gets a Windows
-  # pre-release you can install before merging; closing the PR deletes it.
+  # pre-release you can install before merging (Windows and Android); closing
+  # the PR deletes them.
   pull_request:
     types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
@@ -27,3 +31,33 @@ jobs:
       contents: write      # tag and release docker-v...
       packages: write      # push to ghcr.io and delete old versions
     secrets: inherit
+
+  android:
+    # Signed with the DevStore key (secrets DEVSTORE_KEYSTORE_B64 and
+    # DEVSTORE_KEYSTORE_PASSWORD), never with a key in the repo.
+    uses: qawalah/devstore/.github/workflows/android-release.yml@main
+    secrets: inherit
+    with:
+      working-directory: android
+
+  android-name:
+    # DevStore names the APK after the repo (GallaryManager-1.3.0.apk). The
+    # phone app is Photo Manager, so rename the asset to PhotoManager-1.3.0.apk.
+    # Renaming an asset keeps its bytes and its download count.
+    needs: android
+    if: github.event_name != 'pull_request' || github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rename the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/releases?per_page=30" \
+            --jq '.[] | select(.tag_name | startswith("android-v")) | .assets[]
+                  | select(.name | test("^GallaryManager-.*\\.apk$")) | "\(.id) \(.name)"' |
+          while read -r id name; do
+            new="PhotoManager-${name#GallaryManager-}"
+            gh api -X PATCH "repos/$REPO/releases/assets/$id" -f name="$new" >/dev/null
+            echo "Renamed $name to $new"
+          done

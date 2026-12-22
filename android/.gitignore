@@ -1,0 +1,12 @@
+local.properties
+.gradle/
+build/
+.idea/
+*.iml
+.kotlin/
+# Signing keys never go in the repo: CI signs releases with the DevStore key.
+*.jks
+*.keystore
+*.apk
+*.aab
+.DS_Store

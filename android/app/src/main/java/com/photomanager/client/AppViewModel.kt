@@ -1,0 +1,990 @@
+package com.photomanager.client
+
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import coil.ImageLoader
+import com.photomanager.client.data.Album
+import com.photomanager.client.data.Api
+import com.photomanager.client.data.Choice
+import com.photomanager.client.data.Dashboard
+import com.photomanager.client.data.Detail
+import com.photomanager.client.data.Discovery
+import com.photomanager.client.data.Found
+import com.photomanager.client.data.Group
+import com.photomanager.client.data.Inside
+import com.photomanager.client.data.Link
+import com.photomanager.client.data.Marking
+import com.photomanager.client.data.Marks
+import com.photomanager.client.data.Pic
+import com.photomanager.client.data.Probe
+import com.photomanager.client.data.Reading
+import com.photomanager.client.data.Server
+import com.photomanager.client.data.Servers
+import com.photomanager.client.data.Words
+import com.photomanager.client.data.bool
+import com.photomanager.client.data.int
+import com.photomanager.client.data.list
+import com.photomanager.client.data.long
+import com.photomanager.client.data.str
+import com.photomanager.client.data.words
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+
+/** The four library seats on the bar, then More and what lives under it. */
+enum class Where { HOME, PHOTOS, ALBUMS, FOLDERS, MORE, SEARCH, FILES, RUNS, SERVERS }
+
+/** Which list the viewer is paging through. The viewer is not married to a folder. */
+enum class Source { PHOTOS, FOLDERS, FILES }
+
+/** The second pass over a library sees only what is still undecided. A drop-down, not chips. */
+enum class Show(val words: String, val ask: Map<String, String>) {
+    ALL("Everything", emptyMap()),
+    UNRATED("Not rated yet", mapOf("stars_to" to "0")),
+    LOW("2 stars and below", mapOf("stars_to" to "2")),
+}
+
+data class Entry(
+    val name: String, val path: String, val kind: String,
+    val size: Long = 0, val when_: String = "",
+) {
+    val isFolder get() = kind == "folder"
+    val isPicture get() = kind == "jpeg" || kind == "raw" || kind == "image"
+    val isVideo get() = kind == "video"
+    val showable get() = isPicture || isVideo
+    fun asPic() = Pic(path = path, name = name, kind = kind, size = size)
+}
+
+data class Folder(
+    val path: String = "",
+    val parent: String = "",
+    val crumbs: List<Pair<String, String>> = emptyList(),
+    val folders: List<Entry> = emptyList(),
+    val files: List<Entry> = emptyList(),
+    val roots: List<Pair<String, String>> = emptyList(),
+) {
+    val pictures get() = files.filter { it.showable }
+    val others get() = files.count { !it.showable }
+}
+
+data class Grid(
+    val items: List<Pic> = emptyList(),
+    val groups: Map<String, Group> = emptyMap(),
+    val total: Int = 0,
+    /** How many were ASKED for, not how many are held - see [AppViewModel.loadPhotos]. */
+    val asked: Int = 0,
+    val more: Boolean = false,
+    val loading: Boolean = false,
+    val by: String = "date",
+    val ask: Map<String, String> = emptyMap(),
+    val show: Show = Show.ALL,
+    val album: String = "",
+    val albumTitle: String = "",
+    val error: String = "",
+) {
+    val filtered get() = ask.isNotEmpty() || show != Show.ALL
+}
+
+data class FolderView(
+    val inside: Inside? = null,
+    val path: String = "",
+    val asked: Int = 0,
+    val more: Boolean = false,
+    val loading: Boolean = false,
+    val error: String = "",
+)
+
+data class Home(val board: Dashboard? = null, val loading: Boolean = false, val error: String = "")
+
+data class Hit(val name: String, val path: String, val cells: List<String>)
+
+data class Job(val title: String, val note: String, val id: String, val running: Boolean)
+
+/** A message, and - only if THIS message has one - what its Undo does. */
+data class Note(val text: String, val undo: (() -> Unit)? = null, val n: Long = System.nanoTime())
+
+/** A selection being marked. */
+data class Batch(
+    val label: String,
+    val done: Int,
+    val failed: Int,
+    val total: Int,
+    val running: Boolean,
+)
+
+data class Viewer(val source: Source, val start: Int)
+
+/**
+ * Everything the screens read, and the only place that talks to a server.
+ *
+ * One view model rather than one per screen: every screen is about the SAME
+ * connection, and the thing that goes wrong in a multi-server app is two
+ * screens disagreeing about which server they are on.
+ */
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val servers = Servers(app)
+    private val http = Api.http()
+    val link = Link(http)
+
+    /** Thumbnails get the same password gate as every other request. */
+    val images: ImageLoader = ImageLoader.Builder(app)
+        .okHttpClient(Api.gate(http) { api() })
+        .crossfade(true)
+        .build()
+
+    private val _where = MutableStateFlow(Where.SERVERS)
+    val where: StateFlow<Where> = _where.asStateFlow()
+
+    private val _known = MutableStateFlow<List<Server>>(emptyList())
+    val known: StateFlow<List<Server>> = _known.asStateFlow()
+
+    private val _server = MutableStateFlow<Server?>(null)
+    val server: StateFlow<Server?> = _server.asStateFlow()
+
+    val probes: StateFlow<Map<String, Probe>> get() = link.probes
+
+    private val _found = MutableStateFlow<List<Found>>(emptyList())
+    val found: StateFlow<List<Found>> = _found.asStateFlow()
+
+    private val _looking = MutableStateFlow(false)
+    val looking: StateFlow<Boolean> = _looking.asStateFlow()
+
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    private val _note = MutableStateFlow<Note?>(null)
+    val note: StateFlow<Note?> = _note.asStateFlow()
+
+    // library
+    private val _home = MutableStateFlow(Home())
+    val home: StateFlow<Home> = _home.asStateFlow()
+    private val _grid = MutableStateFlow(Grid())
+    val grid: StateFlow<Grid> = _grid.asStateFlow()
+    private val _albums = MutableStateFlow<List<Album>>(emptyList())
+    val albums: StateFlow<List<Album>> = _albums.asStateFlow()
+    private val _inside = MutableStateFlow(FolderView())
+    val inside: StateFlow<FolderView> = _inside.asStateFlow()
+    private val _choices = MutableStateFlow<Map<String, List<Choice>>>(emptyMap())
+    val choices: StateFlow<Map<String, List<Choice>>> = _choices.asStateFlow()
+
+    // files (the explorer under More)
+    private val _folder = MutableStateFlow(Folder())
+    val folder: StateFlow<Folder> = _folder.asStateFlow()
+    private val _status = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val status: StateFlow<Map<String, Int>> = _status.asStateFlow()
+
+    // viewer
+    private val _viewer = MutableStateFlow<Viewer?>(null)
+    val viewer: StateFlow<Viewer?> = _viewer.asStateFlow()
+    private val _marks = MutableStateFlow<Map<String, Marks>>(emptyMap())
+    val marks: StateFlow<Map<String, Marks>> = _marks.asStateFlow()
+    private val _detail = MutableStateFlow<Detail?>(null)
+    val detail: StateFlow<Detail?> = _detail.asStateFlow()
+    private val _culling = MutableStateFlow(false)
+    val culling: StateFlow<Boolean> = _culling.asStateFlow()
+    private val _culled = MutableStateFlow<List<Marking.Before>>(emptyList())
+    val culled: StateFlow<List<Marking.Before>> = _culled.asStateFlow()
+
+    // marking
+    private val _quick = MutableStateFlow<List<String>>(emptyList())
+    val quickTags: StateFlow<List<String>> = _quick.asStateFlow()
+    /** Words applied in this session, which `/api/choices` (the index) does not know yet. */
+    private val _fresh = MutableStateFlow<List<String>>(emptyList())
+    private val _selected = MutableStateFlow<Set<String>>(emptySet())
+    val selected: StateFlow<Set<String>> = _selected.asStateFlow()
+    private val _batch = MutableStateFlow<Batch?>(null)
+    val batch: StateFlow<Batch?> = _batch.asStateFlow()
+    @Volatile private var stopBatch = false
+
+    // search & runs
+    private val _hits = MutableStateFlow<List<Hit>>(emptyList())
+    val hits: StateFlow<List<Hit>> = _hits.asStateFlow()
+    private val _foundNote = MutableStateFlow("")
+    val foundNote: StateFlow<String> = _foundNote.asStateFlow()
+    private val _jobs = MutableStateFlow<List<Job>>(emptyList())
+    val jobs: StateFlow<List<Job>> = _jobs.asStateFlow()
+
+    /** One sequence number per screen; an answer that does not carry the current one is dropped. */
+    private var gridSeq = 0
+    private var insideSeq = 0
+    private var marksSeq = HashMap<String, Int>()
+    private var netJob: kotlinx.coroutines.Job? = null
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+
+    init {
+        viewModelScope.launch { servers.all.collect { _known.value = it } }
+        viewModelScope.launch {
+            servers.current.collect { picked ->
+                val changed = picked?.id != _server.value?.id
+                val passwordChanged = !changed && picked?.password != _server.value?.password
+                _server.value = picked
+                link.follow(picked)
+                if (picked == null) { _where.value = Where.SERVERS; return@collect }
+                if (changed) arrive(picked)
+                else if (passwordChanged) everything()
+            }
+        }
+        watchNetwork()
+    }
+
+    fun api(): Api? = _server.value?.let { Api(it, http, link) }
+
+    fun go(to: Where) {
+        _where.value = to
+        when (to) {
+            Where.HOME -> if (_home.value.board == null) loadHome()
+            Where.PHOTOS -> if (_grid.value.items.isEmpty() && !_grid.value.loading) loadPhotos(true)
+            Where.ALBUMS -> if (_albums.value.isEmpty()) loadAlbums()
+            Where.FOLDERS -> if (_inside.value.inside == null) openInside(_inside.value.path)
+            Where.FILES -> if (_folder.value.path.isEmpty()) openFolder("")
+            else -> {}
+        }
+    }
+
+    fun say(what: String, undo: (() -> Unit)? = null) { _note.value = Note(what, undo) }
+
+    fun clearNote(n: Note) { if (_note.value?.n == n.n) _note.value = null }
+
+    // ------------------------------------------------------------- arriving
+
+    /** A different server: look for it, learn what it is, then open the library. */
+    private fun arrive(s: Server) = viewModelScope.launch {
+        _home.value = Home(); _grid.value = Grid(); _albums.value = emptyList()
+        _inside.value = FolderView(); _folder.value = Folder(); _choices.value = emptyMap()
+        _marks.value = emptyMap(); _selected.value = emptySet(); _viewer.value = null
+        _quick.value = emptyList(); _fresh.value = emptyList()
+        if (_where.value == Where.SERVERS || _where.value == Where.MORE) _where.value = Where.HOME
+        lookAgain()
+        everything()
+    }
+
+    private suspend fun lookAgain() {
+        val s = _server.value ?: return
+        val got = link.again() ?: return
+        servers.noteSeen(s.id, got.said.str("name"), got.said.bool("locked"),
+                         got.said.str("release"), got.said.words("can").toSet(),
+                         got.said.str("platform"))
+    }
+
+    /** Reload what the screens show - after a new server or a just-typed password. */
+    private fun everything() {
+        loadHome(); loadPhotos(true); loadAlbums(); loadChoices(); loadQuickTags()
+        if (_inside.value.inside != null) openInside(_inside.value.path)
+    }
+
+    /**
+     * Re-pick the address when the phone changes network - and touch nothing
+     * else. A network blip must not walk the Folders tab back to the top or
+     * swap four hundred held photographs for the first page under an open
+     * viewer. Debounced, because one handover is three callbacks.
+     */
+    private fun watchNetwork() {
+        val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? ConnectivityManager ?: return
+        var first = true
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            // The first call is the registration itself, not a change of network.
+            override fun onAvailable(network: Network) { if (first) first = false else nudge() }
+            override fun onLost(network: Network) = nudge()
+        }
+        try {
+            cm.registerDefaultNetworkCallback(cb)
+            netCallback = cb
+        } catch (e: Exception) { }
+    }
+
+    private fun nudge() {
+        netJob?.cancel()
+        netJob = viewModelScope.launch {
+            delay(1500)
+            if (_server.value != null) lookAgain()
+        }
+    }
+
+    override fun onCleared() {
+        val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? ConnectivityManager
+        netCallback?.let { try { cm?.unregisterNetworkCallback(it) } catch (e: Exception) { } }
+        super.onCleared()
+    }
+
+    // ------------------------------------------------------------- servers
+
+    fun lookForServers() = viewModelScope.launch {
+        _looking.value = true
+        try {
+            // A shout answered is a claim, not a proof: each one is asked over
+            // HTTP before it is listed.
+            val heard = Discovery.find(getApplication())
+            val real = heard.filter { f -> Link.whoIsAt(http, f.url)?.str("id") == f.id }
+            _found.value = real
+            if (real.isEmpty())
+                say("Nothing answered. A broadcast cannot cross a VPN or a " +
+                    "different network - type the address instead.")
+        } finally {
+            _looking.value = false
+        }
+    }
+
+    /**
+     * Ask an address what it is, then keep it. An address for a server already
+     * saved is a second way in to it, not a new entry and not an overwrite.
+     */
+    fun connect(typed: String, password: String, andShow: Boolean = true) =
+        viewModelScope.launch {
+            val url = Words.normalAddress(typed)
+            if (url.isEmpty()) { say("That does not look like an address."); return@launch }
+            _busy.value = true
+            try {
+                val said = Link.whoIsAt(http, url)
+                if (said == null) { say("Nothing answered at $url."); return@launch }
+                if (said.str("app") != "photo-manager") {
+                    say("Something answered there, but it is not a Photo Manager.")
+                    return@launch
+                }
+                val id = said.str("id")
+                if (id.isBlank()) {
+                    say("That server did not say which one it is. It is older " +
+                        "than this app - update it to 2.0.0 or later.")
+                    return@launch
+                }
+                val had = _known.value.firstOrNull { it.id == id }
+                val clash = _known.value.firstOrNull { url in it.ways && it.id != id }
+                if (had != null) {
+                    servers.addAddress(id, url)
+                    if (password.isNotEmpty()) servers.setPassword(id, password)
+                    if (andShow) servers.show(id)
+                    say("Added $url as another way in to ${had.name}.")
+                    if (_server.value?.id == id) lookAgain()
+                } else {
+                    servers.remember(
+                        Server(
+                            id = id,
+                            name = said.str("name").ifBlank { url },
+                            url = url,
+                            addresses = listOf(url),
+                            password = password,
+                            platform = said.str("platform"),
+                            locked = said.bool("locked"),
+                            release = said.str("release"),
+                            can = said.words("can").toSet(),
+                            seen = System.currentTimeMillis(),
+                        ), andShow = andShow)
+                }
+                if (clash != null)
+                    say("That address is now a different server from the one " +
+                        "saved as \"${clash.name}\". Both are in the list.")
+            } catch (e: Exception) {
+                say(e.message ?: "That did not work.")
+            } finally {
+                _busy.value = false
+            }
+        }
+
+    fun connectTo(f: Found, password: String) = connect(f.url, password)
+
+    fun show(id: String) = viewModelScope.launch { servers.show(id) }
+
+    fun forget(id: String) = viewModelScope.launch { servers.forget(id) }
+
+    fun setPassword(id: String, word: String) = viewModelScope.launch {
+        servers.setPassword(id, word)
+    }
+
+    fun addAddress(id: String, typed: String) = viewModelScope.launch {
+        val url = Words.normalAddress(typed)
+        if (url.isEmpty()) { say("That does not look like an address."); return@launch }
+        servers.addAddress(id, url)
+        if (_server.value?.id == id) lookAgain()
+    }
+
+    fun dropAddress(id: String, address: String) = viewModelScope.launch {
+        servers.dropAddress(id, address)
+        if (_server.value?.id == id) lookAgain()
+    }
+
+    fun refreshAll() = viewModelScope.launch {
+        lookAgain()
+        for (s in _known.value) {
+            if (s.id == _server.value?.id) continue
+            for (way in s.ways) {
+                val said = Link.whoIsAt(http, way) ?: continue
+                if (said.str("id") == s.id) {
+                    servers.noteSeen(s.id, said.str("name"), said.bool("locked"),
+                                     said.str("release"), said.words("can").toSet(),
+                                     said.str("platform"))
+                    break
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- home
+
+    fun loadHome() = viewModelScope.launch {
+        val api = api() ?: return@launch
+        _home.update { it.copy(loading = true, error = "") }
+        try {
+            _home.value = Home(Reading.dashboard(api.dashboard()))
+        } catch (e: Exception) {
+            _home.update { it.copy(loading = false, error = e.message ?: "Home did not load.") }
+        }
+    }
+
+    /** A bar on Home is a question; tapping it asks the Photos grid that question. */
+    fun askPhotos(ask: Map<String, String>) {
+        setFilters(ask, show = Show.ALL)
+        _where.value = Where.PHOTOS
+    }
+
+    // ------------------------------------------------------------- photos
+
+    /**
+     * The next page of the grid, or the first one again.
+     *
+     * Paging counts what was ASKED for, not what is held: a delete does not
+     * reach the server's index straight away, so its list does not shrink, and
+     * an offset worked out from what is held would hand back a photograph
+     * already on screen - two tiles with one key, which is a crash, not a
+     * wrong count. A page is also filtered against the paths already held.
+     *
+     * The `loading` guard applies only to "there is more"; a reset is a
+     * different question and always goes.
+     */
+    fun loadPhotos(reset: Boolean) {
+        val api = api() ?: return
+        val g = _grid.value
+        if (!reset && (g.loading || !g.more)) return
+        val seq = ++gridSeq
+        val offset = if (reset) 0 else g.asked
+        _grid.value = if (reset) g.copy(items = emptyList(), groups = emptyMap(), asked = 0,
+                                        loading = true, error = "", more = false)
+                      else g.copy(loading = true)
+        viewModelScope.launch {
+            try {
+                val now = _grid.value
+                val ask = if (now.album.isNotEmpty()) emptyMap() else now.ask + now.show.ask
+                val got = api.timeline(ask, offset, PAGE, now.by, now.album)
+                if (seq != gridSeq) return@launch
+                val p = Reading.page(got)
+                val cur = _grid.value
+                val have = cur.items.mapTo(HashSet()) { it.path }
+                val fresh = p.items.filter { have.add(it.path) }
+                val asked = offset + PAGE
+                _grid.value = cur.copy(
+                    items = cur.items + fresh,
+                    groups = cur.groups + p.groups.associateBy { it.key },
+                    total = p.total, asked = asked, more = asked < p.total,
+                    loading = false, error = p.error,
+                )
+            } catch (e: Exception) {
+                if (seq != gridSeq) return@launch
+                _grid.update { it.copy(loading = false, more = false,
+                                       error = e.message ?: "That did not load.") }
+            }
+        }
+    }
+
+    /** Several criteria in ONE ask - two asks in one tap would race, and the second was dropped. */
+    fun setFilters(ask: Map<String, String>, show: Show = _grid.value.show) {
+        _selected.value = emptySet()
+        _grid.update { it.copy(ask = ask.filterValues { v -> v.isNotBlank() }, show = show,
+                               album = "", albumTitle = "") }
+        loadPhotos(true)
+    }
+
+    fun setFilter(key: String, value: String) {
+        val ask = _grid.value.ask.toMutableMap()
+        if (value.isBlank()) ask.remove(key) else ask[key] = value
+        setFilters(ask)
+    }
+
+    fun setShow(show: Show) = setFilters(_grid.value.ask, show)
+
+    fun setBy(by: String) {
+        _grid.update { it.copy(by = by) }
+        loadPhotos(true)
+    }
+
+    fun clearFilters() = setFilters(emptyMap(), Show.ALL)
+
+    // ------------------------------------------------------------- albums
+
+    fun loadAlbums() = viewModelScope.launch {
+        val api = api() ?: return@launch
+        try { _albums.value = Reading.albums(api.albums()) }
+        catch (e: Exception) { say(e.message ?: "Albums did not load.") }
+    }
+
+    /**
+     * An album is a question; opening one asks the grid its question. The
+     * server answers an album OR a filter, never both, so the filters are put
+     * aside rather than shown lit and silently ignored.
+     */
+    fun openAlbum(a: Album) {
+        _selected.value = emptySet()
+        _grid.update { it.copy(album = a.key, albumTitle = a.title, ask = emptyMap(),
+                               show = Show.ALL) }
+        _where.value = Where.PHOTOS
+        loadPhotos(true)
+    }
+
+    fun closeAlbum() {
+        _grid.update { it.copy(album = "", albumTitle = "") }
+        loadPhotos(true)
+        _where.value = Where.ALBUMS
+    }
+
+    // ------------------------------------------------------------- folders
+
+    fun openInside(path: String, more: Boolean = false) {
+        val api = api() ?: return
+        val f = _inside.value
+        if (more && (f.loading || !f.more)) return
+        val seq = ++insideSeq
+        val offset = if (more) f.asked else 0
+        _inside.value = if (more) f.copy(loading = true)
+                        else FolderView(inside = if (f.path == path) f.inside else null,
+                                        path = path, loading = true)
+        viewModelScope.launch {
+            try {
+                val got = Reading.inside(api.inside(path, emptyMap(), offset, PAGE))
+                if (seq != insideSeq) return@launch
+                val cur = _inside.value
+                val merged = if (more && cur.inside != null) {
+                    val have = cur.inside.items.mapTo(HashSet()) { it.path }
+                    got.copy(items = cur.inside.items + got.items.filter { have.add(it.path) },
+                             folders = cur.inside.folders)
+                } else got
+                val asked = offset + PAGE
+                _inside.value = FolderView(merged, path, asked, asked < got.total, false)
+            } catch (e: Exception) {
+                if (seq != insideSeq) return@launch
+                _inside.update { it.copy(loading = false, error = e.message ?: "That folder did not load.") }
+            }
+        }
+    }
+
+    /**
+     * Up a level. A root says `at_top` - nothing is above it IN THE LIBRARY -
+     * but with two trees the level listing them side by side is above it, so
+     * that is where up goes. False means there is nowhere further up.
+     */
+    fun insideUp(): Boolean {
+        val i = _inside.value.inside ?: return false
+        return when {
+            i.up.isNotEmpty() -> { openInside(i.up); true }
+            i.atTop && i.roots > 1 && _inside.value.path.isNotEmpty() -> { openInside(""); true }
+            else -> false
+        }
+    }
+
+    // ------------------------------------------------------------- filters
+
+    fun loadChoices() = viewModelScope.launch {
+        val api = api() ?: return@launch
+        try { _choices.value = Reading.choices(api.choices()) } catch (e: Exception) { }
+    }
+
+    private fun loadQuickTags() = viewModelScope.launch {
+        val api = api() ?: return@launch
+        try { _quick.value = Reading.quickTags(api.tasks()) } catch (e: Exception) { }
+    }
+
+    /** Every tag word with how often the library uses it, plus this session's new ones. */
+    fun tagWords(vocab: List<String> = emptyList()): List<Pair<String, Int>> {
+        val counted = _choices.value["tags"].orEmpty().map { it.name to it.count }
+        return counted + (vocab + _fresh.value).map { it to 0 }
+    }
+
+    // ------------------------------------------------------------- the explorer (More > Files)
+
+    fun openFolder(path: String) = viewModelScope.launch {
+        val api = api() ?: return@launch
+        _busy.value = true
+        try {
+            val got = api.files(path)
+            _folder.value = Folder(
+                path = got.str("path"),
+                parent = got.str("parent"),
+                crumbs = pairs(got, "crumbs"),
+                folders = got.list("folders").map(::entry),
+                files = got.list("files").map(::entry),
+                roots = pairs(got, "roots"),
+            )
+            _status.value = emptyMap()
+            _server.value?.let { servers.rememberFolder(it.id, got.str("path")) }
+            askStatus(got.str("path"))
+        } catch (e: Exception) {
+            say(e.message ?: "That folder could not be read.")
+        } finally {
+            _busy.value = false
+        }
+    }
+
+    private fun askStatus(path: String) = viewModelScope.launch {
+        val api = api() ?: return@launch
+        try {
+            val got = api.folderStatus(path)
+            _status.value = listOf("photos", "raws", "videos", "rated", "tagged",
+                                   "located", "undated").associateWith { got.int(it) }
+        } catch (e: Exception) {
+            _status.value = emptyMap()
+        }
+    }
+
+    fun up() {
+        val parent = _folder.value.parent
+        if (parent.isNotEmpty()) openFolder(parent)
+    }
+
+    // ------------------------------------------------------------- viewer
+
+    fun openViewer(source: Source, index: Int) {
+        _detail.value = null
+        _viewer.value = Viewer(source, index)
+    }
+
+    fun closeViewer() {
+        _viewer.value = null
+        _culling.value = false
+        _detail.value = null
+    }
+
+    /** The list the open viewer pages through, whichever screen opened it. */
+    fun roll(source: Source): List<Pic> = when (source) {
+        Source.PHOTOS -> _grid.value.items
+        Source.FOLDERS -> _inside.value.inside?.items.orEmpty()
+        Source.FILES -> _folder.value.pictures.map { it.asPic() }
+    }
+
+    /** Marks are fetched once the pager has come to rest, keyed by path - never "the current one". */
+    fun loadMarks(path: String, force: Boolean = false) {
+        if (path.isEmpty()) return
+        if (!force && _marks.value[path]?.loaded == true) return
+        val api = api() ?: return
+        val seq = (marksSeq[path] ?: 0) + 1
+        marksSeq[path] = seq
+        viewModelScope.launch {
+            try {
+                val got = Reading.marks(api.photo(path))
+                if (marksSeq[path] != seq) return@launch
+                _marks.update { it + (path to got.copy(path = path)) }
+            } catch (e: Exception) { }
+        }
+    }
+
+    fun loadDetail(path: String) = viewModelScope.launch {
+        val api = api() ?: return@launch
+        _detail.value = null
+        try { _detail.value = Reading.detail(api.item(path)) }
+        catch (e: Exception) { say(e.message ?: "The details did not load.") }
+    }
+
+    fun closeDetail() { _detail.value = null }
+
+    fun setStars(path: String, n: Int) = edit(path) { it.stars(path, n) }
+    fun setColour(path: String, name: String) = edit(path) { it.colour(path, name) }
+    fun addTag(path: String, word: String) {
+        val w = Words.spelledAs(word, tagWords(_marks.value[path]?.vocab.orEmpty()))
+        if (w.isBlank()) return
+        if (_fresh.value.none { it.equals(w, true) }) _fresh.update { it + w }
+        edit(path) { it.tag(path, w) }
+    }
+    fun removeTag(path: String, word: String) = edit(path) { it.untag(path, word) }
+
+    fun toggleTag(path: String, word: String) {
+        val has = _marks.value[path]?.tags.orEmpty().any { it.equals(word, true) }
+        if (has) removeTag(path, word) else addTag(path, word)
+    }
+
+    /**
+     * One mark on one photograph. The path is settled BEFORE the request and
+     * the answer is written back only under that path - a POST that answers
+     * after the page has turned must not land on the next photograph.
+     */
+    private fun edit(path: String, what: suspend (Api) -> JsonObject) = viewModelScope.launch {
+        val api = api() ?: return@launch
+        if (path.isEmpty()) return@launch
+        try {
+            val before = _marks.value[path]
+            val got = Reading.marks(what(api), before).copy(path = path)
+            _marks.update { it + (path to got) }
+            patchPic(path) { it.copy(stars = got.stars, colour = got.colour) }
+        } catch (e: Exception) {
+            say(e.message ?: "That mark did not save.")
+        }
+    }
+
+    private fun patchPic(path: String, how: (Pic) -> Pic) {
+        _grid.update { g -> g.copy(items = g.items.map { if (it.path == path) how(it) else it }) }
+        _inside.update { f ->
+            val i = f.inside ?: return@update f
+            f.copy(inside = i.copy(items = i.items.map { if (it.path == path) how(it) else it }))
+        }
+    }
+
+    private fun dropPic(path: String) {
+        _grid.update { g -> g.copy(items = g.items.filterNot { it.path == path }) }
+        _inside.update { f ->
+            val i = f.inside ?: return@update f
+            f.copy(inside = i.copy(items = i.items.filterNot { it.path == path }))
+        }
+        _folder.update { f -> f.copy(files = f.files.filterNot { it.path == path }) }
+        _marks.update { it - path }
+    }
+
+    fun delete(path: String) = viewModelScope.launch {
+        val api = api() ?: return@launch
+        try {
+            val moves = Reading.moves(api.delete(path))
+            dropPic(path)
+            if (moves.isEmpty()) say("Deleted.")
+            else say("Deleted. It is in the Recycle Bin.") { undoMoves(moves) }
+        } catch (e: Exception) {
+            say(e.message ?: "That could not be deleted.")
+        }
+    }
+
+    private fun undoMoves(moves: List<Pair<String, String>>) = viewModelScope.launch {
+        val api = api() ?: return@launch
+        try {
+            api.undo(moves)
+            loadPhotos(true)
+            if (_inside.value.inside != null) openInside(_inside.value.path)
+            if (_folder.value.path.isNotEmpty()) openFolder(_folder.value.path)
+            say("Put back.")
+        } catch (e: Exception) {
+            say(e.message ?: "That could not be put back.")
+        }
+    }
+
+    // ------------------------------------------------------------- cull mode
+
+    fun setCulling(on: Boolean) {
+        _culling.value = on
+        if (on) _culled.value = emptyList()
+    }
+
+    /**
+     * One judgement in cull mode, on the photograph the finger was ON - which
+     * the viewer passes in, because the pager's current page flips at the
+     * halfway point of the scroll and for a moment names the wrong one.
+     */
+    fun judge(pic: Pic, j: Marking.Judgement) {
+        val m = _marks.value[pic.path]
+        val before = Marking.Before(pic.path, m?.stars ?: pic.stars, m?.colour ?: pic.colour,
+                                    m?.tags.orEmpty(), j)
+        _culled.update { it + before }
+        when (j) {
+            is Marking.Judgement.Rate -> setStars(pic.path, j.stars)
+            Marking.Judgement.Clear -> setStars(pic.path, 0)
+            Marking.Judgement.Reject -> edit(pic.path) { it.tag(pic.path, Marking.REJECT_WORD) }
+            Marking.Judgement.Keep -> {}
+        }
+    }
+
+    /** Puts the last judgement back, exactly as the photograph was. Returns its path. */
+    fun undoJudgement(): String? {
+        val last = _culled.value.lastOrNull() ?: return null
+        _culled.update { it.dropLast(1) }
+        for (u in Marking.undoFor(last)) when (u) {
+            is Marking.Undo.Stars -> setStars(u.path, u.stars)
+            is Marking.Undo.Untag -> removeTag(u.path, u.word)
+        }
+        return last.path
+    }
+
+    // ------------------------------------------------------------- a selection
+
+    fun select(path: String) = _selected.update { if (path in it) it - path else it + path }
+    fun selectOnly(path: String) { _selected.value = setOf(path) }
+    fun clearSelection() { _selected.value = emptySet() }
+
+    fun stop() { stopBatch = true }
+
+    fun hideBatch() { if (_batch.value?.running != true) _batch.value = null }
+
+    fun markSelected(label: String, each: suspend (Api, String) -> JsonObject) {
+        val paths = _selected.value.toList()
+        runBatch(label, paths) { api, p ->
+            val got = Reading.marks(each(api, p), _marks.value[p]).copy(path = p)
+            got
+        }
+    }
+
+    fun deleteSelected() {
+        val paths = _selected.value.toList()
+        val moves = java.util.Collections.synchronizedList(ArrayList<Pair<String, String>>())
+        val gone = java.util.Collections.synchronizedList(ArrayList<String>())
+        runBatch("Deleting", paths, after = {
+            // In a finally, so Stop still offers the undo for what did go.
+            val all = moves.toList()
+            if (all.isNotEmpty()) say("${gone.size} deleted. They are in the Recycle Bin.") {
+                undoMoves(all)
+            }
+        }) { api, p ->
+            moves += Reading.moves(api.delete(p))
+            gone += p
+            null
+        }
+    }
+
+    /**
+     * Mark every selected photograph, four requests at a time, with progress
+     * and a Stop. The grid is repainted in groups of eight, not once per
+     * photograph - two hundred full list copies while you watch is a stall.
+     */
+    private fun runBatch(
+        label: String,
+        paths: List<String>,
+        after: () -> Unit = {},
+        each: suspend (Api, String) -> Marks?,
+    ) {
+        val api = api() ?: return
+        if (paths.isEmpty()) return
+        stopBatch = false
+        _batch.value = Batch(label, 0, 0, paths.size, true)
+        viewModelScope.launch {
+            val pending = java.util.Collections.synchronizedList(ArrayList<Pair<String, Marks?>>())
+            fun flush() {
+                val take = synchronized(pending) { pending.toList().also { pending.clear() } }
+                if (take.isEmpty()) return
+                for ((p, m) in take) {
+                    if (m == null) dropPic(p)
+                    else {
+                        _marks.update { it + (p to m) }
+                        patchPic(p) { it.copy(stars = m.stars, colour = m.colour) }
+                    }
+                }
+            }
+            try {
+                val out = Marking.applyAll(paths, parallel = 4,
+                    progress = { d, f, t ->
+                        _batch.value = Batch(label, d, f, t, true)
+                        if (pending.size >= 8) flush()
+                    },
+                    stopped = { stopBatch },
+                ) { p -> pending += p to each(api, p) }
+                flush()
+                _batch.value = Batch(label, out.done.size, out.failed.size, paths.size, false)
+                _selected.value = emptySet()
+                if (out.failed.isNotEmpty())
+                    say("${out.failed.size} could not be changed: ${out.failed.first().second}")
+            } finally {
+                flush()
+                after()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- search
+
+    fun search(options: Map<String, String>) = viewModelScope.launch {
+        val api = api() ?: return@launch
+        _busy.value = true
+        _hits.value = emptyList()
+        try {
+            val here = _folder.value.path
+            val got = api.search(options.filterValues { it.isNotBlank() },
+                                 if (here.isNotBlank()) listOf(here) else emptyList())
+            val blocked = got.str("blocked")
+            if (blocked.isNotBlank()) { _foundNote.value = blocked; return@launch }
+            _hits.value = got.list("rows").map { row ->
+                Hit(name = row.str("name"), path = row.str("source"), cells = row.words("cells"))
+            }
+            val stats = (got["stats"] as? kotlinx.serialization.json.JsonArray)
+            _foundNote.value = stats.statLine("Found") ?: "${_hits.value.size} found"
+        } catch (e: Exception) {
+            _foundNote.value = e.message ?: "That search did not run."
+        } finally {
+            _busy.value = false
+        }
+    }
+
+    suspend fun valuesFor(dim: String): List<Pair<String, Int>> =
+        try {
+            val here = _folder.value.path
+            api()?.values(dim, if (here.isNotBlank()) listOf(here) else emptyList()) ?: emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+
+    // ------------------------------------------------------------- runs
+
+    fun loadJobs() = viewModelScope.launch {
+        val api = api() ?: return@launch
+        try {
+            val got = api.jobs()
+            val running = got.list("running").map {
+                Job(it.str("title"), it.str("cost").ifBlank { "running" }, it.str("id"), true)
+            }
+            val ended = got.list("ended").map {
+                Job(it.str("title"), it.str("says").ifBlank { "finished" }, it.str("id"), false)
+            }
+            _jobs.value = running + ended
+        } catch (e: Exception) {
+            say(e.message ?: "Could not read what is running.")
+        }
+    }
+
+    fun stop(id: String) = viewModelScope.launch {
+        try { api()?.cancel(id); loadJobs() } catch (e: Exception) { }
+    }
+
+    // ------------------------------------------------------------- odds
+
+    private fun entry(o: JsonObject) = Entry(
+        name = o.str("name"), path = o.str("path"), kind = o.str("kind"),
+        size = o.long("size"), when_ = o.str("when"),
+    )
+
+    private fun pairs(o: JsonObject, key: String): List<Pair<String, String>> {
+        val array = o[key] as? kotlinx.serialization.json.JsonArray ?: return emptyList()
+        return array.mapNotNull { element ->
+            when (element) {
+                is kotlinx.serialization.json.JsonPrimitive -> {
+                    val path = element.contentOrNullSafe() ?: return@mapNotNull null
+                    Words.leafOf(path) to path
+                }
+                is JsonObject -> {
+                    val path = element.str("path")
+                    if (path.isBlank()) null else element.str("name").ifBlank { path } to path
+                }
+                is kotlinx.serialization.json.JsonArray -> {
+                    val name = (element.getOrNull(0) as? kotlinx.serialization.json.JsonPrimitive)
+                        ?.contentOrNullSafe().orEmpty()
+                    val path = (element.getOrNull(1) as? kotlinx.serialization.json.JsonPrimitive)
+                        ?.contentOrNullSafe().orEmpty()
+                    if (path.isBlank()) null else name.ifBlank { path } to path
+                }
+                else -> null
+            }
+        }
+    }
+
+    companion object {
+        const val PAGE = 120
+    }
+}
+
+private fun kotlinx.serialization.json.JsonPrimitive.contentOrNullSafe(): String? =
+    if (this is kotlinx.serialization.json.JsonNull) null else content
+
+/** The value beside a named stat, from a plan's `stats` list of [name, value]. */
+private fun kotlinx.serialization.json.JsonArray?.statLine(name: String): String? =
+    this?.firstNotNullOfOrNull { element ->
+        val row = element as? kotlinx.serialization.json.JsonArray ?: return@firstNotNullOfOrNull null
+        val key = (row.getOrNull(0) as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNullSafe()
+        val value = (row.getOrNull(1) as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNullSafe()
+        if (key == name && value != null) "$name: $value" else null
+    }

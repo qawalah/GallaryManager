@@ -1,0 +1,148 @@
+# Handover — Photo Manager Android client (→ `qawalah/GallaryManager`)
+
+## What it is
+
+An Android phone client for **Photo Manager**, Abu's photo-library server that
+runs in Docker on his Synology NAS (and as a copy on his Windows PC). The server
+owns the photographs; this app shows them and marks them: stars, the five colour
+labels, tags, delete with undo.
+
+Main features (1.3.0):
+
+- **Home / Photos / Albums / Folders** on the bottom bar, answered from the
+  server's index: dashboard tiles, meters and bar charts (tap a bar → the grid
+  asks that question), a paged timeline grid with month or folder headings,
+  albums, and a folder wall. **More** holds Search, Files (raw explorer), Runs
+  (what the server is doing) and Servers.
+- **Filter sheet**: camera, lens, tag, colour, kind, year, country, town, stars,
+  plus "Not rated yet" / "2 stars and below", each offered from what the library
+  actually holds, as drop-downs.
+- **Viewer**: pager, pinch / double-tap zoom (the original is fetched only when
+  zoomed), **drag up to rate, drag down to clear**, colour drop-down, tag sheet
+  with the library's vocabulary and counts, the server's five **quick tags**,
+  details panel (two-finger tap or ⓘ), video playback through the platform
+  player, delete with Undo.
+- **Cull mode**: up rates, down clears, left rejects (tags `rejected`), right
+  keeps, auto-advance, counter, Undo that restores exactly what was there.
+- **Selection** from any grid (press and hold): stars, colour, tag/untag,
+  delete — four requests at a time, progress, Stop, undo for deletes.
+- **Several servers**, each with **several addresses** (LAN, Tailscale,
+  hostname), found by UDP broadcast or typed. All addresses are probed at once;
+  local wins.
+
+## Platform and type
+
+**Android app** only. Kotlin + Jetpack Compose (Material 3), single module
+`:app`. The server it talks to is a separate project (Python, Docker on the
+NAS) and is **not** in this repo.
+
+## Identity
+
+| | |
+|---|---|
+| `applicationId` | `com.photomanager.client` (also the namespace) |
+| `versionCode` | `130` |
+| `versionName` | `1.3.0` |
+| APK name | `PhotoManager-1.3.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-1.3.0.apk` |
+| Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
+| minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
+
+## How it is built and run
+
+- AGP 8.7.3, Kotlin 2.0.21, Gradle wrapper 8.11.1, JDK 17 target (built here
+  with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
+  upgrade as its own step.
+- `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
+  **50 unit tests, 0 failures; lint 0 errors**.
+- Needs `local.properties` with `sdk.dir` (not committed).
+- No manual steps. To install: sideload the APK.
+- Optional screen tests: `PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest`
+  runs `ScreensTest` (Robolectric + Compose UI test against a live server with
+  the sample library). **Written, never run** — see Known issues.
+- `tools/fixtures.sh <server> <photo path> <library root>` regenerates the
+  contract fixtures from a running server holding the **sample** library
+  (server: Setup ▸ Sample library ▸ Point Setup at it). Needs a `#recycle`
+  folder at the top of that library for the delete fixture.
+
+## Where it stores data, servers, ports
+
+- **On the phone**: one DataStore preferences file `photomanager`, key
+  `servers.v1` — a JSON blob of saved servers (id, name, addresses, username,
+  password, release, capabilities) plus the current one and the last folder.
+  Backups are off (`allowBackup=false`, data-extraction rules exclude it).
+- Thumbnails are cached by Coil (memory + disk, app cache dir).
+- **Network**: the Photo Manager server over HTTP(S), usually port **8842**
+  (NAS) — whatever address is saved. Discovery: UDP broadcast of
+  `photo-manager?` to port **8845**. Cleartext HTTP is allowed (LAN addresses);
+  user CA certificates are trusted (Tailscale / DSM certificates).
+- Permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `CHANGE_WIFI_MULTICAST_STATE`.
+
+## Secrets
+
+- **The server password** (HTTP Basic, username `photos` by default). Typed by
+  the user in the app, stored in the DataStore blob above. Nothing is baked
+  into the build. No API keys, no tokens.
+- Release signing key: none yet (see Identity).
+
+## The server contract
+
+Against server **3.7.0**, contract `api: 1`. Endpoints used: `/api/client`
+(open, the probe), `/api/dashboard`, `/api/timeline`, `/api/albums`,
+`/api/inside`, `/api/choices`, `/api/item`, `/api/photo` (GET and POST:
+stars/colour/tag/untag/delete/undo), `/api/thumb`, `/api/file`, `/api/video`,
+`/api/files`, `/api/folder-status`, `/api/values`, `/api/plan` (search),
+`/api/jobs`, `/api/cancel`, `/api/tasks` (only `keys.quick_tags`). Answers are
+read as loose JSON (`data/Reading.kt`) — never strict classes — so a server
+that grows a field does not break the app. Ask `can`, never parse `release`.
+
+## Known bugs, unfinished work, next ideas
+
+- **No screen has been seen on a phone, and no gesture made with a finger.**
+  This is a rebuild: the original 1.1.0–1.3.0 source was lost (only 1.0.0
+  survived on the PC), so 1.1–1.3 were re-implemented from their release notes
+  against the real 3.7.0 server. Compiles, lints and passes its tests; the
+  feel of the rating drag (`Marking.DEADZONE` = 28 px, five stars at
+  `Marking.REACH` = 0.45 of the height) is the most likely thing to need
+  tuning — both one line.
+- `ScreensTest` has never run: Robolectric's Android image could not be
+  downloaded here (Maven Central rate-limited the sandbox). Run it once with a
+  sample server before trusting it.
+- **Server bug, not fixed here** (client-only work): a delete through
+  `/api/photo` does not tell the index (`quickedit.delete` vs `filesops._tell`),
+  so deleted photographs keep being counted until a re-index. The client
+  guards against the symptom (pages are de-duplicated, paging counts what was
+  asked). Also `POST /api/index` in 3.7.0 throws (`body` used before assigned).
+- Not built yet: background notification when a run ends (deliberately left
+  out — battery), copy/move/rename screens, the phone's own local library (see
+  the plan: Chaquopy + the real server with All-files access is the
+  recommended route, awaiting Abu's answers), iOS (no Mac).
+- Camera-roll backup is **parked by Abu's choice** — do not build it until he
+  asks.
+
+## Important decisions — do not undo
+
+1. **A server is stored by its `id`, never by its address.** Same id at a new
+   address = same server; new id at a known address = a different server, say
+   so, never merge.
+2. **The password goes only to a host that answered, in this session, with the
+   saved id** (`Link.proven`). A saved address proves nothing; `again()` drops
+   every proof before probing. The API client does not follow redirects; the
+   image loader re-judges each hop with a network interceptor. Covered by
+   `PasswordGateTest` — keep it green.
+3. **Only GETs are retried.** A re-sent delete destroys its undo.
+4. **Paging counts what was asked for, not what is held**, and every page is
+   de-duplicated by path (duplicate keys crash a lazy grid).
+5. **Marks are keyed by path**, and an edit's path is fixed before the request;
+   a late answer must never land on the next photograph.
+6. **Cull judges the page the finger was on**, and only the pager's target page
+   during a scroll.
+7. **Reject writes its own word, `rejected`** — never a quick tag. Undo only
+   removes what the judgement added.
+8. **No chips, pills or segmented controls** — drop-down menus for every
+   choice (Abu's standing rule for all his UIs).
+9. **Choices come from the library** (`/api/choices`, `/api/values`), never
+   free text; the tag sheet matches case-insensitively and reuses the existing
+   spelling.
+10. Never print or hard-code Abu's NAS path anywhere — code, tests, docs.
+11. Versioned releases; the version goes in the APK file name. Say plainly what
+    was tested and what was not.

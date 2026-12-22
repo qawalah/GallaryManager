@@ -1,0 +1,12 @@
+{
+    "keys": {
+        "info": "i",
+        "histogram": "h",
+        "quick_tags": [
+            "family",
+            "doha",
+            "print"
+        ]
+    },
+    "release": "3.7.0"
+}

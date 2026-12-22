@@ -1,0 +1,72 @@
+{
+    "items": [
+        {
+            "path": "/home/claude/pmlib/Photos/2024/Doha Corniche/P1010389.JPG",
+            "name": "P1010389.JPG",
+            "taken": "2024-11-09 17:02:44",
+            "kind": "jpeg",
+            "stars": 0,
+            "colour": "",
+            "located": true,
+            "size": 10950,
+            "when": 1793962859.7932942,
+            "group": "2024-11"
+        },
+        {
+            "path": "/home/claude/pmlib/Photos/2023/Spain/Granada-02.JPG",
+            "name": "Granada-02.JPG",
+            "taken": "2023-05-19 20:30:18",
+            "kind": "jpeg",
+            "stars": 0,
+            "colour": "",
+            "located": false,
+            "size": 12250,
+            "when": 1793962859.7665489,
+            "group": "2023-05"
+        },
+        {
+            "path": "/home/claude/pmlib/Photos/2023/Spain/Alhambra-03.JPG",
+            "name": "Alhambra-03.JPG",
+            "taken": "2023-05-18 12:40:05",
+            "kind": "jpeg",
+            "stars": 0,
+            "colour": "",
+            "located": true,
+            "size": 11408,
+            "when": 1793962859.729494,
+            "group": "2023-05"
+        }
+    ],
+    "total": 3,
+    "offset": 0,
+    "by": "date",
+    "hidden": [],
+    "groups": [
+        {
+            "key": "2024-11",
+            "label": "November 2024",
+            "count": 1
+        },
+        {
+            "key": "2023-05",
+            "label": "May 2023",
+            "count": 2
+        }
+    ],
+    "state": {
+        "ready": true,
+        "building": false,
+        "done": 8,
+        "reading": 0,
+        "changes": 0,
+        "total": 8,
+        "now": "",
+        "photos": 8,
+        "when": 1793963741.5296826,
+        "stale": false,
+        "error": "",
+        "roots": [
+            "/home/claude/pmlib/Photos"
+        ]
+    }
+}

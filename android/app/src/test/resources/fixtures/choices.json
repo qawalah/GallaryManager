@@ -1,0 +1,73 @@
+{
+    "camera": [
+        {
+            "name": "DMC-GH4",
+            "count": 8,
+            "label": "Lumix GH4 (DMC-GH4)"
+        }
+    ],
+    "lens": [
+        {
+            "name": "LUMIX G VARIO 12-35mm F2.8",
+            "count": 8
+        }
+    ],
+    "tags": [
+        {
+            "name": "spain",
+            "count": 2
+        },
+        {
+            "name": "doha",
+            "count": 1
+        },
+        {
+            "name": "Edit",
+            "count": 1
+        }
+    ],
+    "colour": [
+        {
+            "name": "red",
+            "count": 1
+        }
+    ],
+    "kinds": [
+        {
+            "name": "jpeg",
+            "count": 8
+        }
+    ],
+    "years": [
+        {
+            "name": "2023",
+            "count": 5
+        },
+        {
+            "name": "2024",
+            "count": 3
+        }
+    ],
+    "city": [],
+    "country": [],
+    "places": {
+        "table": false,
+        "located": 7
+    },
+    "state": {
+        "ready": true,
+        "building": false,
+        "done": 8,
+        "reading": 0,
+        "changes": 0,
+        "total": 8,
+        "now": "",
+        "photos": 8,
+        "when": 1793963741.5296826,
+        "stale": false,
+        "error": "",
+        "roots": [
+            "/home/claude/pmlib/Photos"
+        ]
+    }
+}

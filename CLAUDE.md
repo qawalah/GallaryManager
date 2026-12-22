@@ -4,7 +4,8 @@ A photo-library manager: sorts, geotags, rates, tags, culls and de-duplicates
 photos, splits RAWs, videos and previews into mirror trees, and runs all of
 that on a schedule. Pure Python 3.10+, standard library only (Pillow and
 ffmpeg are optional). One web page is the interface; every feature also runs
-from the command line. Today it runs as a container on a Synology NAS
+from the command line. An Android client (`android/`, Kotlin) talks to the
+same server for browsing and marking on a phone. Today it runs as a container on a Synology NAS
 (`nas/`); the goal is to run fully on Windows too (see the last section). The
 same code serves both.
 
@@ -46,6 +47,7 @@ same code serves both.
 | Page-to-server API | `app/server.py` (`do_GET` / `do_POST`, routes under `/api/`) and the page code that calls it, in one PR | | `test_server`, `test_web` |
 | NAS deployment | `nas/` | | `test_startup` |
 | Windows program | `windows/`, `core/desktop.py` | | `test_desktop` |
+| Android client | `android/` (read `android/CLAUDE.md` and `android/HANDOVER.md` first) | `app/`, `core/` (a client change never needs a server change) | `./gradlew assembleDebug testDebugUnitTest lintDebug` from `android/` |
 
 Import direction: `core` imports nothing from `app` (three deliberate lazy
 exceptions inside functions in `core/flows.py`, `core/identity.py`,
@@ -83,6 +85,10 @@ windows/         PC program: PhotoManager.pyw, tray.py, Install/Stop/
                  Uninstall.bat, wheels/ (bundled Pillow, pi-heif), README.md
 scripts/         check.sh (build page + JS parse), doctor.py (environment),
                  *.bat double-click wrappers
+android/         Android client (Kotlin, Jetpack Compose, module :app):
+                 browses and marks the library through /api/; its own
+                 CLAUDE.md, HANDOVER.md (contract, decisions not to undo),
+                 LESSONS.md. Built by .github/workflows/android.yml
 tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,
                  merge_wording.py (an exported wording.json into app/tasks)
@@ -306,5 +312,15 @@ builds both parts; a **new `version` in `devstore.json`** publishes them:
   stay: the image is only published once it reports healthy. `nas/docker-compose.yml`
   is the older "copy the code folder" setup and is still tested.
 
+- **Android** (`android/`, `android-v<versionName>+<versionCode>`): signed in
+  CI with the DevStore key (repo secrets `DEVSTORE_KEYSTORE_B64` and
+  `DEVSTORE_KEYSTORE_PASSWORD`; never commit a keystore), published as
+  `PhotoManager-<version>.apk` (the `android-name` job in `release.yml`
+  renames DevStore's repo-named asset). Obtainium on the phone installs it,
+  filtered to `^android-`. It releases on its own: a new `versionCode` in
+  `android/app/build.gradle.kts`, not `devstore.json`.
+
 Bump `version` in `devstore.json` together with `RELEASE` in `app/version.py`.
-No bump means no release (the build still runs as a check).
+No bump means no release (the build still runs as a check). The server's
+`/api/` routes the client uses are listed in `android/HANDOVER.md` ("The
+server contract"); changing or removing one breaks the phone app.
