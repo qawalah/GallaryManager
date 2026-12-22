@@ -10,6 +10,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import struct
@@ -527,6 +528,22 @@ class TheAppIcon(unittest.TestCase):
     def test_it_is_made_by_the_tool_that_makes_the_other_icons(self):
         tool = _read(os.path.join(HERE, "tools", "make_icon.py"))
         self.assertIn("PhotoManager.ico", tool)
+
+    def test_devstore_builds_with_the_same_icon(self):
+        with open(self.PATH, "rb") as ours, \
+                open(os.path.join(HERE, "icon.ico"), "rb") as devstore:
+            self.assertEqual(ours.read(), devstore.read())
+
+    def test_the_phone_wears_the_same_colours(self):
+        """The Android icon is a drawing of its own, so nothing else would
+        notice one of the two being changed alone."""
+        tool = _read(os.path.join(HERE, "tools", "make_icon.py"))
+        res = os.path.join(HERE, "android", "app", "src", "main", "res")
+        phone = (_read(os.path.join(res, "drawable", "ic_launcher_foreground.xml"))
+                 + _read(os.path.join(res, "values", "colors.xml")))
+        for name in ("PAPER", "NIGHT", "GREEN", "ORANGE"):
+            rgb = re.search(rf"^{name} = \((\d+), (\d+), (\d+)\)", tool, re.M)
+            self.assertIn("#%02X%02X%02X" % tuple(map(int, rgb.groups())), phone)
 
     def test_git_keeps_it_byte_for_byte(self):
         attrs = _read(os.path.join(HERE, ".gitattributes"))
