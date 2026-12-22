@@ -21,8 +21,18 @@ GLUE = os.path.join(HERE, "android", "app", "src", "main", "python")
 FIX = os.path.join(HERE, "tests", "fixtures")
 
 SCRIPT = """
-import sys, threading
+import os, sys, threading
 sys.path[:0] = [{here!r}, {glue!r}]
+
+# Android's shared storage: no file there takes a time or a permission.
+def refusing(real):
+    def call(path, *a, **k):
+        if str(path).startswith({top!r}):
+            raise PermissionError(1, "Operation not permitted", str(path))
+        return real(path, *a, **k)
+    return call
+os.utime, os.chmod = refusing(os.utime), refusing(os.chmod)
+
 import pm_phone
 print(pm_phone.start({data!r}, {top!r}, "word", "My phone"), flush=True)
 for line in sys.stdin:
@@ -114,6 +124,18 @@ class OnThePhone(unittest.TestCase):
         got = read_gps(photo)
         self.assertAlmostEqual(24.5, got.lat, 4)
         self.assertAlmostEqual(39.6, got.lon, 4)
+
+    def test_storage_that_refuses_old_timestamps_is_not_a_failure(self):
+        """It was: "0 done, 3 failed", for three photos that were written."""
+        link = {"folder": self.inbox, "link": "24.5, 39.6"}
+        got = self.tool("pin", dict(link, keep_originals="true"))["result"]
+        self.assertEqual((1, 0), (got["done"], got["failed"]))
+        got = self.tool("blur", {"folder": self.inbox, "below": "5000",
+                                 "do": "tag"})["result"]
+        self.assertEqual((1, 0), (got["done"], got["failed"]))
+        photo = os.path.join(self.inbox, "aeb1.jpg")
+        self.ask("photo", {"do": "stars", "path": photo, "value": 4})
+        self.assertEqual(4, self.ask("photo?path=" + photo)["stars"])
 
     def test_a_delete_has_somewhere_to_go(self):
         photo = os.path.join(self.inbox, "aeb1.jpg")

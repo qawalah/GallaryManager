@@ -27,3 +27,8 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   blanked and says nothing; a backup or a rewrite would lose it for good. (2026-12-22) → DevStore
 - **An answer that starts a job is not the answer.** Search read `/api/plan`'s job id as its result and always found
   nothing. (2026-12-22)
+- **Try it on Android itself before calling it done, even an emulator of the oldest version.** An hour with one found
+  two bugs no JVM test could: shared storage refuses old timestamps, so every tool reported failure after writing the
+  photo; and "Send now" waited in silence on a network without internet. (2026-12-22) → DevStore
+- **`NetworkType.CONNECTED` means "reaches the internet"**, not "on a network". Never put it on something a person
+  pressed, or on a LAN-only job. (2026-12-22) → DevStore

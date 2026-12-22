@@ -64,7 +64,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **66 unit tests, 0 failures; lint 0 errors**.
+  **67 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -133,10 +133,16 @@ that grows a field does not break the app. Ask `can`, never parse `release`.
   feel of the rating drag (`Marking.DEADZONE` = 28 px, five stars at
   `Marking.REACH` = 0.45 of the height) is the most likely thing to need
   tuning — both one line.
-- **2.0.0 has not been on a real phone or met a real camera.** The FTP server,
-  the verified upload and the tools were tested against real copies of the
-  Python server on a PC, and the screens on Robolectric. Try first: receiving
-  from the camera with the screen off, "This phone" starting, a tool on it.
+- **2.0.0 has not been on a real phone or met a real camera.** It was driven by
+  hand on an Android 8 emulator: "This phone" starting, receiving over FTP with
+  the screen off, a location written into the inbox, sending, sending again
+  after a change, removing what was sent. Not seen anywhere yet: Android 11 and
+  later (All files access, the newer background rules), the server's page inside
+  the app (that emulator has no WebView; its sign-in is unit tested), the hourly
+  backup, real cameras' FTP habits, a hotspot.
+- **On Android's shared storage a rewritten photo gets a new file date.** Older
+  Androids refuse to set the old one (`pm_phone._forgive_stamps`). The date
+  taken, inside the photo, is untouched.
 - Tools on "This phone" that need ffmpeg (video times) do without, as on a PC
   that lacks it.
 - **Server bug, not fixed here** (client-only work): a delete through

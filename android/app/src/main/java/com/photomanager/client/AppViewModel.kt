@@ -394,7 +394,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun lookAgain() {
         val s = _server.value ?: return
         val got = link.again() ?: return
-        servers.noteSeen(s.id, got.said.str("name"), got.said.bool("locked"),
+        // The phone calls itself by its model; here it is "This phone".
+        servers.noteSeen(s.id, if (s.local) PhoneLibrary.NAME else got.said.str("name"), got.said.bool("locked"),
                          got.said.str("release"), got.said.words("can").toSet(),
                          got.said.str("platform"))
     }

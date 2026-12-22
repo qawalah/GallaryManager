@@ -42,9 +42,16 @@ fun PageScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     LaunchedEffect(at) {
         val got = model.signIn() ?: run { model.back(); return@LaunchedEffect }
         val (base, cookie, origin) = got
-        CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            if (cookie.isNotBlank()) setCookie(origin, cookie)
+        try {
+            CookieManager.getInstance().apply {
+                setAcceptCookie(true)
+                if (cookie.isNotBlank()) setCookie(origin, cookie)
+            }
+        } catch (e: RuntimeException) {
+            // Android's web page component is an app of its own, which can be
+            // switched off, missing, or half way through an update.
+            model.say("This phone's Android System WebView is not available, so the page cannot open here.")
+            model.back(); return@LaunchedEffect
         }
         ready = origin to base.trimEnd('/') + "/" + if (at.isBlank()) "" else "#$at"
     }

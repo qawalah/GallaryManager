@@ -30,6 +30,7 @@ def start(data, roots, password, name, port=0):
         if not folders or not str(password):
             raise ValueError("a folder and a password are needed")
         os.makedirs(data, exist_ok=True)
+        _forgive_stamps()
         # Set before anything of the server is imported: it reads them once.
         os.environ["PM_DATA"] = data
         os.environ["ALLOWED_ROOTS"] = os.pathsep.join(folders)
@@ -67,6 +68,30 @@ def start(data, roots, password, name, port=0):
         _ON["said"] = {"port": httpd.server_address[1],
                        "id": identity.my_id(), "release": version.RELEASE}
         return json.dumps(_ON["said"])
+
+
+def _forgive_stamps():
+    """Let a photo keep a new timestamp where Android will not take the old one.
+
+    The phone's shared storage refuses to set a file's time or permissions,
+    even to the app that just wrote it. Every tool that rewrites or copies a
+    photo puts both back as its last step, so without this each one reported a
+    failure for a photo it had finished. Only that refusal is let pass, and
+    only here: on the NAS and the PC it still means something is wrong.
+    """
+    def forgiving(real):
+        def quiet(*args, **more):
+            try:
+                return real(*args, **more)
+            except PermissionError:
+                return None
+        quiet.__wrapped__ = real
+        return quiet
+
+    for name in ("utime", "chmod"):
+        real = getattr(os, name)
+        if not hasattr(real, "__wrapped__"):
+            setattr(os, name, forgiving(real))
 
 
 def _bin(folders):

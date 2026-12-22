@@ -123,4 +123,16 @@ class WholeRoadTest {
         val found = phone.api.search(emptyMap(), listOf(inbox.path))
         assertEquals(1, found.list("rows").size)
     }
+
+    /** The page inside the app gets a cookie, never the password, and the cookie is enough. */
+    @Test fun theServersPageOpensSignedIn() = runBlocking {
+        phone.link.again()
+        val (base, cookie, origin) = phone.api.signIn()
+        assertEquals(phone.server.url, origin)
+        assertFalse("word" in cookie)
+        fun page(with: String?) = (java.net.URL("$base/api/tasks").openConnection() as java.net.HttpURLConnection)
+            .apply { if (with != null) setRequestProperty("Cookie", with) }.responseCode
+        assertEquals(401, page(null))
+        assertEquals(200, page(cookie.substringBefore(';')))
+    }
 }

@@ -150,12 +150,16 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         fun now(context: Context, what: What, byHand: Boolean) {
             val ask = OneTimeWorkRequestBuilder<BackupWorker>()
                 .setInputData(workDataOf("what" to what.name, "by_hand" to byHand))
+                // By hand, no waiting: Android calls a network connected only when
+                // it reaches the internet, and a NAS on a hotspot needs none. The
+                // worker looks for the server itself and says if it is not there.
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(
-                    if (byHand) NetworkType.CONNECTED else NetworkType.UNMETERED).build())
+                    if (byHand) NetworkType.NOT_REQUIRED else NetworkType.UNMETERED).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 60, TimeUnit.SECONDS).build()
-            // One more behind the one running, for what arrived meanwhile.
-            WorkManager.getInstance(context).enqueueUniqueWork(
-                "send-$what-$byHand", ExistingWorkPolicy.APPEND_OR_REPLACE, ask)
+            // By itself: one more behind the one running, for what arrived
+            // meanwhile. By hand: now, whatever an earlier press is waiting for.
+            WorkManager.getInstance(context).enqueueUniqueWork("send-$what-$byHand",
+                if (byHand) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE, ask)
         }
 
         fun schedule(context: Context, set: TransferSettings) {

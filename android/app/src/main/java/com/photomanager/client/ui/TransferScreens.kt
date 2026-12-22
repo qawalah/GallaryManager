@@ -165,7 +165,7 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                     else -> "Waiting for the camera"
                 })
                 Line("${r.count} received" + if (r.last.isNotBlank()) "  ·  last ${r.last}" else "")
-                if (set.track && PhoneService.canLocate(context)) Line("${r.positions} positions written down")
+                if (set.track && PhoneService.canLocate(context)) Line("Positions written down: ${r.positions}")
             } else Line("Put the camera on this phone's hotspot or on the same Wi-Fi, " +
                         "and enter these in its FTP settings.")
             if (r.on && r.addresses.isEmpty())
