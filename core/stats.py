@@ -161,7 +161,9 @@ def buckets_of(hit, dim: str, root: str = "", full_frame: bool = False,
     if dim == "lens":
         return [hit.lens or UNSAID]
     if dim == "focal":
-        mm = hit.focal35 if (full_frame and hit.focal35) else hit.focal
+        # No equivalent recorded: the number on the barrel answers another
+        # question, wrongly by a factor of two on some cameras.
+        mm = hit.focal35 if full_frame else hit.focal
         return [_band(mm, "focal", said.bands)]
     if dim == "aperture":
         return [_band(hit.fnumber, "aperture", said.bands)]
@@ -345,6 +347,7 @@ class Counted:
 class Tally:
     counts: dict = field(default_factory=dict)    # dim -> Counted
     photos: int = 0
+    videos: int = 0                # how many of `photos` are videos
     bytes: int = 0
     looked: int = 0
     read: str = ""
@@ -392,6 +395,7 @@ class Counting:
     def add(self, hit) -> None:
         self.out.looked += 1
         self.out.photos += 1
+        self.out.videos += kind(getattr(hit, "path", "") or "") == "video"
         self.out.bytes += getattr(hit, "size", 0) or 0
         for dim in self.seen:
             for bucket in buckets_of(hit, dim, self.root, self.full_frame, self.said):
@@ -520,10 +524,16 @@ def trim(cross: dict, most: int = 12) -> dict:
         return {}
     grid = cross["grid"]
     rows, cols = cross["rows"], cross["cols"]
-    down = sorted(range(len(rows)), key=lambda i: -sum(grid[i]))[:most]
+    # "Not said" is always kept, and is not one of the `most`: twelve months and
+    # the photos with no date are thirteen rows, and the last was dropped.
+    down = sorted(range(len(rows)), key=lambda i: (rows[i] == UNSAID,
+                                                   -sum(grid[i])))[:most]
+    down += [i for i in range(len(rows)) if rows[i] == UNSAID and i not in down]
     down.sort()
     across = sorted(range(len(cols)),
-                    key=lambda j: -sum(grid[i][j] for i in range(len(rows))))[:most]
+                    key=lambda j: (cols[j] == UNSAID,
+                                   -sum(grid[i][j] for i in range(len(rows)))))[:most]
+    across += [j for j in range(len(cols)) if cols[j] == UNSAID and j not in across]
     across.sort()
     kept = {
         "down": cross["down"], "across": cross["across"],

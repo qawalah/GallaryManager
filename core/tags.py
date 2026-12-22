@@ -65,14 +65,7 @@ _SUBJECT = re.compile(
     r"(?:subject|hierarchicalSubject)>", re.S | re.I)
 _LI = re.compile(r"<(?:\w+:)?li\b[^>]*>(.*?)</(?:\w+:)?li>", re.S | re.I)
 _TAGS = re.compile(r"<[^>]+>")
-_ENTITIES = (("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"),
-             ("&quot;", '"'), ("&apos;", "'"))
-
-
-def _unescape(text: str) -> str:
-    for code, char in _ENTITIES:
-        text = text.replace(code, char)
-    return text
+_unescape = sc._plain                # numeric escapes too: Caf&#233; is one word
 
 
 def from_xmp(text: str) -> list[str]:
@@ -108,8 +101,7 @@ def from_sidecar(path: str) -> list[str] | None:
     if not found:
         return None
     try:
-        with open(found, "r", encoding="utf-8", errors="replace") as fh:
-            text = fh.read()
+        text = sc.text_of(found)
     except OSError:
         return None
     meter.read(len(text))
@@ -159,6 +151,17 @@ def iptc_tags(path: str) -> list[str]:
     return _clean(iptc.values(path, iptc.KEYWORDS))
 
 
+def beyond(windows, others) -> list[str]:
+    """Windows' tags without the pieces of a keyword that holds a semicolon.
+
+    Windows separates its list with semicolons, so "a;b" comes back from there
+    as two tags nobody typed, and taking "a;b" off used to leave both behind.
+    """
+    pieces = {p.strip().lower() for w in others if ";" in w for p in w.split(";")}
+    said = {w.lower() for w in others}
+    return [w for w in windows if w.lower() in said or w.lower() not in pieces]
+
+
 # ---------------------------------------------------------------------- public
 
 def tags_of(path: str) -> list[str]:
@@ -176,9 +179,8 @@ def tags_of(path: str) -> list[str]:
         return side
     found: list[str] = []
     try:
-        found.extend(embedded_xmp(path))
-        found.extend(windows_tags(path))
-        found.extend(iptc_tags(path))
+        inside, older = embedded_xmp(path), iptc_tags(path)
+        found = inside + beyond(windows_tags(path), inside + older) + older
     except Exception:                                  # noqa: BLE001
         pass
     return _clean(found)

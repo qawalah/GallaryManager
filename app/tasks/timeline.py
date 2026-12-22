@@ -44,15 +44,26 @@ GOOGLE = "timeline.tsv"          # what `import-timeline` wrote
 PHOTOS = "timeline-photos.tsv"   # what this builds, kept beside it
 
 
-def _day(text: str):
+def _day(text: str, last: bool = False):
+    """The moment a typed date begins, or with `last` the moment it ends: "2024"
+    as the last date to include means all of 2024."""
     text = str(text or "").strip()
     if not text:
         return None
     for shape in ("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%Y-%m", "%Y"):
         try:
-            return dt.datetime.strptime(text, shape)
+            start = dt.datetime.strptime(text, shape)
         except ValueError:
             continue
+        if not last:
+            return start
+        if "%d" in shape:
+            after = start + dt.timedelta(days=1)
+        elif "%m" in shape:
+            after = (start + dt.timedelta(days=32)).replace(day=1)
+        else:
+            after = start.replace(year=min(start.year + 1, dt.MAXYEAR))
+        return after - dt.timedelta(seconds=1)
     return None
 
 
@@ -95,7 +106,7 @@ def _gathered(opts, progress=None):
     want_photos = bool(opts.get("use_photos", True))
     want_google = bool(opts.get("use_timeline", True))
     since = _day(opts.get("since"))
-    until = _day(opts.get("until"))
+    until = _day(opts.get("until"), last=True)
 
     photos: list = []
     if want_photos:
@@ -129,12 +140,19 @@ def _gathered(opts, progress=None):
 
 def plan(opts, progress=None) -> Plan:
     p = Plan(task="timeline", opts=dict(opts))
+    for key, label in (("since", "From date"), ("until", "To date")):
+        said = str(opts.get(key) or "").strip()
+        if said and _day(said) is None:
+            p.blocked = (f"{label}: {said!r} is not a date this can read. Write it "
+                         f"like 2024-12-31, 2024-12 or 2024.")
+            return p
     photos, google, notes = _gathered(opts, progress)
     p.notes.extend(notes)
 
     gap = int(opts.get("gap") or timeline.TRACK_GAP_MINUTES)
     apart = int(opts.get("apart") or 0) if opts.get("dedupe", True) else 0
-    both = timeline.merge(photos, google, apart_seconds=apart)
+    both = timeline.merge(photos, google, apart_seconds=apart,
+                          repeats=not opts.get("dedupe", True))
     if not both:
         p.blocked = ("Nothing to combine: no photos with a position, and no "
                      "imported Timeline.")
@@ -230,7 +248,8 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     photos, google, _notes = _gathered(opts, progress)
     gap = int(opts.get("gap") or timeline.TRACK_GAP_MINUTES)
     apart = int(opts.get("apart") or 0) if opts.get("dedupe", True) else 0
-    both = timeline.merge(photos, google, apart_seconds=apart)
+    both = timeline.merge(photos, google, apart_seconds=apart,
+                          repeats=not opts.get("dedupe", True))
 
     wrote = []
     if bool(opts.get("keep_store", True)) and photos:

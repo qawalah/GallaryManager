@@ -38,7 +38,7 @@ from core import walk
 from core.exifwrite import set_datetime
 from core.pairs import build_index, find_partner
 from core.paths import BEFORE_RETIME, ensure_folder, safe_target, under
-from core.photo import is_picture, kind, read_capture
+from core.photo import is_picture, is_video, kind, read_capture
 from core.store import store_path, write_text
 
 BACKUP = BEFORE_RETIME
@@ -193,8 +193,15 @@ def plan(opts) -> Plan:
     for path, why in found.errors:
         p.errors.append(f"could not read {path}: {why}")
 
-    pictures, no_time = [], 0
+    pictures, lone, no_time = [], [], 0
     for path in sorted(found.files):
+        if is_video(path):
+            p.skipped.append((path, "a video - its time is inside the file, which "
+                                    "this app does not rewrite"))
+            continue
+        if kind(path) == "raw":
+            lone.append(path)
+            continue
         if not is_picture(path):
             continue
         cap = read_capture(path)
@@ -230,7 +237,9 @@ def plan(opts) -> Plan:
                 f"{os.path.basename(ref_path)} currently says "
                 f"{ref_cap.taken:%Y-%m-%d %H:%M:%S} - write the true one the same way.")
             return p
-        delta = correct - ref_cap.taken
+        # Whole seconds. A fraction in the shift is cut off again as each time is
+        # written, and two frames a moment apart could change places.
+        delta = correct - ref_cap.taken.replace(microsecond=0)
         if not delta:
             p.blocked = (f"{os.path.basename(ref_path)} already says "
                          f"{correct:%Y-%m-%d %H:%M:%S}, so nothing would change.")
@@ -250,7 +259,17 @@ def plan(opts) -> Plan:
             p.errors.append(f"could not read {path}: {why}")
         raw_index = build_index(raw_walk.files, want=("raw",))
 
-    raws = 0
+    raws, listed = 0, set()
+
+    def follow(path, says, after, why):
+        listed.add(os.path.realpath(path))
+        p.rows.append(Row(
+            what="RAW", name=os.path.basename(path), source=path,
+            target=f"{after:%Y-%m-%d %H:%M:%S}",
+            detail=f"{why}  (into the .xmp beside it)",
+            data={"path": path, "when": after.isoformat(),
+                  "was": says.isoformat() if says else ""}))
+
     for path, cap in pictures:
         after = cap.taken + delta
         p.rows.append(Row(
@@ -266,17 +285,26 @@ def plan(opts) -> Plan:
                                         f"RAW ({m.how}), so that file was left"))
             elif m.jpeg:
                 raws += 1
-                says = raw_index.captures[m.jpeg].taken
-                p.rows.append(Row(
-                    what="RAW", name=os.path.basename(m.jpeg), source=m.jpeg,
-                    target=f"{after:%Y-%m-%d %H:%M:%S}",
-                    detail=f"follows {os.path.basename(path)}  (into the .xmp beside it)",
-                    data={"path": m.jpeg, "when": after.isoformat(),
-                          "was": says.isoformat() if says else ""}))
+                follow(m.jpeg, raw_index.captures[m.jpeg].taken, after,
+                       f"follows {os.path.basename(path)}")
             elif m.candidates > 1:
                 p.skipped.append((path,
                                   f"its RAW is ambiguous - {m.how}, so it was left"))
 
+    # The RAWs in the folder itself. They came off the same camera, so they are out
+    # by the same amount, whether or not there is a JPEG of them.
+    for path in lone:
+        if os.path.realpath(path) in listed:
+            continue
+        says = read_capture(path).taken
+        if says is None:
+            no_time += 1
+            p.skipped.append((path, "no capture time in the file - nothing to correct"))
+            continue
+        raws += 1
+        follow(path, says, says + delta, "a RAW in this folder, moved by as much")
+
+    p.data["shift"] = f"{say_offset(delta)}, from {how}"
     p.stats = [
         ("Photos to correct", f"{len(pictures):,}"),
         ("RAWs following them", f"{raws:,}"),
@@ -351,6 +379,14 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         with contextlib.suppress(OSError):
             os.remove(store_path(UNFINISHED))
 
+    # Into the record of the run: with the amount written down, the opposite one
+    # puts every time back.
+    shift = str((plan.data or {}).get("shift") or "")
+    if shift and result.done:
+        result.details.append(f"Every time went {shift}. The same amount the other "
+                              f"way, with Correction method set to a fixed amount, "
+                              f"puts them back.")
+
     result.stats = [("Times written into photos", f"{photos:,}"),
                     ("Times written into a .xmp", f"{sidecars:,}"),
                     ("Failed", f"{result.failed:,}")]
@@ -364,7 +400,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.details.insert(0, (
             f"{result.failed} file(s) could not be corrected and still have the old "
             "time. Check this folder again to list only those."))
-    elif not result.details:
+    elif result.done and not result.failed:
         result.details.append(
             "Every capture time was read back from the file after it was written. The "
             "pixel data in each JPEG was verified unchanged before it was replaced.")
@@ -376,10 +412,10 @@ register(Task(
     fold_groups=True,
     line="Correct the time a camera recorded, for a whole shoot at once.",
     verb="Fix the time on",
-    unit="photographs",
+    unit="photos",
     risk="medium",
     undo="The new time is written into the file. History records what "
-         "it was, but nothing here puts it back for you.",
+         "the shift was, and the opposite shift puts it back.",
     reads=('library', 'raw'),
     title="Fix the clock",
     summary="Corrects the capture time of a whole shoot, from one photo "

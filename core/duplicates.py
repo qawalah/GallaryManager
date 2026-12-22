@@ -96,6 +96,9 @@ class Group:
     # choice are two different questions and answering only the first is how a
     # list of four hundred moves becomes a list you have to take on trust.
     because: str = ""
+    # In a judged set, the copies that are nonetheless byte for byte another
+    # file of it: {the copy's path: the file it is identical to}.
+    same: dict = field(default_factory=dict)
 
     @property
     def size(self) -> int:
@@ -120,7 +123,8 @@ class Found:
 
     @property
     def certain(self) -> int:
-        return sum(1 for g in self.groups if g.certain)
+        """Sets holding an identical copy, whatever else is in them."""
+        return sum(1 for g in self.groups if g.certain or g.same)
 
     @property
     def probable(self) -> int:
@@ -400,6 +404,11 @@ def find(paths, *, include_resaved: bool = True, rule: str = "smart",
         if c is None:
             out.unreadable.append(path)
             continue
+        if not c.size:
+            # Two empty files are the same bytes, and neither is a photo.
+            out.skipped.append((path, "empty - 0 bytes, so it is damaged, not a "
+                                      "copy of anything"))
+            continue
         files.append(c)
     out.examined = len(files)
 
@@ -431,6 +440,7 @@ def find(paths, *, include_resaved: bool = True, rule: str = "smart",
         by_size.setdefault((c.kind, c.size), []).append(i)
 
     candidates = [g for g in by_size.values() if len(g) > 1]
+    identical: list = []
     done, total = 0, sum(len(g) for g in candidates)
     for group in candidates:
         by_ends: dict = {}
@@ -455,6 +465,8 @@ def find(paths, *, include_resaved: bool = True, rule: str = "smart",
                 except OSError:
                     out.unreadable.append(files[i].path)
             for same in whole.values():
+                if len(same) > 1:
+                    identical.append(same)
                 for other in same[1:]:
                     join(same[0], other, True)
 
@@ -482,6 +494,10 @@ def find(paths, *, include_resaved: bool = True, rule: str = "smart",
     for i in range(len(files)):
         grouped.setdefault(root(i), []).append(i)
 
+    by_home: dict = {}
+    for same in identical:
+        by_home.setdefault(root(same[0]), []).append(same)
+
     for where, members in grouped.items():
         if len(members) < 2:
             continue
@@ -497,6 +513,11 @@ def find(paths, *, include_resaved: bool = True, rule: str = "smart",
                    + (f" on {camera}" if camera else "")
                    + ", different file")
         out.groups.append(_make_group(copies, certain, why, rule, prefer))
+        if not certain:
+            for same in by_home.get(where, ()):
+                twins = sorted((files[i] for i in same),
+                               key=lambda c: _score(c, rule, prefer))
+                out.groups[-1].same.update({c.path: twins[0] for c in twins[1:]})
 
     out.groups.sort(key=lambda g: (-g.wasted, g.keep.path.lower()))
     return out

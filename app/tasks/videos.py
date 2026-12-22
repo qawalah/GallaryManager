@@ -162,7 +162,7 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = refuse
         return p
     by_time = bool(opts.get("by_time", True))
-    near_hours = float(opts.get("near_hours") or shoots.NEAR_HOURS)
+    near_hours = shoots.hours_of(opts.get("near_hours"))
     shape = str(opts.get("shape") or "year_month")
     shift = int(opts.get("shift_minutes") or 0)
 
@@ -365,10 +365,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Files moved", f"{result.done:,}"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
-    if not result.details:
-        result.details.append(
-            "The library is photos now. The video tree beside it has the same "
-            "shape, so a shoot's videos are in the folder that matches it.")
+    result.close(
+        "The library is photos now. The video tree beside it has the same "
+        "shape, so a shoot's videos are in the folder that matches it.")
     return result
 
 
@@ -377,7 +376,7 @@ register(Task(
     line="Move videos out of the library into a video tree with the "
          "same shape.",
     verb="Move",
-    unit="clips",
+    unit="videos",
     undo="The videos move into the video tree at the same position.",
     reads=('library',),
     moves_to=('video',),

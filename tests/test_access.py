@@ -197,10 +197,11 @@ class TheDoorItself(Store):
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode("utf-8", "replace"), e.headers
 
-    def post(self, path, body):
+    def post(self, path, body, cookie=""):
         req = urllib.request.Request(
             self.base + path, data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json"}, method="POST")
+            headers={"Content-Type": "application/json",
+                     **({"Cookie": cookie} if cookie else {})}, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=10) as r:
                 return r.status, json.loads(r.read() or b"{}"), r.headers
@@ -287,8 +288,15 @@ class TheDoorItself(Store):
         access.set_password("a good long one")
         _c, _b, headers = self.post("/api/login", {"password": "a good long one"})
         ticket = (headers.get("Set-Cookie") or "").split(";")[0]
-        self.post("/api/logout", {"everywhere": True})
+        self.post("/api/logout", {"everywhere": True}, cookie=ticket)
         self.assertEqual(self.get("/api/health", cookie=ticket)[0], 401)
+
+    def test_and_only_somebody_signed_in_can_ask_for_it(self):
+        access.set_password("a good long one")
+        _c, _b, headers = self.post("/api/login", {"password": "a good long one"})
+        ticket = (headers.get("Set-Cookie") or "").split(";")[0]
+        self.post("/api/logout", {"everywhere": True})
+        self.assertEqual(self.get("/api/health", cookie=ticket)[0], 200)
 
     def test_the_gate_says_whether_there_is_one_without_letting_you_in(self):
         access.set_password("a good long one")

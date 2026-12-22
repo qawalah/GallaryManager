@@ -46,7 +46,7 @@ same code serves both.
 
 | Change | Edit | Leave alone | Then run |
 |---|---|---|---|
-| Look, screens, browser behaviour | `app/web/**`; `app/page.py` only for `GUIDE`, `ART`, `PALETTES`, `ACCENTS`, `CHROMES` | `core/`, `app/tasks/` | `sh scripts/check.sh`, `tests.test_page_behaviour`, `test_consistency`, `test_design`, `test_wording` |
+| Look, screens, browser behaviour | `app/web/**`; `app/page.py` only for `GUIDE`, `ART`, `PALETTES`, `ACCENTS`, `CHROMES` | `core/`, `app/tasks/` | `sh scripts/check.sh`, `tests.test_page_behaviour`, `test_page_journeys`, `test_consistency`, `test_design`, `test_wording` |
 | A feature or tool | `app/tasks/<name>.py` and the `core/` modules it uses | `app/web/` (forms are drawn from declared options) | `tests.test_<name>` |
 | Photo logic (files, EXIF, XMP, GPS, index) | `core/*.py` | `app/web/` | the module's tests, `test_catalogue`, `test_facts` |
 | Page-to-server API | `app/server.py` (`do_GET` / `do_POST`, routes under `/api/`) and the page code that calls it, in one PR | | `test_server`, `test_web` |
@@ -100,7 +100,7 @@ tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,
                  merge_wording.py (an exported wording.json into app/tasks),
                  audit_results.py (audit runs as data; compares two)
-tests/           about 2,870 unittest tests in 98 modules; fixtures/ committed
+tests/           about 2,980 unittest tests in 102 modules; fixtures/ committed
 docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned),
                  AUDIT.md (the December 2026 baseline: bugs by id, first-time
                  user, leaner suggestions), audit/ (its reports, results as
@@ -187,6 +187,12 @@ login.html (standalone)
   accent under Appearance.
 - Lists of tools shown to the user (menus, selection bar, Tools cards) are
   built from the registry (`/api/tasks`), not written by hand.
+- Going somewhere is `goScreen` / `show` / `openPhotos`, each of which is one
+  step of Back and Forward (`library/js/10-going-back.js`: `TRAIL`, `AHEAD`, and
+  the number of the step in `history.state.pmback`). Never call `pushState`
+  elsewhere. A panel over the screen calls `overOpen()`, so Back closes it.
+- A tool may write `12 photo(s)`: `core/wording.counted` makes it `12 photos` as
+  the plan and the result leave the registry.
 - The server already says whether this is a desktop install (`desktop` in
   `/api/tasks`); use it rather than adding a flag.
 - Two worktrees that both edit `page/script.js` or `app/server.py` will

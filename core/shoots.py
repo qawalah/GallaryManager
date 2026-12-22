@@ -126,6 +126,13 @@ def from_survey(found) -> list[Window]:
     return sorted(out, key=lambda w: (w.first, w.key))
 
 
+def hours_of(value) -> float:
+    """The shoot window as typed. 0 means 0: only a blank is the default."""
+    if value is None or str(value).strip() == "":
+        return NEAR_HOURS
+    return float(value)
+
+
 def match(when, windows, near_hours: float = NEAR_HOURS,
           longest_shoot_days: float = LONGEST_SHOOT_DAYS) -> Found:
     """The shoot this moment was taken among, or nothing and the reason why."""

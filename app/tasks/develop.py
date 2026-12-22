@@ -455,7 +455,7 @@ def _impact(sending: int, taken: int, spotted: int) -> dict:
         return {"verb": "Take back", "count": taken, "unit": "files",
                 "into": []}
     return {"verb": "Mark as developed", "count": spotted,
-            "unit": "photographs", "into": []}
+            "unit": "photos", "into": []}
 
 
 def _mb(n: int) -> str:
@@ -539,11 +539,10 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                     ("Taken back", f"{taken:,}"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
-    if not result.details:
-        result.details.append(
-            "The develop tree now holds what is still waiting to be developed, "
-            "and anything you put there yourself. Sync that folder to the "
-            "tablet.")
+    result.close(
+        "The develop tree now holds what is still waiting to be developed, "
+        "and anything you put there yourself. Sync that folder to the "
+        "tablet.")
     return result
 
 
@@ -552,7 +551,7 @@ register(Task(
     fold_groups=True,
     line="Copy the photos worth developing out, and take the finished ones back.",
     verb="Copy",
-    unit="photographs",
+    unit="photos",
     undo="Copies. The originals stay where they are.",
     reads=('library', 'raw'),
     copies_to=('develop',),

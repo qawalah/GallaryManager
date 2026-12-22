@@ -33,7 +33,7 @@ async function drawHomeScreen(){
   stage.innerHTML = `
     <div class="phead">
       <div><h2>Home</h2>
-        <div class="sub">${got.measured ? `Counted ${esc(got.measured)}, from the index -
+        <div class="sub">${got.measured && got.measured !== "never" ? `Counted ${esc(got.measured)}, from the index -
           nothing was opened.` : "Nothing indexed yet."}</div></div>
       <span class="spacer"></span>
       <div class="vtools">

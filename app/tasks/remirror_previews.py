@@ -185,10 +185,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Previews moved", f"{result.done:,}"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
-    if not result.details:
-        result.details.append(
-            "The previews tree is the shape of the library again. Nothing was "
-            "remade, so every rating already on them is untouched.")
+    result.close(
+        "The previews tree is the shape of the library again. Nothing was "
+        "remade, so every rating already on them is untouched.")
     return result
 
 
@@ -201,6 +200,7 @@ register(Task(
          "tree.",
     reads=('library', 'previews'),
     moves_to=('previews',),
+    within=True,
     title="Re-mirror previews",
     summary="Moves each preview to where its photo now is, instead of "
             "remaking the whole tree.",

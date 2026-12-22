@@ -628,11 +628,13 @@ function noteFinished(ended){
      first list after the page opens is taken as already known, or every
      reload would fill the bar with the past. */
   const first = ENDSEEN === null;
+  let news = false;
   if (first) ENDSEEN = new Set();
   for (const j of ended || []){
     if (ENDSEEN.has(j.id)) continue;
     ENDSEEN.add(j.id);
     if (first) continue;
+    news = true;
     const go = j.by === "automation" ? "automation" : j.task;
     if (CURRENT && CURRENT.name === j.task
         && document.visibilityState === "visible") continue;
@@ -641,6 +643,9 @@ function noteFinished(ended){
                       failed: j.failed, blocked: j.blocked};
     tellMe(FINISHED[j.id]);
   }
+  /* What a run changed is in the forms too: the tools History can show, and
+     the folder the sample library was built in. */
+  if (news && typeof refreshTasks === "function") refreshTasks();
   keepFinished();
 }
 
@@ -1861,12 +1866,14 @@ function editable(path){
 }
 
 function peek(path, list){
+  VIEW.grid = false;                 // the Photos grid says so itself, after this
   VIEW.list = (Array.isArray(list) && list.length) ? list.slice() : [path];
   /* Not in the list it came with: a list of one, never the list's first. */
   if (VIEW.list.indexOf(path) < 0) VIEW.list = [path];
   VIEW.at = VIEW.list.indexOf(path);
   if (!document.getElementById("viewer")){
     overlaySaved();
+    if (typeof overOpen === "function") overOpen();
     viewerBuild();
     VIEW.unhold = holdFocus(document.getElementById("viewer"),
                             document.getElementById("vclose"));
@@ -1957,6 +1964,7 @@ function viewerBuild(){
           </div>
         </div>
       </div>
+      <div class="note" id="vrejected" hidden>${esc(S.viewerRejected)}</div>
       <div class="vchips" id="vchips"></div>
     </div>
   </div>`);
@@ -1988,6 +1996,7 @@ function viewerBuild(){
       const word = $("vtagin").value.trim();
       if (word){ viewerTag(word, true); $("vtagin").value = ""; drawTagList(); }
     }
+    if (e.key === "Escape"){ viewerMenu(""); $("vtagbtn").focus(); }
     e.stopPropagation();
   };
   document.querySelectorAll("#viewer .vpop").forEach(p =>
@@ -2219,7 +2228,7 @@ async function viewerShow(dir){
       const got = await (await fetch("api/photo?path=" + encodeURIComponent(path))).json();
       if (got.error) return;
       const it = viewItem(path);
-      it.stars = got.stars; it.colour = got.colour; it.tags = got.tags; it.fresh = true;
+      it.stars = got.stars; it.rejected = !!got.rejected; it.colour = got.colour; it.tags = got.tags; it.fresh = true;
       VIEW.vocab = got.vocab || VIEW.vocab;
       VIEW.colours = got.colours || VIEW.colours;
       VIEW.shot = VIEW.shot || {};
@@ -2245,6 +2254,7 @@ function viewerDraw(){
   const it = viewItem(viewerPath());
   document.querySelectorAll("#vstars .vstar").forEach(b =>
     b.classList.toggle("on", +b.dataset.n <= (it.stars || 0)));
+  document.getElementById("vrejected").hidden = !it.rejected || !!it.stars;
   const dot = document.getElementById("vcoldot");
   dot.className = "cdot" + (it.colour ? " c-" + it.colour : " c-none");
   document.getElementById("vcolname").textContent = it.colour ? colourName(it.colour) : "Colour";
@@ -2619,7 +2629,7 @@ async function viewerUnlocate(path){
   if (!got) return;
   delete VABOUT[path];
   toast(got.taken ? say("unlocated", {n: got.taken})
-                  : "There was no location on it", 4000);
+                  : got.located ? S.locationInside : "There was no location on it", 4000);
   drawMore();
 }
 
@@ -2685,7 +2695,7 @@ async function viewerSend(body, it, undoTo){
     if (!r.ok || got.error) throw new Error(got.error || "it did not save");
     gridTouched();
     if (it && got.path){
-      it.stars = got.stars; it.colour = got.colour; it.tags = got.tags;
+      it.stars = got.stars; it.rejected = !!got.rejected; it.colour = got.colour; it.tags = got.tags;
       it.fresh = true;
       if (viewerPath() === got.path) viewerDraw(); else tileRefresh(it);
       if (got.failed && got.failed.length) toast("Saved, but: " + got.failed[0]);
@@ -3184,23 +3194,31 @@ async function browse(option, adding, suffixes){
 
 async function openPick(start){
   document.body.insertAdjacentHTML("beforeend",
-    `<div class="veil" id="veil"><div class="pick">
-       <h3>Choose a ${pickFiles ? "file" : "folder"}${pickWhy
+    `<div class="veil" id="veil"><div class="pick" role="dialog" aria-modal="true"
+         aria-labelledby="pickhead">
+       <h3 id="pickhead">Choose a ${pickFiles ? "file" : "folder"}${pickWhy
          ? ` <span class="pickwhy">for ${esc(pickWhy)}</span>` : ""}</h3>
        <div class="at" id="pickat">looking...</div>
        <div class="at warn" id="pickwarn" style="display:none"></div>
        <ul id="picklist"></ul>
        <div class="foot">
          <button class="ghost" onclick="closePick()">Cancel</button>
-         <button onclick="usePick()" id="usepick">Use this ${
+         <button onclick="usePick()" id="usepick" disabled>Use this ${
            pickFiles ? "file" : "folder"}</button>
        </div></div></div>`);
   document.getElementById("veil").onclick = e => {
     if (e.target.id === "veil") closePick();
   };
+  document.getElementById("veil").onkeydown = e => {
+    if (e.key === "Escape"){ e.stopPropagation(); closePick(); }
+  };
+  if (typeof overOpen === "function") overOpen();
+  PICKHELD = holdFocus(document.getElementById("veil"),
+                       document.querySelector("#veil .foot .ghost"));
   await listDir(start);
 }
 
+let PICKHELD = null;
 let pickAt = "", pickOk = true, pickAdds = false;
 let pickFiles = "", pickedFile = "", pickThen = null, pickWhy = "";
 
@@ -3216,9 +3234,10 @@ async function listDir(path){
     if (at){ at.textContent = "Could not reach the app to list that folder."; at.className = "at bad"; }
     return;
   }
+  const at = document.getElementById("pickat");
+  if (!at) return;                     // closed while it was looking
   pickAt = d.path || "";
   pickOk = d.allowed !== false;
-  const at = document.getElementById("pickat");
   at.textContent = d.error ? d.error : (pickAt || "This machine");
   at.className = "at" + (d.error ? " bad" : "");
   /* The whole machine is listed, but a folder no task would accept says so here
@@ -3260,6 +3279,15 @@ async function listDir(path){
   pickedFile = "";
   const use = document.getElementById("usepick");
   if (use && pickFiles) use.textContent = "Choose a file above";
+  /* At the top of the machine there is no folder to use yet. It used to close
+     and choose nothing. */
+  if (use) use.disabled = pickFiles ? true : !pickAt || !!d.error;
+  /* The row that was pressed is gone, and the focus with it. */
+  const veil = document.getElementById("veil");
+  if (veil && !veil.contains(document.activeElement)){
+    const row = veil.querySelector("#picklist button") || veil.querySelector(".foot .ghost");
+    if (row) row.focus({preventScroll: true});
+  }
 }
 
 function chooseFile(path){
@@ -3268,7 +3296,7 @@ function chooseFile(path){
     b.classList.toggle("chosen", b.textContent.trim() ===
                        String(path).split(/[\\/]/).pop()));
   const use = document.getElementById("usepick");
-  if (use) use.textContent = "Use " + String(path).split(/[\\/]/).pop();
+  if (use){ use.disabled = false; use.textContent = "Use " + String(path).split(/[\\/]/).pop(); }
 }
 
 function usePick(){
@@ -3298,6 +3326,7 @@ function usePick(){
 function closePick(){
   const v = document.getElementById("veil");
   if (v) v.remove();
+  if (PICKHELD){ const let_go = PICKHELD; PICKHELD = null; let_go(); }
 }
 
 async function save(){
@@ -3723,7 +3752,9 @@ function groupHead(g, n, count, head){
   const cells = g.cells || [];
   for (let c = 1; c < head.length; c++){
     const last = (c === head.length - 1);
-    tds += `<td data-h="${esc(head[c] || "")}" class="note${last ? " gacts" : ""}"
+    /* No heading on a phone: a group's count is not a value of the column it
+       happens to stand in. */
+    tds += `<td data-h="" class="note${last ? " gacts" : ""}"
       >${esc(cells[c - 1] == null ? "" : cells[c - 1])}`
          + (last && acts ? `<div>${acts}</div>` : "") + `</td>`;
   }
@@ -3800,7 +3831,7 @@ function rowsCard(p){
      columns there are: a two-column table is perfectly readable on a phone and
      turning it into cards would make it longer for no gain. */
   h += `<div class="scroll" style="margin-top:10px"><table${
-        head.length > 2 ? ' class="stack"' : ""}><tr>`
+        head.length > 2 ? ' class="stack"' : ""}><tr class="heads" data-h="${esc(S.sortBy)}">`
     + head.map((c, n) => `<th class="sortable" onclick="sortRows(${n})"
          title="Sort by ${esc(c)}">${esc(c)}${arrow(n)}</th>`).join("")
     + `</tr>`;
@@ -3871,6 +3902,13 @@ function nothingCard(p){
    And the button said "Go ahead with these 184" on every tab in the app, which
    is the one place the missing word belongs. */
 
+/* The unit for a count: the one a tool names is for several of them. */
+function unitFor(n, unit){
+  if (n !== 1) return unit;
+  if (/ies$/.test(unit)) return unit.replace(/ies$/, "y");
+  return unit.replace(/([^s])s( .*)?$/, "$1$2");
+}
+
 function opWords(p){
   const im = p.impact || {};
   const n = im.count == null ? p.rows.length : im.count;
@@ -3880,7 +3918,7 @@ function opWords(p){
      what naming the unit anyway would read as - so a task with no unit gets
      its verb and nothing else. */
   if (!im.unit) return im.verb;
-  return `${im.verb} ${num(n)} ${im.unit}`;
+  return `${im.verb} ${num(n)} ${unitFor(n, im.unit)}`;
 }
 
 function changingCard(p){
@@ -3892,9 +3930,9 @@ function changingCard(p){
      With nothing to count it stays the first row of the facts. */
   const big = im.unit ? `<p class="ckcount"><span class="sronly">Operation: </span><span
       class="ckv">${esc(im.verb || "Change")}</span> <span class="ckn">${num(n)}</span> <span
-      class="cku">${esc(im.unit)}</span></p>` : "";
+      class="cku">${esc(unitFor(n, im.unit))}</span></p>` : "";
   let rows = im.unit ? "" : `<div>Operation</div><div><b>${esc(im.verb || "Change")}</b></div>`;
-  if (im.from) rows += `<div>Out of</div><div class="mono">${esc(shortText(im.from))}</div>`;
+  if (im.from) rows += `<div>${esc(im.from_label || "Out of")}</div><div class="mono">${esc(shortText(im.from))}</div>`;
   for (const w of (im.into || []))
     rows += `<div>${esc(w.label)}</div><div class="mono">${esc(shortText(w.path))}</div>`;
   /* Reversibility in the task's own words, or nothing. A generic "you can
@@ -3922,7 +3960,7 @@ async function sureAbout(p){
   const where = [im.from].concat((im.into || []).map(w => w.path))
     .filter(Boolean).map(shortText);
   return askSure({
-    title: im.unit ? `${im.verb || "Change"} ${num(n)} ${im.unit}?`
+    title: im.unit ? `${im.verb || "Change"} ${num(n)} ${unitFor(n, im.unit)}?`
                    : `${im.verb || WORDS.apply}?`,
     body: (where.length ? `In ${where.join(" and ")}. ` : "")
           + (im.undo || "This cannot be undone."),
@@ -4085,6 +4123,7 @@ async function loadSummary(){
       const got = await (await fetch("api/flows?t=" + Date.now(),
                                      {cache: "no-store"})).json();
       FLOWS = got.flows || [];
+    FLOWSAT = got.at || "";
       FLOWCAT = got.catalogue || [];
       FLOWMETA = {fired_by: got.fired_by || [], do: got.do || []};
     }catch(e){ FLOWS = []; }
@@ -5738,7 +5777,12 @@ async function fmAsk(o){
       if (b) end(b.dataset.a === "1" ? box().value.trim() : null);
     };
     wrap.onkeydown = e => {
-      if (e.key === "Enter") end(box().value.trim());
+      /* Not left to go on: the focus is back on the button that asked before
+         the key is let go, and the same Enter pressed it again. */
+      if (e.key === "Enter"){
+        e.preventDefault();
+        end(e.target.dataset && e.target.dataset.a === "0" ? null : box().value.trim());
+      }
       if (e.key === "Escape") end(null);
     };
     document.body.appendChild(wrap);
@@ -7303,6 +7347,7 @@ async function fmShowFound(paths){
    uses, so a feature gains a new option and it appears here too. */
 
 let FLOWS = null;
+let FLOWSAT = "";           // which version of the flows this page was given
 let FLOWCAT = [];
 let FLOWMETA = {fired_by: [], do: []};
 let FLOWOPEN = {};          // which steps are expanded, by step id
@@ -7312,6 +7357,7 @@ async function loadFlows(){
     const got = await (await fetch("api/flows?t=" + Date.now(),
                                    {cache: "no-store"})).json();
     FLOWS = got.flows || [];
+    FLOWSAT = got.at || "";
     FLOWCAT = got.catalogue || [];
     FLOWMETA = {fired_by: got.fired_by || [], do: got.do || []};
   }catch(e){ FLOWS = []; }
@@ -7329,11 +7375,12 @@ async function saveFlows(){
   try{
     const r = await fetch("api/flows", {method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({flows: FLOWS})});
+      body: JSON.stringify({flows: FLOWS, at: FLOWSAT})});
     got = await r.json();
   }catch(e){ got = {error: String(e)}; }
   if (got.saved){
     FLOWS = got.flows || FLOWS;
+    FLOWSAT = got.at || "";
     flowSaid("Saved.");
     drawFlows();
     /* The Automation tab's dropdown is built from the flows, so it has to be
@@ -7657,7 +7704,11 @@ function addStep(i){
     do: cat.writes ? "report" : "run",
     watch: "", opts: {}, title: cat.title,
     watches: cat.watches, watches_label: cat.watches_label,
-    watches_path: cat.watches_path, effective: {}, missing: false});
+    watches_path: cat.watches_path, missing: false,
+    /* What it would really use, as the server will say once it is saved. */
+    effective: Object.fromEntries((cat.options || []).map(o => [o.name,
+      {value: o.default, from: o.setting && o.default !== "" && o.default != null
+        ? "setup" : "default", label: o.label}]))});
   drawFlows();
 }
 
@@ -8437,8 +8488,23 @@ let MAPPOINTS = null, MAPOPTS = {};
 function mapGrips(box, points, opts){
   MAPPOINTS = points; MAPOPTS = opts;
   let down = null;
+  /* Two fingers: how far apart they were at the last whole step of the zoom. */
+  const fingers = new Map();
+  let apart = 0;
+  const spread = () => {
+    const [a, b] = [...fingers.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
   box.addEventListener("pointerdown", e => {
     if (e.target.closest(".pmzoom")) return;
+    if (e.pointerType === "touch"){
+      fingers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+      if (fingers.size === 2){
+        apart = spread(); down = null; MAPAT.dragged = true;
+        box.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
     /* A press on a pin starts no drag and captures no pointer: capturing it
        would make the browser deliver the click to the map instead of to the
        pin, which is the other half of why pressing one did nothing. */
@@ -8448,6 +8514,16 @@ function mapGrips(box, points, opts){
     box.setPointerCapture(e.pointerId);
   });
   box.addEventListener("pointermove", e => {
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (fingers.size === 2){
+      const now = spread(), grown = now / (apart || 1);
+      if (grown > 1.4 || grown < 1 / 1.4){
+        const r = box.getBoundingClientRect(), [a, b] = [...fingers.values()];
+        apart = now;
+        mapZoom(grown > 1 ? 1 : -1, [(a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top]);
+      }
+      return;
+    }
     if (!down) return;
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     /* Nothing happens for the first few pixels. A mouse moves a little between
@@ -8459,7 +8535,8 @@ function mapGrips(box, points, opts){
     MAPAT.cy = down.cy - dy;
     paintMap(MAPPOINTS, MAPOPTS);
   });
-  const up = () => {
+  const up = e => {
+    fingers.delete(e.pointerId);
     MAPAT.dragged = !!(down && down.moved);
     down = null;
     box.classList.remove("dragging");

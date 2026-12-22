@@ -118,9 +118,9 @@ class Ask:
         if self.iso_from is not None or self.iso_to is not None:
             out.append(f"ISO {self.iso_from or 0}-{self.iso_to or 999999}")
         if self.faster_than is not None:
-            out.append(f"faster than {_shutter(self.faster_than)}")
+            out.append(f"{_shutter(self.faster_than)} or faster")
         if self.slower_than is not None:
-            out.append(f"longer than {_shutter(self.slower_than)}")
+            out.append(f"{_shutter(self.slower_than)} or slower")
         if self.stars_from is not None or self.stars_to is not None:
             out.append(f"{self.stars_from or 0}-{self.stars_to or 5} stars")
         if self.colour:
@@ -143,7 +143,7 @@ class Ask:
             out.append(f"named like {self.name!r}")
         if self.text:
             out.append(f"with the words {self.text!r}")
-        if self.kinds:
+        if self.kinds and tuple(self.kinds) != PHOTOS:
             out.append("/".join(self.kinds))
         for name in self.missing:
             out.append(UNSAID.get(name, name))
@@ -157,6 +157,8 @@ class Ask:
 # the ones a person types into the box, so they are the plain words, not field
 # names. "taken" covers the year, month, day and hour charts alike: all four are
 # read from the one capture time.
+PHOTOS = ("jpeg", "image", "raw")          # everything but videos
+
 UNSAID = {
     "taken": "no capture time",
     "camera": "no camera",
@@ -710,6 +712,10 @@ def from_dict(data: dict) -> Ask:
             setattr(ask, key, tuple(value))
         else:
             setattr(ask, key, str(value))
+    for name in ("stars_from", "stars_to"):
+        n = getattr(ask, name)
+        if n is not None and not 0 <= n <= 5:
+            raise Refused(f"{name.replace('_', ' ')}: {n} - stars go from 0 to 5")
     for name in ("since", "until"):
         day = _day(getattr(ask, name), last=name == "until")
         setattr(ask, name, day.isoformat() if day else "")

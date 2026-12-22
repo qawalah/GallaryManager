@@ -103,13 +103,20 @@ def plan(opts) -> Plan:
                      f"again except the tool that put it on.")
         return p
 
+    more = int(run.get("moves_unlisted") or 0)
+    if more:
+        p.notes.append(f"That run moved {more:,} more files than History keeps a "
+                       f"list of. Those cannot go back from here.")
+    if str(run.get("task") or "") == "filed":
+        p.notes.append("The photos these came from are no longer recorded as "
+                       "developed, so Send to develop offers them again.")
     good, refused = M.can_put_back(made)
     # Handed to apply exactly as the run recorded it: `put_back` is the one
     # place that knows a chain of moves has to be reversed backwards.
     p.data["moves"] = made
     p.stats = [
         ("Putting back", _said(run)),
-        ("Files it moved", f"{len(made):,}"),
+        ("Files it moved", f"{len(made) + more:,}"),
         ("Can go back", f"{len(good):,}"),
         ("Will be left alone", f"{len(refused):,}"),
     ]
@@ -120,7 +127,7 @@ def plan(opts) -> Plan:
     for source, target in good:
         p.rows.append(Row(what="back", name=os.path.basename(target),
                           source=target, target=source,
-                          cells=[os.path.basename(target), os.path.dirname(source)],
+                          cells=[os.path.dirname(source)],
                           data={"from": target, "to": source}))
     for path, why in refused:
         p.skipped.append((path, why))
@@ -142,10 +149,14 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     made = plan.data.get("moves") or []
     out = M.put_back(made, result=result, progress=progress, cancelled=cancelled)
     result.done = out["done"]
+    result.cancelled = bool(out.get("stopped"))
     result.stats = [("Put back", f"{out['done']:,}"),
                     ("Could not be", f"{out['failed']:,}")]
     if out["refused"]:
         result.stats.append(("Left alone", f"{len(out['refused']):,}"))
+    if result.cancelled:
+        result.details.append("Stopped part way. Put the same run back again to "
+                              "do the rest.")
     result.details.append(
         "Everything that went back is where that run found it. Anything that "
         "had moved since was left exactly as it is.")
@@ -154,6 +165,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     # Recycle Bin a Delete put things in: undoing one empties the bin's folder,
     # and the bin is not a folder that emptied out.
     run = _run_of(plan.opts or {}) or {}
+    if str(run.get("task") or "") == "filed":
+        from core import ledger
+        ledger.unfile([was for was, _now in result.moves])
     P.tidy_empty_folders({os.path.dirname(str(b)) for _a, b in made
                           if isinstance(b, str)},
                          stop_at=P.roots_of(run.get("folders") or {}))

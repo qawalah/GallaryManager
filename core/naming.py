@@ -143,6 +143,15 @@ def problem(pattern: str) -> str:
         return "A { or } is not closed."
     if ".." in text.replace("\\", "/").split("/"):
         return "A folder cannot be called '..'."
+    from . import settings as S
+    from .paths import OURS
+    away = S.load().ignored() | OURS
+    for level in text.replace("\\", "/").split("/"):
+        # A folder every tool skips: the whole library, sorted out of sight.
+        level = level.strip()
+        if level.lower() in away or level[:1] in (".", "@", "#"):
+            return (f"The app never looks in a folder called {level}, so photos "
+                    f"sorted into it would disappear from every list.")
     if not used(text):
         return ("There is no variable in it, so every photo would go into the "
                 "same folder. Add at least one - {year}, say.")

@@ -11,12 +11,45 @@ let INFO = {tab: "details", path: "", data: null};
 
 function openShot(path){
   peek(path, (SCREEN === "home" ? HOMESHOTS : SHOTS).map(s => s.path));
+  VIEW.grid = SCREEN === "photos";
+  viewerPlace();
   infoOpen(wantsInfo());
   // The panel follows the viewer rather than being told once - see the wrapper
   // around `viewerShow` at the bottom of this file. Telling it here as well
   // would read the same photograph twice on the way in.
   followShot();
 }
+
+/* The viewer pages through the whole answer, not the part of it the grid has
+   loaded: "1 of 316" where it said 240, and Next at the end of what is loaded
+   asks for more. Round to the other end only when both ends are here. */
+function viewerPlace(){
+  if (!VIEW.grid || !document.getElementById("viewer")) return;
+  const whole = !BASE && !MORE;
+  const n = document.getElementById("vcount");
+  if (TOTAL > 1) n.textContent = `${num(BASE + VIEW.at + 1)} of ${num(Math.max(TOTAL,
+    BASE + VIEW.list.length))}`;
+  document.getElementById("vprev").hidden = VIEW.list.length < 2 && !BASE
+    || (!whole && !BASE && VIEW.at === 0);
+  document.getElementById("vnext").hidden = VIEW.list.length < 2 && !MORE
+    || (!whole && !MORE && VIEW.at === VIEW.list.length - 1);
+}
+
+const pageStep = viewerStep;
+viewerStep = async function(by){
+  const to = VIEW.at + by;
+  if (!VIEW.grid || (!BASE && !MORE) || (to >= 0 && to < VIEW.list.length))
+    return pageStep(by);
+  if (to < 0 ? !BASE : !MORE) return;           // the end of the library
+  const here = viewerPath();
+  if (to < 0) await loadNewer(); else await loadShots(false);
+  if (!document.getElementById("viewer") || viewerPath() !== here) return;
+  const list = SHOTS.map(s => s.path), at = list.indexOf(here);
+  if (at < 0) return;
+  VIEW.list = list;
+  VIEW.at = at;
+  if (list[at + by]) pageStep(by); else viewerPlace();
+};
 
 function wantsInfo(){
   try{ return localStorage.getItem("pm-info") !== "no" && !isPhone(); }
@@ -162,7 +195,7 @@ function infoBody(d){
   if (INFO.tab === "location"){
     if (d.lat == null) return `<div class="note">${esc(S.viewerNoLocation)}</div>
       <div class="act" style="margin-top:10px">
-        <button class="ghost" onclick="viewerClose();openFeature('geotag')">Open Geotag</button>
+        <button class="ghost" onclick="viewerClose();openFeature('geotag', {folders: ['${quoted(folderOf(d.path || INFO.path))}']})">Open Geotag</button>
       </div>`;
     return `<div class="facts"><div>Latitude</div><div>${d.lat}</div>
       <div>Longitude</div><div>${d.lon}</div></div>

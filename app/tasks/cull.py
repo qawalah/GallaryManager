@@ -33,10 +33,10 @@ from app.grouping import sets_for
 from app.registry import Flag, Folder, Number, Plan, Result, Row, Task, register
 from core import moves
 from core import walk
-from core.exifwrite import rating_of, sidecar_path
+from core.exifwrite import rating_of
 from core import facts
 from core.pairs import Claims, build_index, find_partner, why_left
-from core.paths import (mirror_anchor, CULLED, ensure_folder, mirror, preview_for,
+from core.paths import (mirror_anchor, CULLED, companions, ensure_folder, mirror, preview_for,
                         relative_under, safe_target, tidy_empty_folders, roots_of, under)
 from core.photo import kind, read_capture
 
@@ -83,7 +83,9 @@ def plan(opts) -> Plan:
         p.blocked = f"There is no library at {library!r}"
         return p
     if library != scan and not under(scan, library):
-        p.blocked = f"{scan!r} is not inside the library {library!r}."
+        p.blocked = (f"{scan!r} is not inside the library {library!r}. A cull takes "
+                     f"the RAW and the preview at the same position, and only the "
+                     f"library has one. Sort these photos into it first.")
         return p
 
     jpeg_at = int(opts["jpeg_at_or_below"])
@@ -131,13 +133,26 @@ def plan(opts) -> Plan:
         photos += 1
         stars = facts_for.stars(path)
         from_bracket = ""
-        if not stars and sets is not None:
-            s = sets.set_of(path)
-            if s and s.representative.path != path:
-                stars = facts_for.stars(s.representative.path)
-                if stars:
-                    from_bracket = s.representative.name
-                    via_bracket += 1
+        judged_by = [path]
+        s = sets.set_of(path) if sets is not None else None
+        if s:
+            # One answer for the whole set. A side frame rated 1 was culled out
+            # of its bracket, and a side frame rated 5 lost the rest of its own.
+            each = {m.path: facts_for.stars(m.path) or 0 for m in s.members}
+            metered = s.representative.path
+            best = max(each, key=lambda m: (each[m], m == metered))
+            verdict = each[best] if each.get(metered) else 0
+            if stars and not verdict:
+                unrated += 1
+                p.skipped.append((path, f"{stars} star, but {s.representative.name} "
+                                        f"stands for this bracket and has no rating "
+                                        f"- the set was left alone"))
+                continue
+            if verdict and (not stars or stars != verdict):
+                from_bracket = os.path.basename(best)
+                via_bracket += 1
+            stars = verdict
+            judged_by = [path] + [m for m in each if m != path]
         if not stars:
             unrated += 1
             p.skipped.append((path, "no rating - left alone"))
@@ -165,11 +180,12 @@ def plan(opts) -> Plan:
         batch: list[tuple[str, str, str]] = []      # what, path, tree root
         if cull_jpeg:
             batch.append(("JPEG", path, library))
-            batch.append(("sidecar", sidecar_path(path), library))
+            batch += [("sidecar", side, library) for side in companions(path)]
             if preview_root:
                 prev = preview_for(path, library, preview_root)
                 batch.append(("preview", prev, preview_root))
-                batch.append(("sidecar", sidecar_path(prev), preview_root))
+                batch += [("sidecar", side, preview_root)
+                          for side in companions(prev)]
         if cull_raw and raw_index is not None:
             m = find_partner(path, facts_for.capture(path), raw_index)
             stays = why_left(m, [
@@ -177,10 +193,13 @@ def plan(opts) -> Plan:
                 if not 0 < (facts_for.stars(o) or 0) <= raw_at]) if m.jpeg else ""
             if stays:
                 p.skipped.append((path, stays))
+            elif m.jpeg and os.path.normcase(m.jpeg) in seen_raws:
+                pass                     # another copy of this photo brings it
             elif m.jpeg:                            # `jpeg` is "the partner found"
                 seen_raws.add(os.path.normcase(m.jpeg))
                 batch.append(("RAW", m.jpeg, raw_root))
-                batch.append(("sidecar", sidecar_path(m.jpeg), raw_root))
+                batch += [("sidecar", side, raw_root)
+                          for side in companions(m.jpeg)]
             elif m.candidates > 1:
                 p.skipped.append((path,
                                   f"its RAW is ambiguous - {m.how}, so it was left"))
@@ -197,7 +216,8 @@ def plan(opts) -> Plan:
                 target=aside, size=size, detail=reason,
                 cells=[what, f"{stars} star" if stars else "unrated",
                        " + ".join(why), CULLED],
-                data={"from": target, "to": aside}))
+                data={"from": target, "to": aside, "photo": path,
+                      "judged": {m: facts_for.stars(m) or 0 for m in judged_by}}))
         shots += len(p.rows) > before
 
     # A RAW whose JPEG is gone is never examined, because nothing walks it. Name
@@ -249,6 +269,21 @@ def plan(opts) -> Plan:
     return p
 
 
+def _changed_since(photo: str, judged: dict) -> str:
+    """Why this photo is not culled after all, or "".
+
+    Asked once, before the first of its files goes, and the answer is for all of
+    them: a photo renamed since the list was made stayed while its RAW went, and
+    one whose stars had been taken off was culled as if it still had them.
+    """
+    if not os.path.isfile(photo):
+        return "the photo is no longer there, so nothing of it was moved"
+    for path, stars in judged.items():
+        if os.path.isfile(path) and (rating_of(path) or 0) != stars:
+            return "its rating has changed since the list was made"
+    return ""
+
+
 def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result = Result()
     if plan.blocked:
@@ -257,6 +292,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
     touched: set[str] = set()
     freed = 0
+    changed: dict = {}               # photo -> why its shot no longer goes
     for i, row in enumerate(plan.rows, 1):
         if cancelled and cancelled():
             result.cancelled = True
@@ -264,6 +300,11 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         src, dst = row.data["from"], row.data["to"]
         status = "OK"
         try:
+            photo = row.data.get("photo") or src
+            if photo not in changed:
+                changed[photo] = _changed_since(photo, row.data.get("judged") or {})
+            if changed[photo]:
+                raise RuntimeError(changed[photo])
             if not os.path.exists(src):
                 raise FileNotFoundError("it is no longer there")
             dst = moves.shift(result, src, dst)
@@ -283,10 +324,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                      if freed > 1e9 else f"{freed / 1e6:.0f} MB"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
-    if not result.details:
-        result.details.append(
-            f"Everything is in a {CULLED} folder inside its own tree, at the same "
-            f"position it had. Nothing was deleted.")
+    result.close(
+        f"Everything is in a {CULLED} folder inside its own tree, at the same "
+        f"position it had. Nothing was deleted.")
     return result
 
 
@@ -296,12 +336,13 @@ register(Task(
     line="Move the low-rated photos aside, into a folder you can empty "
          "later. Nothing is deleted.",
     verb="Move aside",
-    unit="photographs",
+    unit="photos",
     undo="They are moved into a pile, not deleted. Clean up is the "
          "only tool that finally removes them, and it tells you how "
          "much came back.",
     reads=('library', 'raw', 'previews'),
     moves_to=('library',),
+    within=True,
     title="Cull by rating",
     summary="Moves low-rated photos, with their RAW files, sidecars and "
             "previews, into a _Culled folder.",

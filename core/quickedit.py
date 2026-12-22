@@ -28,7 +28,7 @@ from . import labels as L
 from . import settings as S
 from . import tags as tagread
 from . import tagwrite
-from .exifwrite import rating_of, set_rating, write_rating_sidecar
+from .exifwrite import rating_of, rejected, set_rating, write_rating_sidecar
 from .paths import companions, ensure_folder, under
 from .photo import kind
 from .sidecar import beside
@@ -113,6 +113,7 @@ def state(path: str) -> dict:
     path = _check(path)
     return {"path": path,
             "stars": int(rating_of(path) or 0),
+            "rejected": rejected(path),
             "colour": L.colour_of(path) or "",
             "tags": tagread.tags_of(path)}
 
@@ -209,7 +210,10 @@ def _each(path: str, write) -> dict:
 
 
 def set_stars(path: str, stars) -> dict:
-    stars = int(stars)
+    try:
+        stars = int(stars)
+    except (TypeError, ValueError):
+        raise Refused("stars are 0 to 5") from None
     if not 0 <= stars <= 5:
         raise Refused("stars are 0 to 5")
 
@@ -235,15 +239,17 @@ def set_colour(path: str, colour: str) -> dict:
 
 
 def add_tag(path: str, word: str) -> dict:
-    word = str(word or "").strip()
-    if not word:
+    # Commas separate tags here as they do in Tag photos.
+    words = tagread.wanted_list(word)
+    if not words:
         raise Refused("a tag needs a word")
     def write(one):
-        got = tagwrite.add(one, [word])
+        got = tagwrite.add(one, words)
         if not (got["sidecar"] or got["xmp"] or got["windows"]):
             raise RuntimeError("; ".join(got["errors"]) or "nothing written")
     out = _each(path, write)
-    remember(word)
+    for word in reversed(words):
+        remember(word)
     return out
 
 
@@ -299,7 +305,9 @@ def unlocate(path: str) -> dict:
     out["copies"] = len(done)
     out["failed"] = failed
     out["taken"] = taken
-    out["located"] = False
+    # A HEIC's own position is inside the file, which this app does not rewrite.
+    from .places import coordinates_of
+    out["located"] = bool(coordinates_of(path))
     return out
 
 
@@ -412,7 +420,8 @@ def _gone(moves) -> None:
 def undo(moves) -> dict:
     """Put deleted files back - only out of a Recycle Bin, only where empty."""
     put: list = []
-    for pair in moves or []:
+    asked, moves = moves or [], []
+    for pair in asked:
         try:
             src_was, now = str(pair[0]), str(pair[1])
         except (TypeError, IndexError):
@@ -424,8 +433,9 @@ def undo(moves) -> dict:
         ensure_folder(os.path.dirname(src_was))
         shutil.move(now, src_was)
         put.append(src_was)
+        moves.append([now, src_was])
     _forget(put)
-    return {"restored": len(put)}
+    return {"restored": len(put), "moves": moves}
 
 
 # ------------------------------------------------------------ recent tags

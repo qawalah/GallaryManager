@@ -5,6 +5,7 @@
 const shellViewerShow = viewerShow;
 viewerShow = function(dir){
   const out = shellViewerShow(dir);
+  viewerPlace();
   infoReady();
   followShot();
   return out;

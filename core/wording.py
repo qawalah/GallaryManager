@@ -372,3 +372,41 @@ def developer_on() -> bool:
         return bool(_s.load()["developer"])
     except Exception:                                  # noqa: BLE001
         return False
+
+
+# ------------------------------------------------------------ counts in lists
+
+_COUNTED = re.compile(r"(?<![\d.,])(\d[\d,]*)((?: [a-z]+){0,2} )([A-Za-z]+)\(s\)")
+_STARS = re.compile(r"(?<![\d.,])(\d) star\b(?!-)")
+
+
+def counted(text):
+    """"12 photo(s)" as "12 photos", and "1 file(s)" as "1 file".
+
+    The number is right there in the sentence, so the bracket was only the app
+    declining to look at it. Done to what a tool says rather than in each of a
+    hundred sentences, so the next one written is right as well.
+    """
+    if not isinstance(text, str):
+        return text
+
+    def one(m):
+        n, between, word = m.groups()
+        if n == "1":
+            return f"{n}{between}{word}"
+        if word.endswith("y") and word[-2:-1] not in "aeiou":
+            return f"{n}{between}{word[:-1]}ies"
+        return f"{n}{between}{word}s"
+    if "(s)" in text:
+        text = _COUNTED.sub(one, text)
+    if " star" in text:
+        text = _STARS.sub(lambda m: m.group(1) + (" star" if m.group(1) == "1"
+                                                  else " stars"), text)
+    return text
+
+
+def counted_all(lines) -> list:
+    """The same for a list of lines, or of rows of cells."""
+    return [tuple(counted(x) for x in one) if isinstance(one, tuple)
+            else [counted(x) for x in one] if isinstance(one, list)
+            else counted(one) for one in lines or []]

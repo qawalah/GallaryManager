@@ -59,7 +59,7 @@ from . import tags as _tags
 from .exifwrite import rating_of
 from .photo import Capture, read_capture
 
-VERSION = 1          # bump to throw away every cached answer
+VERSION = 2          # bump to throw away every cached answer
 
 # How long a note survives after nothing has asked about that file. Long enough
 # that a tree only one task walks is not thrown away and paid for again, short

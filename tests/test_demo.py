@@ -418,7 +418,8 @@ class TheFullLibrary(unittest.TestCase):
         self.assertLessEqual(self._planted("expose"), found)
         # The two-stops-over frame of a bracket is fairly called bright too
         self.assertLessEqual(found - self._planted("expose"), self._planted("ev"))
-        self.assertEqual(self._found("exposure", demo.LIBRARY), set())
+        self.assertLessEqual(self._found("exposure", demo.LIBRARY),
+                             self._planted("ev"))
 
 
 class PointingSetupAtItTwice(unittest.TestCase):

@@ -27,7 +27,7 @@ import shutil
 from app.registry import Flag, Folder, Plan, Result, Row, Task, register
 from core import meter, moves
 from core import walk
-from core.paths import (mirror_anchor, ensure_folder, relative_under, safe_target, tidy_empty_folders, roots_of,
+from core.paths import (already_at, companions, mirror_anchor, ensure_folder, relative_under, safe_target, tidy_empty_folders, roots_of,
                         under)
 from core.pairs import base_name
 from core.photo import kind
@@ -92,7 +92,8 @@ def plan(opts) -> Plan:
         p.errors.append(f"could not read {path}: {why}")
 
     move_lone = bool(opts["unpaired"])
-    pairs = lone = 0
+    copy_only = bool(opts.get("copy"))
+    pairs = lone = there = 0
     total = 0
     for g in _groups(found.files).values():
         if not g["raw"]:
@@ -110,7 +111,12 @@ def plan(opts) -> Plan:
             lone += len(g["raw"])
 
         rel = relative_under(g["folder"], library)
-        for path in g["raw"] + g["sidecar"]:
+        named = [s for r in g["raw"] for s in companions(r) if s not in g["sidecar"]]
+        for path in g["raw"] + g["sidecar"] + named:
+            if copy_only and already_at(path, os.path.join(
+                    raw_root, rel, os.path.basename(path))):
+                there += 1                    # copied by an earlier run
+                continue
             target = safe_target(os.path.join(raw_root, rel, os.path.basename(path)))
             size = os.path.getsize(path) if os.path.exists(path) else 0
             total += size
@@ -127,6 +133,7 @@ def plan(opts) -> Plan:
         ("Files to move", f"{len(p.rows):,}"),
         ("Size", f"{total / 1e9:.2f} GB" if total > 1e9 else f"{total / 1e6:.0f} MB"),
         ("Lone RAWs", f"{lone:,}"),
+        ("Already copied", f"{there:,}"),
         ("Folders unreadable", f"{len(found.errors):,}"),
     ]
 
@@ -193,10 +200,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Files " + ("copied" if copy_only else "moved"), f"{moved:,}"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
-    if not result.details:
-        result.details.append(
-            "Each file was copied, its size checked against the original, and only "
-            "then removed." if not copy_only else "Copied; the library is untouched.")
+    result.close(
+        "Each file was copied, its size checked against the original, and only "
+        "then removed." if not copy_only else "Copied; the library is untouched.")
     return result
 
 

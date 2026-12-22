@@ -93,6 +93,11 @@ def _first(v):
     return v[0] if isinstance(v, list) and v else v
 
 
+# Before photography. A camera whose clock was never set writes 0001:01:01, and
+# a library sorted by that gets a folder called 1.
+FIRST_YEAR = 1826
+
+
 def _corrected(path: str, taken):
     """When this was taken, once Fix the clock has had its say.
 
@@ -106,6 +111,8 @@ def _corrected(path: str, taken):
     One rule for the pairing and for the map: Geotag read the clock its own way
     and placed a corrected HEIC by the old, wrong time.
     """
+    if taken is not None and taken.year < FIRST_YEAR:
+        taken = None
     if kind(path) != "jpeg" or taken is None:
         return _sc.read_datetime(path) or taken
     return taken

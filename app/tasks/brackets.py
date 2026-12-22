@@ -170,10 +170,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Sets marked", f"{result.done:,}"),
                     ("Files given the tag", f"{marked:,} of {files:,}"),
                     ("Failed", f"{result.failed:,}")]
-    if not result.details:
-        result.details.append(
-            f"Every frame of every set now carries '{tag}'. Make previews will put "
-            f"the same word on the preview that stands for each set.")
+    result.close(
+        f"Every frame of every set now carries '{tag}'. Make previews will put "
+        f"the same word on the preview that stands for each set.")
     return result
 
 

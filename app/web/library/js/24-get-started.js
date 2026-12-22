@@ -77,8 +77,8 @@ function startPhone(){
   const at = phoneAddress(), p = START.phone;
   return `<ol class="startlist">
       <li>${esc(S.startApp)}</li>
-      ${p.findable ? `<li>${esc(say("startFind", {name: p.name}))}</li>` : ""}
-      <li>${esc(at ? say(p.findable ? "startOrType" : "startType", {at}) : S.startNoAddress)}</li>
+      <li>${p.findable ? esc(say("startFind", {name: p.name})) + " " : ""}${
+        esc(at ? say(p.findable ? "startOrType" : "startType", {at}) : S.startNoAddress)}</li>
       ${START.password.on ? `<li>${esc(S.startSame)}</li>` : ""}</ol>
     ${p.firewall ? `<div class="note">${esc(S.startFirewall)}</div>` : ""}
     <form class="startform" onsubmit="event.preventDefault(); startName()">

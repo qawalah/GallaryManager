@@ -46,6 +46,8 @@ def refusal(folder: str) -> str:
         return "it is the top of the disk"
     if C.RECYCLE in here.split(os.sep):
         return "it is inside the Recycle Bin already"
+    if os.path.isdir(os.path.join(here, C.RECYCLE)):
+        return "it holds the share's Recycle Bin"
     saved = S.load()
     for key in TREES:
         root = str(saved[key] or "").strip()
@@ -58,7 +60,11 @@ def _folders(opts) -> list:
     from core.paths import same_place
     chosen = [f for f in Folder("folder", "").chosen(opts.get("folder")) if f]
     keys = tuple(k for k, flag in KEYS if opts.get(flag))
-    got = same_place(chosen, keys) if keys else chosen
+    # A name that is not there names nothing in the other trees either: a typing
+    # mistake in the library still listed the RAW folder for deletion.
+    there = [f for f in chosen if os.path.isdir(f)]
+    got = (same_place(there, keys) if keys else there) + [
+        f for f in chosen if f not in there]
     # One inside another goes with its parent - listing it twice would move it
     # and then fail to find it.
     got = sorted(set(os.path.abspath(g) for g in got), key=len)

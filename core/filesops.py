@@ -32,7 +32,7 @@ from . import cleanup as C
 from . import moves as M
 from . import quickedit as QE
 from . import settings as S
-from .paths import (companions, ensure_folder, mirror, number_together,
+from .paths import (companions, developed_beside, developed_target, ensure_folder, mirror, number_together,
                     skip_folder, under)
 from .photo import kind
 
@@ -202,8 +202,12 @@ def _destination_for(source: str, into: str, home: str) -> str:
     into_key, into_root = _tree_of(into)
     if not key or key == into_key or not home:
         return os.path.join(into, os.path.basename(source))
-    # into is somewhere in the library; the RAW of what goes there belongs at
-    # the matching place in the RAW tree, not beside the JPEG.
+    # Only the library has a matching place in the other trees. A photo sent to
+    # the Inbox or to another folder of Setup leaves its RAW and preview where
+    # they are, and Sort into folders brings them back together. Outside every
+    # tree the RAW goes along; a preview is of no use there.
+    if into_key != "library" and (into_key or key == "previews"):
+        return ""
     if into_key and into_root:
         return os.path.join(mirror(into, into_root, root), os.path.basename(source))
     return os.path.join(into, os.path.basename(source))
@@ -234,9 +238,41 @@ def _mirrored_folders(folder: str, into: str, with_raw: bool,
     return out
 
 
+def _refuse_tree(path: str, done: str) -> None:
+    from . import renames
+    root = renames.tree_at(path)
+    if root:
+        raise Refused(f"{os.path.basename(path) or path} cannot be {done}: it is, "
+                      f"or holds, a folder Setup points at ({root})")
+
+
+def _outermost(sources) -> list:
+    """What was picked, less anything already inside a picked folder. Listed
+    twice, it went with its folder and was then reported as missing."""
+    picked = []
+    for one in sources or []:
+        one = os.path.abspath(str(one or "").strip())
+        if os.path.exists(one) and one not in picked:
+            picked.append(one)
+    tops = {one for one in picked if os.path.isdir(one)}
+
+    def inside(path):
+        up = os.path.dirname(path)
+        while up != path:
+            if up in tops:
+                return True
+            path, up = up, os.path.dirname(up)
+        return False
+    return [one for one in picked if not inside(one)]
+
+
 def gather(sources, into: str, with_raw: bool = True,
-           with_previews: bool = True) -> list:
-    """[(from, to, why)] for everything one copy or move would touch."""
+           with_previews: bool = True, move: bool = False) -> list:
+    """[(from, to, why)] for everything one copy or move would touch.
+
+    With `move`, what is already in `into` stays: moving a photo to its own
+    folder used to rename it x_1, and its RAW and sidecar with it.
+    """
     into = os.path.abspath(str(into or "").strip())
     if not os.path.isdir(into):
         raise Refused(f"There is no folder at {into}")
@@ -246,13 +282,14 @@ def gather(sources, into: str, with_raw: bool = True,
     def add(src, dst, why):
         if src in seen or not src:
             return
+        if move and os.path.abspath(src) == os.path.abspath(dst):
+            return
         seen.add(src)
         jobs.append((src, dst, why))
 
-    for one in sources or []:
-        one = os.path.abspath(str(one or "").strip())
-        if not os.path.exists(one):
-            continue
+    for one in _outermost(sources):
+        if move:
+            _refuse_tree(one, "moved")
         if os.path.isdir(one):
             if under(into, one):
                 raise Refused(f"{os.path.basename(one)} cannot go inside itself.")
@@ -266,9 +303,16 @@ def gather(sources, into: str, with_raw: bool = True,
         for side in companions(one):
             add(side, os.path.join(into, os.path.basename(side)),
                 f"travels with {os.path.basename(one)}")
+        if move:
+            for done in developed_beside(one):
+                add(done, developed_target(done, os.path.join(
+                    into, os.path.basename(one))),
+                    f"the developed version of {os.path.basename(one)}")
         if kind(one) in ("jpeg", "image", "raw"):
             for mate in partners(one, with_raw, with_previews):
                 where = _destination_for(mate, into, home)
+                if not where:
+                    continue
                 add(mate, where, f"the {_tree_of(mate)[0]} of {os.path.basename(one)}")
                 for side in companions(mate):
                     add(side, os.path.join(os.path.dirname(where),
@@ -371,14 +415,15 @@ def rename(path: str, name: str) -> dict:
     name = str(name or "").strip()
     if not os.path.exists(path):
         raise Refused("that is not there any more")
-    if not name or name in (".", "..") or "/" in name or "\\" in name:
-        raise Refused("a name cannot be empty or hold a slash")
-    if any(c in name for c in '\\:*?"<>|'):
-        raise Refused('a name cannot hold any of  \\ : * ? " < > |')
+    from . import renames
+    if name != os.path.basename(path):
+        why = (renames.trouble(name) or renames.lost_ending(path, name)
+               or renames.in_setup(path))
+        if why:
+            raise Refused(f"{name}: {why}" if name else why)
     where = os.path.join(os.path.dirname(path), name)
     if os.path.exists(where) and os.path.normcase(where) != os.path.normcase(path):
         raise Refused(f"{name} is taken in that folder")
-    from . import renames
     follow = renames.followers(path, name)
     # Every name checked before anything moves. A sidecar is renamed onto
     # whatever has its new name, and on a NAS that silently replaces it: an
@@ -421,8 +466,10 @@ def make_folder(inside: str, name: str) -> dict:
     name = str(name or "").strip()
     if not os.path.isdir(inside):
         raise Refused("there is no folder to make it in")
-    if not name or "/" in name or "\\" in name or name in (".", ".."):
-        raise Refused("a name cannot be empty or hold a slash")
+    from . import renames
+    why = renames.trouble(name)
+    if why:
+        raise Refused(f"{name}: {why}" if name else why)
     where = os.path.join(inside, name)
     if os.path.exists(where):
         raise Refused(f"{name} is already there")
@@ -443,6 +490,7 @@ def delete(paths, with_raw: bool = False, with_previews: bool = False) -> dict:
         one = os.path.abspath(str(one or "").strip())
         if not os.path.exists(one):
             continue
+        _refuse_tree(one, "deleted")
         wanted.append(one)
         if os.path.isfile(one) and kind(one) in ("jpeg", "image", "raw"):
             wanted += partners(one, with_raw, with_previews)
@@ -508,7 +556,7 @@ def undo(moves) -> dict:
         except OSError:
             continue
     _tell(moves=put)
-    return {"restored": back}
+    return {"restored": back, "moves": put}
 
 
 # ----------------------------------------------------------- what is in here

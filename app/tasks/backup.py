@@ -30,6 +30,7 @@ can itself be undone.
 
 from __future__ import annotations
 
+import json
 import os
 import time
 import zipfile
@@ -52,8 +53,18 @@ KEPT = [
     ("places.tsv", "the imported place names"),
     ("recent.json", "folders you used recently"),
     ("quicktags.json", "tags used recently in the viewer"),
+    ("wording.json", "the texts changed in Wording"),
+    ("hijri-starts.tsv", "Hijri month starts typed by hand"),
+    ("desktop.json", "how the window opens on a PC"),
 ]
 NEVER = ("access.json",)
+# Everything else the app writes there: made again from the photos, or true
+# only of this machine at this moment. A test holds the three lists complete.
+REBUILT = ("catalogue.json", "facts.json", "survey.json", "library.json",
+           "develop_sent.json", "timeline-photos.tsv", "retime-unfinished.json",
+           "flows-fired.json", "running.json", "runs.count",
+           "permissions-queue.txt", "permissions-job.txt", "fix-permissions.sh",
+           "reindex.txt", "reindex.sh", "thumbs", "backups")
 
 WHAT = [
     ("backup", "Back up now"),
@@ -110,6 +121,19 @@ def make_backup(label: str = "") -> tuple:
     return where, count
 
 
+def _unusable(source: str, name: str) -> str:
+    """Why this file of a backup is not put back, or "". Restored damaged, a
+    settings file reads as empty and the library with it."""
+    try:
+        with zipfile.ZipFile(source) as z:
+            data = z.read(name)
+        if name.endswith(".json"):
+            json.loads(data.decode("utf-8"))
+    except Exception:                                  # noqa: BLE001
+        return "damaged in this backup, so the one here now stays"
+    return ""
+
+
 def plan(opts) -> Plan:
     p = Plan(task="backup")
     what = str(opts.get("what") or "backup")
@@ -155,6 +179,10 @@ def plan(opts) -> Plan:
     known = dict(KEPT)
     for name in sorted(names):
         if name in NEVER or name not in known:
+            continue
+        why = _unusable(source, name)
+        if why:
+            p.skipped.append((name, why))
             continue
         here = os.path.join(home, name)
         p.rows.append(Row(

@@ -90,8 +90,11 @@ def plan(opts, progress=None) -> Plan:
                        _when(pile.added)],
                 data={"path": pile.path}))
 
+        listed = {r.source for r in p.rows}
         if bool(opts.get("empty", True)):
             for folder in C.empty_under(root):
+                if folder in listed:
+                    continue                      # an empty pile, listed as one
                 empties += 1
                 p.rows.append(Row(
                     what="empty", name=os.path.basename(folder) or folder,

@@ -56,3 +56,19 @@ def replace_file(src: str, dst: str, retry: bool | None = None,
             f"{os.path.basename(dst)} is in use by another program and could "
             f"not be replaced after {len(DELAYS) + 1} tries",
             dst) from exc
+
+
+def write_over(path: str, data: bytes, suffix: str) -> None:
+    """These bytes beside the file, then swapped in. Nothing is left beside it
+    when that fails: a photo's folder is not where a half-written copy belongs."""
+    tmp = path + suffix
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        replace_file(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise

@@ -130,8 +130,7 @@ def written_place(path: str) -> Place:
     side = sc.beside(path)
     if side:
         try:
-            with open(side, "r", encoding="utf-8", errors="replace") as fh:
-                found = from_xmp(fh.read())
+            found = from_xmp(sc.text_of(side))
             if found:
                 found.how = "written in the sidecar"
                 return found
@@ -262,6 +261,13 @@ def import_dump(source: str, store: str, progress=None, names_file: str = "",
     rows.sort(key=lambda r: r[1])
     extra = read_country_names(names_file) if names_file else {}
     regions = read_region_names(regions_file)
+    for given, read, what in ((names_file, extra, "countryInfo.txt"),
+                              (regions_file, regions, "admin1CodesASCII.txt")):
+        if given and not read:
+            # Taken in silence, any text file at all counted as imported.
+            raise ValueError(f"nothing could be read out of "
+                             f"{os.path.basename(given)} - is it {what} from "
+                             f"geonames.org?")
 
     os.makedirs(os.path.dirname(store) or ".", exist_ok=True)
     tmp = store + ".part"

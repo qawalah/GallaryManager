@@ -65,7 +65,8 @@ def _all() -> dict:
     """Every line, the latest per identity winning."""
     out: dict = {}
     try:
-        with open(_path(), "r", encoding="utf-8") as fh:
+        # One byte that is not UTF-8 costs that line, not the whole file.
+        with open(_path(), "r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
@@ -95,6 +96,50 @@ def add(entries) -> int:
         return len(rows)
     except OSError:
         return 0
+
+
+def unfile(filed) -> int:
+    """Take back the lines written when these exports were filed.
+
+    For a filing that was put back: the photo is not developed after all. Only
+    those lines go, so an earlier version filed and still there keeps its own.
+    `filed` is where each export had landed.
+    """
+    gone = {os.path.normcase(str(f)) for f in filed or [] if f}
+    if not gone:
+        return 0
+
+    def of(got) -> bool:
+        if got.get("filed"):
+            return os.path.normcase(str(got["filed"])) in gone
+        # Written before the place was: the export of that name, in or beside
+        # the folder of that original.
+        shoot = os.path.dirname(str(got.get("original") or ""))
+        return any(os.path.basename(f) == os.path.normcase(str(got.get("name") or ""))
+                   and os.path.normcase(shoot) in (os.path.dirname(f),
+                                                   os.path.dirname(os.path.dirname(f)))
+                   for f in gone) if shoot else False
+
+    kept, dropped = [], 0
+    try:
+        with open(_path(), "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    got = json.loads(line)
+                except ValueError:
+                    got = None
+                if isinstance(got, dict) and of(got):
+                    dropped += 1
+                else:
+                    kept.append(line)
+        if dropped:
+            tmp = _path() + ".part"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.writelines(kept)
+            os.replace(tmp, _path())
+    except OSError:
+        return 0
+    return dropped
 
 
 def forget(keys) -> int:

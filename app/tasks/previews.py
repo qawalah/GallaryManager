@@ -260,6 +260,7 @@ def plan(opts) -> Plan:
     edge, quality = chosen_size(opts)
 
     photos = current = skipped_frames = wrong_size = kept = 0
+    taken_by: dict = {}              # each preview, and the photo it is of
     for path in sorted(found.files):
         if not is_picture(path):
             continue
@@ -276,6 +277,13 @@ def plan(opts) -> Plan:
             p.skipped.append((path, heif.WITHOUT))
             continue
         target = preview_target(path, library, previews)
+        first = taken_by.setdefault(os.path.normcase(target), path)
+        if first != path:
+            # a.JPG and a.png: every run made the one over the other.
+            p.skipped.append((path, f"its preview would have the same name as the "
+                                    f"one of {os.path.basename(first)}. Rename one "
+                                    f"of the two to get both"))
+            continue
         why = ""
         stars, label = 0, ""
         if os.path.exists(target):
@@ -465,10 +473,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
     result.stats = [("Previews made", f"{result.done:,}"),
                     ("Failed", f"{result.failed:,}")]
-    if not result.details:
-        result.details.append(
-            "Every preview carries its original's capture time and camera, so the "
-            "ratings you make on them will find their way home.")
+    result.close(
+        "Every preview carries its original's capture time and camera, so the "
+        "ratings you make on them will find their way home.")
     return result
 
 

@@ -23,6 +23,8 @@ unchanged and its tests come with it.
 from __future__ import annotations
 
 import math
+import os
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -598,6 +600,8 @@ class Result:
     # History offer to put a run back. A copy is never in here - undoing a copy
     # means deleting something, which is a different decision.
     moves: list = field(default_factory=list)
+    # How many more it moved than the list above holds (`core.moves.CAP`).
+    moves_unlisted: int = 0
     # Which of the things its tool can do this run did, where one name covers
     # more than one: deleted for good, or into the Recycle Bin.
     action: str = ""
@@ -613,6 +617,24 @@ class Result:
         self.faults.setdefault(_gist(text), []).append(path)
         self.failed += 1
         return f"FAILED: {text}"
+
+    def close(self, text: str) -> None:
+        """The sentence for a run that did everything it said it would.
+
+        Only then. "Every photo is under the month it was taken" used to be
+        printed over a run where all of them had failed, or that was stopped
+        after three.
+        """
+        if self.details:
+            return
+        if self.cancelled:
+            self.details.append("Stopped part way. What was done stays done, and "
+                                "the rest was left as it was.")
+        elif self.failed:
+            self.details.append(f"{self.failed:,} could not be done and were left "
+                                f"as they were. The reasons are above.")
+        else:
+            self.details.append(text)
 
     def lines(self) -> list:
         """Everything worth showing: the causes first, then the task's own lines.
@@ -718,6 +740,9 @@ class Task:
     reads: tuple = ()
     copies_to: tuple = ()
     moves_to: tuple = ()
+    # What it moves stays in the tree it was found in: a set-aside pile, or the
+    # same tree put in order. Such a tool cannot send photos round a flow.
+    within: bool = False
     # Which tree a flow should watch for changes, when the first folder option
     # is not it. Blank means "work it out" - see core/flows.watched_key.
     watches: str = ""
@@ -1066,12 +1091,17 @@ class Task:
                     else self.plan(opts))
             met_now = _exclude.what_was_met()
         plan.opts = opts
+        if plan.blocked and re.search(r"^There is no .* at ('')?\.?$", plan.blocked):
+            # Setup is empty, and "no folder at ''" says that to nobody.
+            plan.blocked = ("No folder is chosen. Pick one here, or fill it in on "
+                            "Setup.")
         met = {k: v for k, v in met_now.items() if v != met_before.get(k)}
         said = _exclude.said(met)
         if said and said not in plan.notes:
             plan.notes.insert(0, said)
         if not plan.task:
             plan.task = self.name
+        _plainly(plan)
         if plan.errors:
             said = _denied_note([_denied_path(x) for x in plan.errors
                                  if "permission denied" in x.lower()])
@@ -1104,6 +1134,26 @@ class Task:
                     _recent.remember_text(self.name, o.name, opts.get(o.name),
                                           setup.get(o.name, ""))
         return plan
+
+
+def _plainly(plan) -> None:
+    """Counts said as a person says them, in everything the plan has to say."""
+    from core.wording import counted, counted_all
+    plan.blocked = counted(plan.blocked)
+    plan.notes[:] = counted_all(plan.notes)
+    plan.errors[:] = counted_all(plan.errors)
+    plan.stats[:] = counted_all(plan.stats)
+    # The first of these is a file's name, which is nobody's to rewrite.
+    plan.skipped[:] = [(counted(s[0]) if len(s) and os.sep not in str(s[0]) else s[0],
+                        *counted_all(s[1:])) for s in plan.skipped]
+    for row in plan.rows:
+        row.detail = counted(row.detail)
+        row.cells = counted_all(row.cells)
+    for one in plan.groups or []:
+        for key in ("label", "note"):
+            if one.get(key):
+                one[key] = counted(one[key])
+        one["cells"] = counted_all(one.get("cells"))
 
 
 def _denied_path(line: str) -> str:
@@ -1168,7 +1218,12 @@ def _with_leaving(apply):
     def inner(plan, *args, **kw):
         with moves.leaving((r.data or {}).get("from") or r.source
                            for r in plan.rows):
-            return apply(plan, *args, **kw)
+            result = apply(plan, *args, **kw)
+        from core.wording import counted_all
+        if isinstance(result, Result):
+            result.details[:] = counted_all(result.details)
+            result.stats[:] = counted_all(result.stats)
+        return result
     return inner
 
 

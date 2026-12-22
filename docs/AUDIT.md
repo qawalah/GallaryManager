@@ -4,7 +4,8 @@ What the app is like today, before making it leaner: every bug found, what a
 first-time user trips on, and a suggestion for each tool. Release 4.0.1, on
 Linux, with the 400-photo sample library. Fixed since: the
 sample library, everything in the table of section 1, and causes A, B and C of section 2,
-and every other bug marked high. Medium and low bugs are still open.
+and every other finding, high, medium and low: all 217 are closed. What is left is
+section 3, items 4 to 10, and the merges of section 5.
 
 Eight separate audits ran. Their full reports, with steps, causes, fixes and
 tests to add, are in [`docs/audit/2026-12-22/`](audit/2026-12-22/). An id such as RM1 points into them.
@@ -88,7 +89,7 @@ folders reach 7 of 10 tools as the first folder only, while the page says four.
 *Fix: pass every folder, or say "1 of 4" and offer the rest.*
 
 Also fixed: Back to a tool lost its form (LB12), and flows with Sort into folders
-never ran (ND6, LT10). Still open: filter changes are not steps of Back (LB20).
+never ran (ND6, LT10). Filter changes are steps of Back too now (LB20).
 
 No chain of moves and undos in the links audit lost a file. The disk is usually
 right and the screen wrong. The full matrices are in both links reports.
@@ -171,7 +172,8 @@ metadata on this shot" routine. These also fix many of the bugs above.
    `.xmp` files already written.
 2. **Causes A, B and C** (section 2). Done.
 3. **First-time defaults** (section 3, items 2 to 7).
-4. **The other high and medium bugs**, by area.
+4. **The other bugs**, by area. Done: `tests/test_medium_*.py` and
+   `tests/test_page_journeys.py`.
 5. **Leaner** (section 5), one merge per pull request, measured against section 4.
 
 ## 7. Decisions for the owner

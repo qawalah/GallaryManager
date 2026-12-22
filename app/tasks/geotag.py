@@ -130,7 +130,8 @@ def plan(opts) -> Plan:
     seen, pictures, already, no_time = [], 0, 0, 0
     lo = hi = None
     for path in found.files:
-        if not is_picture(path):
+        # A RAW as well: its position goes into the .xmp beside it.
+        if not is_picture(path) and kind(path) != "raw":
             continue
         pictures += 1
         g = read_gps(path)
@@ -284,10 +285,14 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Locations written into photos", f"{written:,}"),
                     ("Sidecars written", f"{sidecars:,}"),
                     ("Failed", f"{result.failed:,}")]
-    if not result.details:
+    if written and not sidecars and not result.failed and not result.cancelled:
         result.details.append(
             "Every location was written and read back from the file afterwards. "
             "The pixel data in each one was verified unchanged before it was replaced.")
+    elif written or sidecars:
+        result.details.append(
+            f"{written:,} written into photos and read back afterwards, "
+            f"{sidecars:,} into a .xmp beside the file.")
     return result
 
 
@@ -297,7 +302,7 @@ register(Task(
     line="Work out where each photo was taken, from the record of where you "
          "were that day.",
     verb="Geotag",
-    unit="photographs",
+    unit="photos",
     undo=UNDO,
     reads=('library',),
     title="Geotag",

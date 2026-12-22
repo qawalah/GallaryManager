@@ -140,10 +140,12 @@ def plan(opts, progress=None) -> Plan:
                               f"the five and not a name anything here knows. Some "
                               f"other program is using it, so it is left alone."))
             continue
-        if was_colour == wanted and not clearing:
+        # Already done, but its RAW and preview may not be: a run that stopped
+        # half way could never be finished while this skipped all three.
+        done = was_colour == wanted if not clearing else not was
+        if done:
             already += 1
-            continue
-        if was_colour and was_colour != wanted and not replace and not clearing:
+        elif was_colour and was_colour != wanted and not replace and not clearing:
             held += 1
             p.skipped.append((path,
                               f"already {L.WORD[was_colour]}. Tick 'replace a "
@@ -151,7 +153,7 @@ def plan(opts, progress=None) -> Plan:
                               f"old one is not recoverable once it is gone."))
             continue
 
-        rows = [(path, "the photo itself", was)]
+        rows = [] if done else [(path, "the photo itself", was)]
         cap = facts_for.capture(path)
         for label, _folder, idx in indexes:
             if not idx.considered:
@@ -163,6 +165,8 @@ def plan(opts, progress=None) -> Plan:
             # Red with its JPEG, unlisted, with the replace box off.
             own = facts_for.label(m.jpeg)
             own_colour = L.colour_named(own)
+            if (own_colour == wanted) if not clearing else not own:
+                continue
             if own and not own_colour:
                 elsewhere += 1
                 p.skipped.append((m.jpeg, f"{label}: it carries the label {own!r}, "
@@ -280,7 +284,7 @@ register(Task(
     name="label",
     line="Mark a whole folder you have already made your mind up about.",
     verb="Label",
-    unit="photographs",
+    unit="photos",
     reads=('library', 'raw', 'previews'),
     title="Apply label",
     parent="ratings",

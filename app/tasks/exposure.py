@@ -28,7 +28,7 @@ import os
 
 from app.registry import Flag, Folder, Number, Option, Plan, Result, Row, Task, register
 from core import exposure as E
-from core import tagwrite, walk
+from core import facts, tagwrite, walk
 from core.photo import kind
 
 
@@ -63,6 +63,7 @@ def plan(opts, progress=None) -> Plan:
 
     p.columns = ["File", "What it is", "The numbers"]
     counts = {"over": 0, "under": 0, "ok": 0}
+    reader, already = facts.reader(), 0
     for i, path in enumerate(photos, 1):
         if progress:
             progress(i, len(photos), os.path.basename(path))
@@ -79,6 +80,9 @@ def plan(opts, progress=None) -> Plan:
         if got["verdict"] == "ok":
             continue
         word = tag_over if got["verdict"] == "over" else tag_under
+        if word and word.lower() in {t.lower() for t in reader.tags(path)}:
+            already += 1
+            continue
         p.rows.append(Row(
             what=got["verdict"], name=os.path.basename(path), source=path,
             cells=["over exposed" if got["verdict"] == "over" else "under exposed",
@@ -90,6 +94,7 @@ def plan(opts, progress=None) -> Plan:
         ("Over exposed", f"{counts['over']:,}"),
         ("Under exposed", f"{counts['under']:,}"),
         ("Neither", f"{counts['ok']:,}"),
+        ("Already tagged", f"{already:,}"),
         ("Counted as over", f"{over_pct:g}% of the frame at the top"),
         ("Counted as under", f"{under_pct:g}% of the frame at the bottom"),
     ]
@@ -100,7 +105,7 @@ def plan(opts, progress=None) -> Plan:
                        + " and ".join(repr(w) for w in words)
                        + " into the photos and their sidecars, so they can "
                          "be searched for here and in Lightroom.")
-        p.impact = {"verb": "Tag", "unit": "photographs"}
+        p.impact = {"verb": "Tag", "unit": "photos"}
     else:
         p.writes = False
         p.notes.append("Nothing is written: this is a report. Turn on \"Write "
@@ -131,14 +136,18 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         if not word:
             continue
         try:
-            tagwrite.add(row.source, [word])
+            if not os.path.isfile(row.source):
+                raise FileNotFoundError("it is no longer there")
+            got = tagwrite.add(row.source, [word])
+            if not (got["sidecar"] or got["xmp"] or got["windows"]):
+                raise RuntimeError("; ".join(got["errors"]) or "nothing written")
             tagged[row.data["verdict"]] = tagged.get(row.data["verdict"], 0) + 1
             result.done += 1
         except Exception as exc:                           # noqa: BLE001
             result.blame(row.source, exc)
     result.stats = [("Tagged as over exposed", f"{tagged.get('over', 0):,}"),
                     ("Tagged as under exposed", f"{tagged.get('under', 0):,}")]
-    result.details.append(
+    result.close(
         "The tags are in the photos themselves and in their sidecars, so "
         "Search here - and Lightroom, and Synology Photos - can find them.")
     return result
@@ -148,7 +157,7 @@ register(Task(
     name="exposure",
     fold_groups=True,
     verb="Tag",
-    unit="photographs",
+    unit="photos",
     line="Find the blown-out and the too-dark, with the numbers that say so.",
     title="Check exposure",
     tab="Check exposure",

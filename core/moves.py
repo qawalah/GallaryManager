@@ -100,8 +100,33 @@ def shift(result, source: str, target: str, on_bytes=None, cancelled=None) -> st
     this machine, and a 4 GB clip copied without a word looked exactly like a
     run that had hung.
     """
+    if os.path.abspath(source) == os.path.abspath(target):
+        return target                    # already there; it is not its own rival
     target = safe_target(target)
+    new = _missing_above(target)
     ensure_folder(os.path.dirname(target))
+    try:
+        return _shift(result, source, target, on_bytes, cancelled)
+    except Exception:
+        # Refused, so the folders made for it have nothing to hold.
+        for folder in new:
+            try:
+                os.rmdir(folder)
+            except OSError:
+                break
+        raise
+
+
+def _missing_above(target: str) -> list:
+    """The folders that have to be made for this file, deepest first."""
+    out, here = [], os.path.dirname(os.path.abspath(target))
+    while here and not os.path.exists(here):
+        out.append(here)
+        here = os.path.dirname(here)
+    return out
+
+
+def _shift(result, source: str, target: str, on_bytes, cancelled) -> str:
     if stays_needed(source):
         # Copied, so both photos keep it. Not written down as a move: undoing the
         # run puts the photo back beside the sidecar that never left.
@@ -112,9 +137,35 @@ def shift(result, source: str, target: str, on_bytes=None, cancelled=None) -> st
     else:
         # Never shutil.move: refused the right to remove the original, it leaves
         # the copy it had made, and one more on every run after that.
+        points = _points_at(source)
         _move_watched(source, target, on_bytes, cancelled)
+        _repoint(target, points)
     note(result, source, target)
     return target
+
+
+def _points_at(path: str) -> str:
+    """Where a link written relative to its own folder really leads, or ""."""
+    try:
+        if not os.path.islink(path) or os.path.isabs(os.readlink(path)):
+            return ""
+        return os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(path)),
+                                             os.readlink(path)))
+    except OSError:
+        return ""
+
+
+def _repoint(path: str, points: str) -> None:
+    """A link moved to another folder still leads where it led."""
+    if not points:
+        return
+    try:
+        tmp = path + ".link"
+        os.symlink(os.path.relpath(points, os.path.dirname(os.path.abspath(path))),
+                   tmp)
+        os.replace(tmp, path)
+    except OSError:
+        pass
 
 
 def _move_watched(source: str, target: str, on_bytes, cancelled) -> None:
@@ -162,7 +213,10 @@ def note(result, source: str, target: str) -> None:
     because its own history could not be written."""
     try:
         moves = getattr(result, "moves", None)
-        if moves is None or len(moves) >= CAP:
+        if moves is None:
+            return
+        if len(moves) >= CAP:
+            result.moves_unlisted = getattr(result, "moves_unlisted", 0) + 1
             return
         moves.append([source, target])
     except Exception:                                      # noqa: BLE001
@@ -183,13 +237,26 @@ def can_put_back(moves) -> tuple:
     """
     good, refused = [], []
     will_be, will_go = set(), set()
+    folders: list = []            # (where it is now, where it will have gone)
+
+    def on_disk(path: str) -> str:
+        """Where this is TODAY, before any of it is put back, or "" for nowhere.
+
+        Putting a folder back takes what is inside with it. Without that, a run
+        that renamed 2022 and the folders in it gave back only 2022.
+        """
+        for was, back in reversed(folders):
+            if path == back or path.startswith(back + os.sep):
+                path = was + path[len(back):]
+            elif path == was or path.startswith(was + os.sep):
+                return ""
+        return path
 
     def there(path: str) -> bool:
-        if path in will_be:
-            return True
-        if path in will_go:
+        path = on_disk(path)
+        if not path or path in will_go:
             return False
-        return os.path.exists(path)
+        return path in will_be or os.path.exists(path)
 
     for pair in reversed(list(moves or [])):
         if not (isinstance(pair, (list, tuple)) and len(pair) == 2):
@@ -202,8 +269,14 @@ def can_put_back(moves) -> tuple:
             refused.append((target, "something is back at the old name already"))
             continue
         good.append([source, target])
-        will_go.add(target)
-        will_be.add(source)
+        here, home = on_disk(target), on_disk(source) or source
+        if os.path.isdir(here):
+            folders.append((target, source))
+        else:
+            will_go.add(here)
+            will_be.discard(here)
+            will_be.add(home)
+            will_go.discard(home)
     return good, refused
 
 
@@ -215,19 +288,22 @@ def put_back(moves, result=None, progress=None, cancelled=None) -> dict:
     one place knows that it has to be done backwards.
     """
     good, refused = can_put_back(moves)
-    done, failed = 0, 0
+    done, failed, stopped = 0, 0, False
     for n, (source, target) in enumerate(good, 1):
         if cancelled and cancelled():
+            stopped = True
             break
         if progress and n % 20 == 0:
             progress(n, len(good), os.path.basename(target))
         try:
             ensure_folder(os.path.dirname(source))
+            points = _points_at(target)
             shutil.move(target, source)
+            _repoint(source, points)
             done += 1
             note(result, target, source)
         except OSError as exc:
             failed += 1
             if result is not None and hasattr(result, "blame"):
                 result.blame(target, exc)
-    return {"done": done, "failed": failed, "refused": refused}
+    return {"done": done, "failed": failed, "refused": refused, "stopped": stopped}

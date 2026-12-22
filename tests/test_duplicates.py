@@ -357,8 +357,8 @@ class GatheredByFolder(Tree):
         holds nine files and nothing else."""
         p = self.plan()
         joined = " ".join(p.groups[0]["cells"])
-        self.assertIn("3 copy(s)", joined)
-        self.assertIn("3 file(s)", joined)
+        self.assertIn("3 copies", joined)
+        self.assertIn("3 files", joined)
 
     def test_and_offers_either_folder_as_the_one_to_keep(self):
         p = self.plan()

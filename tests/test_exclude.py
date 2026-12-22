@@ -119,7 +119,7 @@ class Excluding(unittest.TestCase):
         with X.using([self.mobile]):
             p = task.make_plan(dict(opts))
         self.assertTrue(any("LEFT OUT on purpose" in n for n in p.notes), p.notes)
-        self.assertTrue(any("3 file(s)" in n for n in p.notes), p.notes)
+        self.assertTrue(any("3 files" in n for n in p.notes), p.notes)
 
     def test_and_says_nothing_when_nothing_was_left_out(self):
         """A note about exclusions on every plan whether or not any applied is a
@@ -153,7 +153,7 @@ class Excluding(unittest.TestCase):
             p = task.make_plan({"folder": self.lib, "develop": self.dev,
                                 "raw": "", "mirror": False, "library": self.lib,
                                 "jpeg_at_or_above": 1, "raw_at_or_above": -1})
-        self.assertTrue(any("3 file(s)" in n for n in p.notes), p.notes)
+        self.assertTrue(any("3 files" in n for n in p.notes), p.notes)
 
     def test_a_folder_listed_but_never_met_is_not_announced(self):
         with X.using([os.path.join(self.dir, "somewhere else")]):
