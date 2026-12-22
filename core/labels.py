@@ -179,6 +179,11 @@ def written_label(path: str) -> str:
     side = sc.read(path).get("xmp:Label")
     if side:
         return str(side).strip()
+    return written_label_inside(path)
+
+
+def written_label_inside(path: str) -> str:
+    """The label in a JPEG's own packet, whatever a sidecar says."""
     if kind(path) == "jpeg":
         try:
             packet = jpegseg.xmp_packet(path)
@@ -242,7 +247,12 @@ def set_label(path: str, colour: str, keywords=(), in_file: bool = True,
 
 
 def write_label_in_jpeg(path: str, word: str) -> bool:
-    """Put xmp:Label into a JPEG's own XMP packet. True when the file changed.
+    """Put xmp:Label into a JPEG's own XMP packet. True when the file changed."""
+    return write_in_packet(path, {"xmp:Label": word})
+
+
+def write_in_packet(path: str, values: dict) -> bool:
+    """Put these XMP values into a JPEG's own packet. True when it changed.
 
     The packet is EDITED, never rebuilt - `sidecar.merge` is the same function
     the .xmp writer uses, and for the same reason: a JPEG's XMP packet can hold
@@ -256,7 +266,7 @@ def write_label_in_jpeg(path: str, word: str) -> bool:
     was = jpegseg.packet_to_edit(original)
     if not was.strip():
         was = sc.TEMPLATE.format(body="")
-    body = sc.merge(was, {"xmp:Label": word}).encode("utf-8")
+    body = sc.merge(was, values).encode("utf-8")
     payload = jpegseg.XMP_NS + b"\x00" + body
     rewritten = tagwrite._replace_segment(original, 0xE1, payload,
                                           lambda d: d.startswith(jpegseg.XMP_NS))

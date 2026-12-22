@@ -376,9 +376,26 @@ def find(paths, *, include_resaved: bool = True, rule: str = "smart",
     out = Found()
 
     files = []
+    seen: dict = {}                    # one file, however many names it has
     for path in paths:
         if kind(path) not in ("jpeg", "image", "raw"):
             continue
+        # A link is another name for a photo, not a copy of it. Kept, it would
+        # send the photo itself to the pile and be left pointing at nothing.
+        if os.path.islink(path):
+            out.skipped.append((path, "a link to a photo, not a copy of one"))
+            continue
+        try:
+            st = os.stat(path)
+        except OSError:
+            st = None
+        if st is not None and st.st_ino and st.st_nlink > 1:
+            first = seen.setdefault((st.st_dev, st.st_ino), path)
+            if first != path:
+                out.skipped.append(
+                    (path, f"the same file as {first} under a second name, so "
+                           f"moving it would free nothing"))
+                continue
         c = describe(path, read_exif=False)
         if c is None:
             out.unreadable.append(path)

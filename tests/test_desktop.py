@@ -466,6 +466,19 @@ class TheDiskBehindAPC(unittest.TestCase):
         here = mock.Mock(_who=lambda: "127.0.0.1")
         self.assertTrue(SRV.Handler._at_this_machine(here))
 
+    def test_a_server_with_no_screen_takes_its_first_folder_from_anywhere(self):
+        """Nobody sits at a container. After the first choice, a password."""
+        may = SRV.Handler._may_choose_fence
+        phone = mock.Mock(_at_this_machine=lambda: False)
+        self.assertFalse(may(phone), "a PC has somebody sitting at it")
+        os.environ.pop(DK.FLAG, None)
+        self.assertTrue(may(phone))
+        self.S.save({"library": self.lib})
+        self.assertFalse(may(phone))
+        from app import registry as R
+        self.assertIn("set a password", SRV.check_paths(
+            R.get("setup"), {"library": self.other}))
+
     def test_any_other_task_answers_to_the_fence(self):
         from app import registry as R
         self.S.save({"library": self.lib})
@@ -473,7 +486,7 @@ class TheDiskBehindAPC(unittest.TestCase):
                                choosing=True)
         self.assertIn("Also allowed", said or "")
 
-    def test_the_also_allowed_box_is_drawn_on_a_pc_and_not_on_the_nas(self):
+    def test_the_also_allowed_box_is_drawn_where_setup_is_the_limit(self):
         def boxes():
             with urllib.request.urlopen(self.base + "/api/tasks", timeout=20) as r:
                 tasks = json.loads(r.read())["tasks"]
@@ -484,13 +497,21 @@ class TheDiskBehindAPC(unittest.TestCase):
         self.assertIn("also_allowed", flat)
         self.assertIn("also_allowed", grouped)
         os.environ.pop(DK.FLAG, None)
-        flat, grouped = boxes()
+        self.assertIn("also_allowed", boxes()[0], "not only on a PC")
+        SRV.ALLOWED_ROOTS[:] = [os.path.realpath(self.lib)]
+        try:
+            flat, grouped = boxes()
+        finally:
+            SRV.ALLOWED_ROOTS[:] = []
         self.assertNotIn("also_allowed", flat)
         self.assertNotIn("also_allowed", grouped)
 
-    def test_the_nas_has_no_fence_but_its_own(self):
+    def test_a_server_is_limited_to_setup_too_until_it_says_otherwise(self):
+        """It used to be the whole machine: File explorer moved a system file."""
         os.environ.pop(DK.FLAG, None)
-        self.assertEqual(SRV.fence(), [])
+        self.S.save({"library": self.lib})
+        self.assertEqual(SRV.fence(), [os.path.realpath(self.lib)])
+        self.assertEqual(self.code(os.path.join(self.other, "a.jpg")), 403)
         SRV.ALLOWED_ROOTS[:] = [os.path.realpath(self.other)]
         try:
             os.environ[DK.FLAG] = "1"

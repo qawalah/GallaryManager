@@ -62,7 +62,8 @@ core/            photo logic: files, EXIF (JPEG and HEIC), XMP sidecars, GPS, th
                  (facts.py), moves + undo (moves.py), settings, thumbnails,
                  local wording edits (wording.py, applied in Task.describe)
 app/registry.py  Task / Option / Plan / Result: how a feature declares itself
-app/tasks/       one module per feature (51); __init__.py imports them all
+app/fence.py     which folders may be touched: ALLOWED_ROOTS, or Setup's
+app/tasks/       one module per feature (52); __init__.py imports them all
 app/server.py    HTTP server and JSON API, background jobs, automation and
                  index loops, login
 app/cli.py       python -m app.cli <task> [--opt ...] [--apply]
@@ -94,7 +95,7 @@ tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,
                  merge_wording.py (an exported wording.json into app/tasks),
                  audit_results.py (audit runs as data; compares two)
-tests/           about 2,680 unittest tests in 91 modules; fixtures/ committed
+tests/           about 2,790 unittest tests in 94 modules; fixtures/ committed
 docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned),
                  AUDIT.md (the December 2026 baseline: bugs by id, first-time
                  user, leaner suggestions), audit/ (its reports, results as
@@ -213,8 +214,9 @@ git-ignored if you forget).
 Environment: `PM_DATA` (settings and caches; default `config/` beside the
 code, git-ignored), `PORT` (8080), `PM_PUBLIC_PORT` (the port shown to
 phones when a container maps it), `ALLOWED_ROOTS` (fence the page to some
-folders, separated by `os.pathsep`: `;` on Windows, `:` elsewhere; unset on
-a PC program the fence is Setup's folders plus Also allowed, `server.fence()`),
+folders, separated by `os.pathsep`: `;` on Windows, `:` elsewhere; unset,
+the fence is Setup's folders plus Also allowed; `app/fence.py`, asked by the
+page, the command line and every flow step),
 `PM_PASSWORD` / `PM_USERNAME` (login; `PM_USERNAME` defaults to `photos`),
 `PM_HOSTS` (extra names a no-password app answers POSTs under, commas),
 `PM_TRUSTED_PROXY` (proxy addresses whose `X-Forwarded-For` is believed),

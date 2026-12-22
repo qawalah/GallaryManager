@@ -12,8 +12,8 @@ several agents wrote into the repository by accident.
   outside it. If you do, put it back and say so in the report.
 - Always set `PM_DATA=<your folder>/data`, `PYTHONDONTWRITEBYTECODE=1` and
   `ALLOWED_ROOTS=<your folder>`.
-- **The command line ignores `ALLOWED_ROOTS`.** Check every path you pass, and every
-  tree in your Setup, yourself.
+- The command line and flow steps obey `ALLOWED_ROOTS` too now. Check every path
+  you pass, and every tree in your Setup, yourself all the same.
 - To test that something is refused, build a decoy inside your folder. Never name a
   real system path or a real photo library.
 - Stop only the servers you started.

@@ -84,9 +84,9 @@ def plan(opts, progress=None) -> Plan:
                 what=pile.kind, name=os.path.basename(pile.path) or pile.path,
                 source=pile.path, target="", size=pile.bytes,
                 detail=f"{label}: {pile.files:,} file(s), {_size(pile.bytes)}, "
-                       f"last added to {_when(pile.newest)}",
+                       f"last added to {_when(pile.added)}",
                 cells=[label, f"{pile.files:,} file(s)", _size(pile.bytes),
-                       _when(pile.newest)],
+                       _when(pile.added)],
                 data={"path": pile.path}))
 
         if bool(opts.get("empty", True)):

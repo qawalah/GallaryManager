@@ -32,7 +32,7 @@ from . import cleanup as C
 from . import moves as M
 from . import quickedit as QE
 from . import settings as S
-from .paths import (companions, ensure_folder, mirror, safe_target,
+from .paths import (companions, ensure_folder, mirror, number_together,
                     skip_folder, under)
 from .photo import kind
 
@@ -277,8 +277,32 @@ def gather(sources, into: str, with_raw: bool = True,
     return jobs
 
 
+def _together(jobs) -> list:
+    """The jobs as shots: what was picked, with everything that goes with it.
+
+    A JPEG and its sidecar picked separately are still one shot, by their name.
+    """
+    shots: dict = {}
+    key = ""
+    for job in jobs:
+        src, _dst, why = job
+        if why in ("picked", "folder") or not key:
+            key = src if why == "folder" else os.path.splitext(src)[0]
+            key = os.path.normcase(key)
+        shots.setdefault(key, []).append(job)
+    return list(shots.values())
+
+
 def run(jobs, move: bool, progress=None, cancelled=None) -> dict:
-    """Do them. Never writes over anything: a taken name gets _1."""
+    """Do them. Never writes over anything: a taken name gets _1, and so does
+    everything that belongs with it."""
+    shots = _together(jobs)
+    jobs = [job for shot in shots for job in shot]
+    starts, at = {}, 0
+    for shot in shots:
+        starts[at] = shot
+        at += len(shot)
+    lands: list = []
     done = failed = renamed = 0
     moved_bytes = 0
     errors, copied = [], []
@@ -288,11 +312,13 @@ def run(jobs, move: bool, progress=None, cancelled=None) -> dict:
         if cancelled and cancelled():
             break
         name = os.path.basename(src)
+        if i - 1 in starts:
+            lands = number_together([(s, d) for s, d, _w in starts[i - 1]])
+        target = lands.pop(0)
         try:
             if not os.path.exists(src):
                 raise FileNotFoundError("it is not there any more")
             ensure_folder(os.path.dirname(dst))
-            target = safe_target(dst)
             if target != dst:
                 renamed += 1
             size = 0

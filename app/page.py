@@ -559,7 +559,7 @@ GUIDE = [
               "you see how much space came back.",
               "Clean up empties those piles when you are sure. Delete folder "
               "sends a shoot, with its RAWs and previews, to the Recycle Bin."],
-     "open": "cull", "covers": ["cleanup", "delfolder"]},
+     "open": "cull", "covers": ["cleanup", "delfolder", "mend_xmp"]},
     {"title": "Automation", "art": "automation",
      "body": ["A flow is a chain of tools that runs by itself when the "
               "folder it watches changes.",

@@ -204,6 +204,12 @@ def _steps(flow, live, saved, deep, state, allow_writes, progress, force, out,
         # machinery also gets the run log, the re-index queue and the cost
         # measurement for free, rather than three more places to forget them.
         from app import server as srv                  # here: server imports us
+        outside = srv.check_step(task, F.raw_for(task, step))
+        if outside:
+            report["failed"] = True
+            report["said"] = outside
+            out.append(report)
+            continue
         job = srv.remember(srv.Job(task, raw=F.raw_for(task, step)))
         job.by = "automation"
         report["job"] = job.id
