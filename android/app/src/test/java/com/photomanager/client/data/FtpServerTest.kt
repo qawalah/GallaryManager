@@ -1,0 +1,162 @@
+package com.photomanager.client.data
+
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Talks to the camera's door the way a camera does: a socket and the FTP words. */
+class FtpServerTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private lateinit var inbox: File
+    private lateinit var ftp: FtpServer
+    private val got = CopyOnWriteArrayList<File>()
+    private val lost = CopyOnWriteArrayList<String>()
+
+    @Before fun open() {
+        inbox = tmp.newFolder("Inbox")
+        ftp = FtpServer(inbox, "camera", "1234", object : FtpServer.Events {
+            override fun received(file: File) { got += file }
+            override fun failed(name: String, why: String) { lost += name }
+        })
+        ftp.start(0)
+    }
+
+    @After fun shut() = ftp.stop()
+
+    inner class Camera(signIn: Boolean = true) : AutoCloseable {
+        val s = Socket("127.0.0.1", ftp.port).apply { soTimeout = 10_000 }
+        private val r = s.getInputStream().bufferedReader()
+        init {
+            answer()
+            if (signIn) { assertEquals(331, say("USER camera")); assertEquals(230, say("PASS 1234")) }
+        }
+        var last = ""
+        private fun answer(): Int {
+            var l = r.readLine() ?: return -1
+            val code = l.take(3)
+            while (!l.startsWith("$code ")) l = r.readLine()
+            last = l
+            return code.toInt()
+        }
+        fun say(line: String): Int { s.getOutputStream().write("$line\r\n".toByteArray()); return answer() }
+        private fun passive(): Socket {
+            assertEquals(227, say("PASV"))
+            val n = last.substringAfter('(').substringBefore(')').split(',').map { it.toInt() }
+            return Socket("127.0.0.1", n[4] * 256 + n[5])
+        }
+        fun store(name: String, data: ByteArray): Int {
+            passive().use { d ->
+                assertEquals(150, say("STOR $name"))
+                d.getOutputStream().write(data)
+            }
+            return answer()
+        }
+        /** The Wi-Fi drops half way: the connection is reset rather than closed. */
+        fun cut(name: String, data: ByteArray): Int {
+            val d = passive()
+            say("STOR $name")
+            d.getOutputStream().write(data); d.getOutputStream().flush()
+            Thread.sleep(200)
+            d.setSoLinger(true, 0); d.close()
+            return answer()
+        }
+        fun list(): String {
+            val d = passive()
+            say("LIST")
+            return d.getInputStream().bufferedReader().readText().also { answer() }
+        }
+        fun answered() = answer()
+        override fun close() = s.close()
+    }
+
+    private fun names() = inbox.walkTopDown().filter { it.isFile }.map { it.relativeTo(inbox).path }.sorted().toList()
+
+    @Test fun aCameraMakesItsFolderAndSendsAPhoto() = Camera().use { c ->
+        val photo = ByteArray(700_000) { (it * 7).toByte() }
+        assertEquals(550, c.say("CWD 100MSDCF"))
+        assertEquals(257, c.say("MKD 100MSDCF"))
+        assertEquals(250, c.say("CWD 100MSDCF"))
+        assertEquals(226, c.store("DSC00001.JPG", photo))
+        val f = File(inbox, "100MSDCF/DSC00001.JPG")
+        assertArrayEquals(photo, f.readBytes())
+        assertEquals(listOf(f), got.toList())
+        assertEquals(213, c.say("SIZE DSC00001.JPG"))
+        assertTrue(c.last.endsWith("700000"))
+        assertTrue("DSC00001.JPG" in c.list())
+    }
+
+    @Test fun activeModeWorksAndOnlyTowardTheCamera() = Camera().use { c ->
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { mine ->
+            val p = mine.localPort
+            assertEquals(200, c.say("PORT 127,0,0,1,${p / 256},${p % 256}"))
+            assertEquals(150, c.say("STOR A.JPG"))
+            mine.accept().use { it.getOutputStream().write(byteArrayOf(1, 2, 3)) }
+            assertEquals(226, c.answered())
+        }
+        assertEquals(3L, File(inbox, "A.JPG").length())
+        assertEquals(501, c.say("PORT 8,8,8,8,31,144"))
+        assertEquals(501, c.say("PORT 127,0,0,1,0,22"))
+        assertEquals(501, c.say("EPRT |1|8.8.8.8|8080|"))
+    }
+
+    @Test fun twoPhotosWithOneNameAreBothKeptAndOneSentTwiceIsNot() = Camera().use { c ->
+        c.store("DSC1.JPG", byteArrayOf(1, 2)); c.store("DSC1.JPG", byteArrayOf(3, 4)); c.store("DSC1.JPG", byteArrayOf(1, 2))
+        assertEquals(listOf("DSC1.JPG", "DSC1_1.JPG"), names())
+        assertArrayEquals(byteArrayOf(1, 2), File(inbox, "DSC1.JPG").readBytes())
+    }
+
+    @Test fun halfAPhotoIsNotAPhoto() = Camera().use { c ->
+        assertEquals(426, c.cut("DSC2.JPG", ByteArray(100_000)))
+        assertEquals(emptyList<String>(), names())
+        assertEquals(listOf("DSC2.JPG"), lost.toList())
+        assertTrue(got.isEmpty())
+        assertEquals("still signed in, and can send it again", 226, c.store("DSC2.JPG", ByteArray(10)))
+    }
+
+    @Test fun nothingLeavesTheInboxOrThePhone() = Camera().use { c ->
+        File(tmp.root, "secret.jpg").writeText("x")
+        File(inbox, "old.jpg").writeText("old")
+        c.store("../../out.jpg", byteArrayOf(1))
+        assertFalse(File(tmp.root, "out.jpg").exists())
+        assertTrue(File(inbox, "out.jpg").exists())
+        assertEquals(550, c.say("SIZE ../secret.jpg"))
+        assertEquals(550, c.say("RETR old.jpg"))
+        assertEquals(550, c.say("DELE old.jpg"))
+        assertEquals(550, c.say("RNFR old.jpg"))
+        assertEquals("old", File(inbox, "old.jpg").readText())
+        assertEquals("553", c.say("STOR .hidden").toString())
+    }
+
+    @Test fun aCameraMaySendUnderAnotherNameAndRename() = Camera().use { c ->
+        c.store("TEMP.TMP", byteArrayOf(5))
+        assertEquals(350, c.say("RNFR TEMP.TMP")); assertEquals(250, c.say("RNTO DSC9.JPG"))
+        assertEquals(listOf("DSC9.JPG"), names())
+        assertEquals(250, c.say("DELE DSC9.JPG"))
+    }
+
+    @Test fun withoutThePasswordNothing() {
+        Camera(signIn = false).use { c ->
+            assertEquals(530, c.say("STOR A.JPG")); assertEquals(530, c.say("LIST"))
+            for (n in 1..3) { c.say("USER camera"); assertEquals(530, c.say("PASS guess$n")) }
+            assertEquals("and then the door shuts", -1, try { c.say("NOOP") } catch (e: java.io.IOException) { -1 })
+        }
+        assertEquals(emptyList<String>(), names())
+    }
+
+    @Test fun onlyFromThisNetwork() {
+        fun near(a: String) = FtpServer.isNear(InetAddress.getByName(a))
+        assertTrue(near("192.168.1.9") && near("10.0.0.2") && near("172.16.3.4") && near("fd00::1"))
+        assertFalse(near("8.8.8.8") || near("172.32.0.1") || near("2001:4860::1"))
+    }
+}

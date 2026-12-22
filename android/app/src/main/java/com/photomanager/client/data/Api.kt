@@ -19,6 +19,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -94,8 +95,8 @@ class Api(
             if (it.isSuccessful) return body
             throw when (it.code) {
                 401 -> ApiError("${server.name} needs its password.", 401, true)
-                403 -> ApiError("${server.name} will not go outside the folders " +
-                                "it was told to work in.", 403)
+                403 -> ApiError(reason(body) ?: "${server.name} will not go outside the " +
+                                "folders it was told to work in.", 403)
                 404 -> ApiError("That is not there any more.", 404)
                 else -> ApiError(reason(body) ?: "${server.name} said no (${it.code}).",
                                  it.code)
@@ -239,8 +240,71 @@ class Api(
     suspend fun search(options: Map<String, String>, folders: List<String>): JsonObject {
         val opts = HashMap<String, String>(options)
         if (folders.isNotEmpty()) opts["folders"] = folders.joinToString("\n")
-        val body = opts.entries.joinToString(",") { "${q(it.key)}:${q(it.value)}" }
-        return postJson("/api/plan", """{"task":"search","options":{$body}}""")
+        // Planning is a job with an id, not an answer: wait for the list itself.
+        val id = plan("search", opts).str("id")
+        while (true) {
+            val state = progress(id)
+            if (state.str("phase") != "planning") {
+                if (state.str("error").isNotBlank()) throw ApiError("That search did not run.", 500)
+                return state["plan"] as? JsonObject ?: JsonObject(emptyMap())
+            }
+            kotlinx.coroutines.delay(300)
+        }
+    }
+
+    // --------------------------------------------------------- any tool
+
+    private fun options(o: Map<String, String>) =
+        o.entries.joinToString(",", "{", "}") { "${q(it.key)}:${q(it.value)}" }
+
+    /** Start looking. The answer is `{"id"}` to watch, or a plan with `blocked` said. */
+    suspend fun plan(task: String, opts: Map<String, String>): JsonObject =
+        postJson("/api/plan", """{"task":${q(task)},"options":${options(opts)}}""")
+
+    suspend fun progress(id: String): JsonObject = getJson("/api/progress", "id" to id)
+
+    suspend fun apply(id: String): JsonObject = postJson("/api/apply", """{"id":${q(id)}}""")
+
+    /** A settings screen saves in one press; there is no list to check. */
+    suspend fun save(task: String, opts: Map<String, String>): JsonObject =
+        postJson("/api/save", """{"task":${q(task)},"options":${options(opts)}}""")
+
+    /** Folders for a picker, and files too when [suffixes] says which. */
+    suspend fun browse(path: String, suffixes: String = ""): JsonObject =
+        getJson("/api/browse", "path" to path, "files" to suffixes)
+
+    suspend fun makeFolder(into: String, name: String): JsonObject =
+        postJson("/api/files", """{"do":"mkdir","into":${q(into)},"name":${q(name)}}""")
+
+    // --------------------------------------------------------- backing up
+
+    /** Which of these are there already: place under [into] -> fingerprint. */
+    suspend fun uploadHave(into: String, files: List<LocalFile>): Map<String, String> {
+        val list = files.joinToString(",") { """{"rel":${q(it.rel)},"size":${it.size}}""" }
+        val got = postJson("/api/upload/have", """{"into":${q(into)},"files":[$list]}""")
+        return (got["have"] as? JsonObject).orEmpty()
+            .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }.toMap()
+    }
+
+    /**
+     * One file, streamed. Never tried again here: the caller asks the server
+     * what it has before the next try, and the server keeps one copy anyway.
+     */
+    suspend fun upload(into: String, rel: String, f: LocalFile, sha: String,
+                       replaces: String): JsonObject = withContext(Dispatchers.IO) {
+        val to = build(where(), "/api/upload", "into" to into, "rel" to rel, "sha256" to sha,
+                       "mtime" to (f.modified / 1000.0).toString(),
+                       "replaces" to replaces.ifBlank { null })
+        val body = f.file.asRequestBody("application/octet-stream".toMediaType())
+        val request = signed(Request.Builder().url(to).post(body), to).build()
+        val said = try { call(request) } catch (e: ApiError) {
+            // A file that grew or went while it was read breaks the request the
+            // same way a lost network does. It is the file that has to wait.
+            if (e.code == 0 && (f.file.length() != f.size || f.file.lastModified() != f.modified))
+                throw IOException("the file changed")
+            throw e
+        }
+        json.parseToJsonElement(said) as? JsonObject ?: JsonObject(emptyMap())
     }
 
     /** What the library really holds, for a picker. Never a free-text guess. */
@@ -290,6 +354,16 @@ class Api(
             .retryOnConnectionFailure(false)
             .followRedirects(false)
             .followSslRedirects(false)
+            // The server closes after every answer (it speaks HTTP/1.0) without
+            // saying so in a way OkHttp hears, so the next request went out on a
+            // dead connection and "could not reach" the server it had just
+            // talked to. Over https there is a proxy in between that does keep
+            // connections, and there keeping them is worth a handshake each.
+            .addNetworkInterceptor { chain ->
+                val r = chain.request()
+                chain.proceed(if (r.url.isHttps) r
+                              else r.newBuilder().header("Connection", "close").build())
+            }
             .build()
 
         /** JSON-quote one string. Small, and used everywhere a body is built. */
