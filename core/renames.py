@@ -34,9 +34,11 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 
 from . import settings as S
 from .paths import companions, mirror, relative_under, skip_folder, under
+from .photo import kind
 
 CAP = 3000
 BAD = '\\/:*?"<>|'
@@ -232,10 +234,17 @@ def check(wanted) -> dict:
         # A picked file carries its sidecars, and one renamed onto a sidecar
         # that is already there replaces it - the stars of another photograph,
         # gone without a word.
-        for was, now in _sidecars_of(row["path"], row["name"]):
-            if os.path.exists(now) and os.path.normcase(now) != os.path.normcase(was):
+        # Its RAW beside it goes too, and the same is true of that.
+        movers = {os.path.normcase(r["path"]) for r in rows
+                  if not r["problem"] and not r.get("same")}
+        for was, now, _shared in followers(row["path"], row["name"],
+                                           table=_new_names(rows)):
+            if os.path.dirname(now) == os.path.dirname(row["path"]) \
+                    and os.path.exists(now) and os.path.normcase(now) not in movers \
+                    and os.path.normcase(now) != os.path.normcase(was):
+                what = "sidecar" if was.lower().endswith(".xmp") else "RAW or JPEG"
                 row["problem"] = (f"{os.path.basename(now)} is already in that "
-                                  f"folder, and the sidecar would go over it")
+                                  f"folder, and the {what} would go over it")
                 break
     changing = [r for r in rows if not r["problem"] and not r.get("same")]
     return {"rows": rows, "ready": len(changing),
@@ -263,42 +272,69 @@ def apply(wanted, with_raw: bool = True, with_previews: bool = True,
     # Deepest first, so a parent renamed later never invalidates a child's path.
     doing.sort(key=lambda r: (-r["path"].count(os.sep), r["path"].lower()))
     moves, mirrors, sides, failed = [], 0, 0, []
+    table = _new_names(looked["rows"])
+    waiting: list = []               # (the name it has for now, was, its new name)
+
+    def give(was, now):
+        """One rename. A name whose holder is itself moving later is waited for:
+        renaming a onto b before b had gone to c wrote a over it."""
+        if os.path.exists(now) and os.path.normcase(now) != os.path.normcase(was):
+            if os.path.normcase(now) not in table:
+                raise FileExistsError(17, f"{os.path.basename(now)} is taken")
+            held = f"{now}.renaming{len(waiting)}"
+            os.rename(was, held)
+            waiting.append((held, was, now))
+        else:
+            os.rename(was, now)
+        moves.append([was, now])
+
+    def settle():
+        for held, was, now in waiting:
+            if os.path.exists(now):
+                os.rename(held, was)
+                moves.remove([was, now])
+                failed.append(f"{os.path.basename(was)}  ->  "
+                              f"{os.path.basename(now)}: that name is taken")
+            else:
+                os.rename(held, now)
+        waiting.clear()
+
+    level = None
     for n, row in enumerate(doing, 1):
         if progress:
             progress(n, len(doing), row["was"])
+        if level not in (None, row["path"].count(os.sep)):
+            settle()                 # before a folder above them is renamed
+        level = row["path"].count(os.sep)
         where = os.path.join(os.path.dirname(row["path"]), row["name"])
+        follow = followers(row["path"], row["name"], with_raw, with_previews, table)
         try:
-            os.rename(row["path"], where)
+            give(row["path"], where)
         except OSError as exc:
             failed.append(f"{row['was']}  ->  {row['name']}: "
                           f"{exc.strerror or 'could not be renamed'}")
             continue
-        moves.append([row["path"], where])
-        for was, now in _sidecars_of(row["path"], row["name"], after=where):
+        for was, now, shared in follow:
+            side = was.lower().endswith(".xmp")
             try:
-                os.rename(was, now)
-                moves.append([was, now])
-                sides += 1
+                if shared:
+                    if os.path.exists(now):
+                        raise FileExistsError(17, "taken")
+                    shutil.copy2(was, now)
+                else:
+                    give(was, now)
+            except FileExistsError:
+                failed.append(f"{os.path.basename(now)} is taken in "
+                              f"{os.path.basename(os.path.dirname(was))} - "
+                              f"that one is still called {os.path.basename(was)}")
+                continue
             except OSError:
-                failed.append(f"{row['name']} was renamed, but its sidecar "
-                              f"{os.path.basename(was)} could not be")
-        if os.path.isdir(where) and (with_raw or with_previews):
-            for other in mirrored(row["path"], with_raw, with_previews):
-                to = os.path.join(os.path.dirname(other), row["name"])
-                if os.path.exists(to):
-                    failed.append(f"{row['name']} is taken in "
-                                  f"{os.path.basename(os.path.dirname(other))} - "
-                                  f"that tree still says {row['was']}")
-                    continue
-                try:
-                    os.rename(other, to)
-                except OSError:
-                    failed.append(f"{row['was']} was renamed, but the same folder "
-                                  f"in {os.path.basename(os.path.dirname(other))} "
-                                  f"could not be")
-                    continue
-                moves.append([other, to])
-                mirrors += 1
+                failed.append(f"{row['name']} was renamed, but {os.path.basename(was)} "
+                              f"in {os.path.basename(os.path.dirname(was))} "
+                              f"could not be")
+                continue
+            sides, mirrors = sides + side, mirrors + (not side)
+    settle()
     # The index follows, as it does for the file manager's own rename: until
     # the next walk the Photos screen would show these under their old names.
     from .filesops import _tell
@@ -307,19 +343,53 @@ def apply(wanted, with_raw: bool = True, with_previews: bool = True,
             "mirrored": mirrors, "sidecars": sides, "failed": failed}
 
 
-def _sidecars_of(path: str, name: str, after: str = "") -> list:
-    """[(sidecar, its new name)] for a picked file being renamed to `name`.
+def _new_names(rows) -> dict:
+    """{a path in the table: its new name without the ending}."""
+    return {os.path.normcase(r["path"]): os.path.splitext(r["name"])[0]
+            for r in rows if not r["problem"] and not r.get("same")}
 
-    `after` is where the file now is, once it has been renamed: the sidecars
-    are found beside the old name, which is where they still are."""
-    if os.path.isdir(after or path):
-        return []
+
+def followers(path: str, name: str, with_raw: bool = True,
+              with_previews: bool = True, table=None) -> list:
+    """[(file or folder, its new name, copy it instead)] that go with a rename.
+
+    A folder takes the same folder in the other trees. A photo takes its RAW, its
+    preview and every sidecar: they are matched by name, so a photo renamed on
+    its own lost its RAW for good, and Re-mirror could not find it either.
+
+    `table` is what else is being renamed: a file with a row of its own follows
+    that row. A sidecar shared with a photo that keeps its name is copied.
+    """
+    if os.path.isdir(path):
+        return [(other, os.path.join(os.path.dirname(other), name), False)
+                for other in mirrored(path, with_raw, with_previews)]
+    from . import moves
+    from .filesops import partners
+    table = table or {}
     stem = os.path.splitext(name)[0]
-    out = []
-    for side in companions(path):
-        out.append((side, os.path.join(os.path.dirname(side),
-                                        stem + os.path.splitext(side)[1])))
-    return out
+    mates = []
+    if kind(path) in ("jpeg", "image", "raw"):
+        want = ("jpeg", "image") if kind(path) == "raw" else (("raw",) if with_raw else ())
+        folder, own = os.path.split(path)
+        own = os.path.normcase(os.path.splitext(own)[0])
+        mates = [os.path.join(folder, n) for n in sorted(os.listdir(folder))
+                 if os.path.normcase(os.path.splitext(n)[0]) == own
+                 and kind(n) in want]
+        mates += [m for m in partners(path, with_raw, with_previews) if m not in mates]
+        mates = [m for m in mates if os.path.normcase(m) not in table]
+
+    def named(f):
+        return os.path.join(os.path.dirname(f), stem + os.path.splitext(f)[1])
+
+    going = {os.path.normcase(f) for f in [path] + mates}
+    going |= {f for f, new in table.items() if new == stem}
+    out, seen = [(m, named(m), False) for m in mates], set()
+    for f in [path] + mates:
+        for side in companions(f):
+            if side not in seen:
+                seen.add(side)
+                out.append((side, named(side), moves.stays_needed(side, going)))
+    return [one for one in out if one[0] != one[1]]
 
 
 # --------------------------------------------------------- the bulk tools

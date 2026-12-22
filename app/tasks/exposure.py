@@ -187,12 +187,12 @@ register(Task(
                   "reports, which is the right way to run it the first time "
                   "while you find the limits that suit your photos. On by "
                   "default."),
-        Option("tag_over", "Over-exposed tag", default="overexposed",
+        Option("tag_over", "Over-exposed tag", default="overexposed", blank_ok=True,
                kind="text", group="Tags",
                help="The tag written on an over-exposed photo and its "
                     "sidecar, so Search and Lightroom can find it. Default "
                     "overexposed. Blank reports without writing."),
-        Option("tag_under", "Under-exposed tag", default="underexposed",
+        Option("tag_under", "Under-exposed tag", default="underexposed", blank_ok=True,
                kind="text", group="Tags",
                help="The tag written on an under-exposed photo and its "
                     "sidecar, so Search and Lightroom can find it. Default "

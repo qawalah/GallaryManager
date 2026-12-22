@@ -43,6 +43,26 @@ class Index:
     def __init__(self, fixes: list[Fix]):
         self.fixes = sorted(fixes, key=lambda f: f.local)
         self._keys = [f.local for f in self.fixes]
+        # The stays, and for each the latest any of them up to it runs, so that
+        # looking for one can stop as soon as none earlier could still hold.
+        self._stays = [f for f in self.fixes if f.until]
+        self._from = [f.local for f in self._stays]
+        self._latest: list = []
+        for f in self._stays:
+            self._latest.append(max([f.until] + self._latest[-1:]))
+
+    def stay_at(self, when: dt.datetime) -> Fix | None:
+        """The stay that covers a moment - the shortest, where one is inside
+        another (a cafe inside an airport)."""
+        best = None
+        i = bisect.bisect_right(self._from, when) - 1
+        while i >= 0 and self._latest[i] >= when:
+            f = self._stays[i]
+            if f.until >= when and (best is None or
+                                    f.until - f.local < best.until - best.local):
+                best = f
+            i -= 1
+        return best
 
     def __len__(self) -> int:
         return len(self.fixes)
@@ -87,6 +107,13 @@ class Placement:
         return f"https://www.google.com/maps/?q={self.lat:.6f},{self.lon:.6f}"
 
 
+def _between(one: float, two: float, t: float) -> float:
+    """A longitude part of the way along, going the short way round. Either side
+    of the 180th meridian is 179.8 and -179.8: half way between is not zero."""
+    lon = one + ((two - one + 180.0) % 360.0 - 180.0) * t
+    return lon if -180.0 <= lon <= 180.0 else (lon + 180.0) % 360.0 - 180.0
+
+
 def place(index: Index, when: dt.datetime, max_gap_minutes: int = 60,
           interpolate: bool = True) -> Placement:
     """Where someone was at a moment, according to the fixes either side.
@@ -112,7 +139,7 @@ def place(index: Index, when: dt.datetime, max_gap_minutes: int = 60,
         return Placement(
             ok=True,
             lat=before.lat + (after.lat - before.lat) * t,
-            lon=before.lon + (after.lon - before.lon) * t,
+            lon=_between(before.lon, after.lon, t),
             gap_minutes=round(min(gap_before, gap_after), 1),
             how=("between two fixes at the same spot" if spread < SAME_PLACE_METRES
                  else "interpolated between two fixes"),
@@ -126,6 +153,13 @@ def place(index: Index, when: dt.datetime, max_gap_minutes: int = 60,
     elif after:
         best, gap = after, gap_after
     if best is None or gap > max_gap_minutes:
+        # Hours from any reading, and still known: a day at one place is a start
+        # and an end with nothing in between because nothing changed.
+        stay = index.stay_at(when)
+        if stay is not None:
+            return Placement(ok=True, lat=stay.lat, lon=stay.lon, gap_minutes=0.0,
+                             how="during a stay there", spread_m=0,
+                             reference=stay.source or stay.kind)
         return Placement(why=f"nothing within {max_gap_minutes} minute(s)")
 
     return Placement(ok=True, lat=best.lat, lon=best.lon, gap_minutes=round(gap, 1),

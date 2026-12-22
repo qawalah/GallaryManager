@@ -24,8 +24,8 @@ import shutil
 from app.registry import Choice, Flag, Folder, Plan, Result, Row, Task, register
 from core import moves
 from core import walk
-from core.pairs import build_index, pair_trees
-from core.photo import kind
+from core.pairs import SAME_SHOT_SECONDS, build_index, pair_trees
+from core.photo import kind, read_capture
 from core.paths import (CULLED, companions, ensure_folder, relative_under,
                         safe_target, tidy_empty_folders, roots_of, under)
 
@@ -114,9 +114,35 @@ def plan(opts) -> Plan:
                        + ". The whole library was still searched, so a RAW whose "
                          "photo moved elsewhere is still found.")
 
-    moved = already = orphaned = ambiguous = hidden = 0
+    # A name alone is not enough to move one file. A whole folder of them can be:
+    # a shoot whose clock was corrected, where every pair is out by the same
+    # amount, or one from a camera whose RAW files give no time at all. Two shoots
+    # that only share their numbers are out by a different amount each.
+    whole: dict = {}
+    per_folder: dict = {}
+    for m in matches:
+        here = os.path.dirname(m.raw)
+        per_folder[here] = per_folder.get(here, 0) + 1
+        if m.jpeg and not m.confident:
+            key = (here, os.path.dirname(m.jpeg))
+            one, two = read_capture(m.raw).taken, jpegs.captures[m.jpeg].taken
+            whole.setdefault(key, []).append(
+                (one - two).total_seconds() if one and two else None)
+
+    def together(m):
+        out = whole[(os.path.dirname(m.raw), os.path.dirname(m.jpeg))]
+        known = [gap for gap in out if gap is not None]
+        return (len(out) >= 3 and len(out) >= 0.8 * per_folder[os.path.dirname(m.raw)]
+                and (not known or max(known) - min(known) <= SAME_SHOT_SECONDS))
+
+    moved = already = orphaned = ambiguous = hidden = unsure = 0
     elsewhere = None                 # names in the folders a walk skips, read once
     for m in matches:
+        if m.jpeg and not m.confident and not together(m):
+            unsure += 1
+            p.skipped.append((m.raw, f"left alone - it may belong to {m.jpeg}, but "
+                                     f"that is {m.how}"))
+            continue
         if m.jpeg:
             rel = relative_under(os.path.dirname(m.jpeg), library)
             target = safe_target(os.path.join(raw_root, rel, os.path.basename(m.raw)))
@@ -187,6 +213,7 @@ def plan(opts) -> Plan:
         ("No photo found for them", f"{orphaned:,}"),
         ("...of those, photo is in a skipped folder", f"{hidden:,}"),
         ("Two photos match - left alone", f"{ambiguous:,}"),
+        ("Matched by name alone - left alone", f"{unsure:,}"),
         ("Folders unreadable", f"{len(lib_walk.errors) + len(raw_walk.errors):,}"),
     ]
     p.notes.append("The library is never changed. Only the RAW tree is reshaped to match it.")

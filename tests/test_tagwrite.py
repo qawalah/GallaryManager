@@ -101,7 +101,8 @@ class TheSidecarBug(Base):
         """Better to lose the value than the file. Appending to something no
         reader can parse turns a sidecar into rubbish for every program."""
         raw = self.negative(text="this is not xmp at all")
-        sidecar.write(raw, **{"xmp:Rating": "5"})
+        with self.assertRaisesRegex(ValueError, "not a sidecar this app can edit"):
+            sidecar.write(raw, **{"xmp:Rating": "5"})
         self.assertEqual(self.side_text(raw), "this is not xmp at all")
 
 

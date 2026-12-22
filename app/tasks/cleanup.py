@@ -39,6 +39,7 @@ WHAT = [
     ("culled", "Culled photos (_Culled)"),
     ("duplicates", "Duplicate copies (_Duplicates)"),
     ("nolocation", "Originals (_NoLocation)"),
+    ("beforeretime", "Originals (_BeforeRetime)"),
 ]
 
 
@@ -230,8 +231,8 @@ def plan(opts, progress=None) -> Plan:
         p.notes.append("There is nothing to clean up in there - no piles, or "
                        "none old enough to count.")
     p.notes.append(
-        "Only folders this app made are ever listed: _Culled, _Duplicates and "
-        "_NoLocation, by name. A folder you made and called 'old' is not this "
+        "Only folders this app made are ever listed: _Culled, _Duplicates, "
+        "_NoLocation and _BeforeRetime, by name. A folder you made and called 'old' is not this "
         "tool's business at any setting.")
     p.notes.append(
         "Age is measured from the last thing PUT in a pile, not from when the "
@@ -291,6 +292,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         return result
 
     freed = files = 0
+    ways = set()
     for i, row in enumerate(plan.rows, 1):
         if cancelled and cancelled():
             result.cancelled = True
@@ -310,6 +312,8 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 os.rmdir(where)           # refuses if anything arrived since
             else:
                 shutil.rmtree(where)
+            if _holds_something(row):
+                ways.add("recycled" if into else "deleted")
             files += int(row.data.get("files") or 0)
             freed += row.size
             result.done += 1
@@ -318,6 +322,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         if progress:
             progress(i, len(plan.rows), row.name, status)
 
+    result.action = "mixed" if len(ways) > 1 else "".join(ways)
     result.reclaimed, result.reclaim_kind = freed, "freed"
     result.stats = [("Folders removed", f"{result.done:,}"),
                     ("Files in them", f"{files:,}"),
@@ -391,8 +396,8 @@ register(Task(
          "really loses photos.",
     reads=('library', 'raw', 'previews', 'develop'),
     title="Clean up",
-    summary="Deletes the _Culled, _Duplicates and _NoLocation piles. The "
-            "only tool that really deletes.",
+    summary="Deletes the piles other tools made, such as _Culled and "
+            "_Duplicates. The only tool that really deletes.",
     icon="trash",
     order=60,
     options=[
@@ -413,6 +418,10 @@ register(Task(
                   "place by hand make when Keep originals is on. Off by "
                   "default: these are untouched originals, kept in case a "
                   "location was wrong."),
+        Flag("beforeretime", WHAT[3][1], default=False, group="Piles",
+             help="Deletes the _BeforeRetime folders that Fix the clock makes "
+                  "when Keep originals is on. Off by default: these are the "
+                  "photos as they were, kept in case the new time was wrong."),
         Flag("leftovers", "Thumbnail-only folders",
              default=False, group="Piles",
              help="Deletes folders that hold only system files such as "

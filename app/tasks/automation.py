@@ -302,6 +302,7 @@ def plan(opts, progress=None) -> Plan:
     state = A.read()
     all_flows = F.read()
     flow = chosen(opts, all_flows)
+    p.flow = flow                   # what is shown is what Apply may run
     deep = bool(flow.deep)
     # The same exclusions the pass will run under, so that "up to date" on this
     # tab means up to date for the tree this flow actually looks at.
@@ -486,7 +487,16 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     if plan.blocked:
         result.details.append(plan.blocked)
         return result
-    flow = chosen(plan.opts)
+    flow = getattr(plan, "flow", None) or chosen(plan.opts)
+    now = next((f for f in F.read() if f.id == flow.id), None)
+    if flow.id and now != flow:
+        # The first flow used to be run in place of one that had gone, and an
+        # edited one as it now is: either way, steps nobody had been shown.
+        result.failed = 1
+        result.details.append(
+            f"The flow {flow.name} has {'changed' if now else 'been deleted'} since "
+            f"this was checked, so nothing was run. Check it again first.")
+        return result
     reports = one_pass(flow, progress=progress,
                        force=str(plan.opts.get("apply_now") or "").strip(),
                        cancelled=cancelled)

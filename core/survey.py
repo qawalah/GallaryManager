@@ -315,8 +315,7 @@ def _count_and_size(folder: str, wanted) -> tuple:
     return n, size
 
 
-def look_at(folder: str, library: str, raw_root: str, previews_root: str,
-            video_root: str = "") -> FolderState:
+def look_at(folder: str, library: str) -> FolderState:
     """One folder, read from disk. The expensive part, and the cached one."""
     rel = relative_under(folder, library)
     state = FolderState(path=folder, name=os.path.basename(folder) or folder,
@@ -355,6 +354,19 @@ def look_at(folder: str, library: str, raw_root: str, previews_root: str,
                                  if state.first_taken else when)
             state.last_taken = max(state.last_taken, when)
 
+    return state
+
+
+def look_apart(state: FolderState, library: str, raw_root: str,
+               previews_root: str, video_root: str = "") -> FolderState:
+    """What the other trees hold for this folder. Counted every time, never
+    kept: the folder in the library does not change when its previews are made,
+    and which trees are counted is different on every screen that asks."""
+    folder, rel = state.path, state.rel
+    state.raws_apart = state.raw_bytes = 0
+    state.videos_apart = state.video_bytes = 0
+    state.previews = state.preview_bytes = 0
+    state.culled = state.culled_bytes = 0
     if raw_root:
         state.raws_apart, state.raw_bytes = _count_and_size(
             mirror(folder, library, raw_root), ("raw",))
@@ -528,12 +540,12 @@ def survey(library: str, raw_root: str = "", previews_root: str = "",
         sig = signature(here)
         state = None if rescan else cache.get(here, sig)
         if state is None:
-            state = look_at(here, library, raw_root, previews_root,
-                            video_root)
+            state = look_at(here, library)
             cache.put(here, sig, state)
             out.read += 1
         else:
             out.reused += 1
+        look_apart(state, library, raw_root, previews_root, video_root)
         state.children = children
         out.folders[here] = state
 

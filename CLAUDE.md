@@ -100,7 +100,7 @@ tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,
                  merge_wording.py (an exported wording.json into app/tasks),
                  audit_results.py (audit runs as data; compares two)
-tests/           about 2,790 unittest tests in 94 modules; fixtures/ committed
+tests/           about 2,870 unittest tests in 98 modules; fixtures/ committed
 docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned),
                  AUDIT.md (the December 2026 baseline: bugs by id, first-time
                  user, leaner suggestions), audit/ (its reports, results as
@@ -299,7 +299,7 @@ What a full port touches:
 | Change-detection cache | `core/facts.py`, `core/jpegseg.py` key on size + mtime_ns + inode | `st_ino` can be 0 or unstable on SMB drives; needs testing |
 | Scheduling | app's own thread, or DSM Task Scheduler running `python -m app.cli automation --which <flow> --apply` (an unknown flow or option exits 2 and runs nothing) | Windows Task Scheduler (`schtasks`) running the same command |
 | Hidden/system folders | skips `@eaDir`, `#recycle`, Linux root folders (`SYSTEM_FOLDERS`, `app/server.py`) | add `$RECYCLE.BIN`, `System Volume Information`, `Windows`, `Program Files` |
-| File locks | `os.replace` succeeds on an open file | raises `PermissionError` while another program has the file open; photo rewrites retry through `core/replace.py` (sidecars are still written in place) |
+| File locks | `os.replace` succeeds on an open file | raises `PermissionError` while another program has the file open; photo rewrites retry through `core/replace.py` |
 | Install | `python:3.12-slim` image, code mounted read-only | needs Python on PATH; later a bundled Python or installer |
 | Network | container on the host network, port 8842 | Defender firewall prompt on first run; `core/discovery.py` answers LAN discovery |
 | Paths | one mount at the NAS path (`/volume1/homes/...`) | drive letters and UNC paths; `core/paths.py` does all path arithmetic, test it with `C:\` and `\\server\share` |

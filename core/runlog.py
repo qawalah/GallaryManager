@@ -110,7 +110,7 @@ def record(task: str, opts: dict, result, seconds: float = 0.0,
         # Deleting a photograph from the file manager and copying one into
         # another folder are both the "files" task, and a log that calls them
         # the same thing is a log you have to open each row of to read.
-        "action": str(action or ""),
+        "action": str(action or getattr(result, "action", "") or ""),
         "by": str(by or ""),
         "cost": dict(cost or {}),
         "folders": folders,

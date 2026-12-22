@@ -31,7 +31,8 @@ from core import cleanup as C
 # that empties them call each pile one thing.
 KINDS = [("culled", "Culled photos (_Culled)"),
          ("duplicates", "Duplicate copies (_Duplicates)"),
-         ("nolocation", "Originals (_NoLocation)")]
+         ("nolocation", "Originals (_NoLocation)"),
+         ("beforeretime", "Originals (_BeforeRetime)")]
 
 
 def _size(n: int) -> str:
@@ -128,7 +129,7 @@ def plan(opts, progress=None) -> Plan:
         "button on.")
     p.notes.append(
         "Only folders this app made are counted - _Culled, _Duplicates, "
-        "_NoLocation, by name. A folder you made and called 'old' is not a pile "
+        "_NoLocation, _BeforeRetime, by name. A folder you made and called 'old' is not a pile "
         "and is not here.")
     if empties:
         p.notes.append(

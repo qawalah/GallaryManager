@@ -25,10 +25,13 @@ different risk, and this does not make it look like the same one.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
+import threading
 
 from .paths import ensure_folder, safe_target
+from .photo import kind
 
 # How many moves one run keeps. A sort of a whole library is tens of thousands,
 # and a log line that big is one nobody can open - but the run is still recorded
@@ -46,6 +49,44 @@ class Interrupted(Exception):
 CHUNK = 8 * 1024 * 1024
 
 
+# What the run in this thread is moving, so that a sidecar two photos share can
+# be told apart from one whose photos are all going. Set by `leaving`.
+_RUN = threading.local()
+
+
+@contextlib.contextmanager
+def leaving(sources):
+    """Everything moved inside this block, said before any of it goes."""
+    was = getattr(_RUN, "going", None)
+    _RUN.going = {os.path.normcase(os.path.abspath(str(s))) for s in sources if s}
+    try:
+        yield
+    finally:
+        _RUN.going = was
+
+
+def stays_needed(side: str, going=None) -> bool:
+    """Is this the sidecar of a photo that is staying where it is?
+
+    A JPEG and a RAW side by side share one .xmp. Moving either used to take it,
+    and the one left behind lost its stars and tags without a word.
+    """
+    if not side.lower().endswith(".xmp"):
+        return False
+    if going is None:
+        going = getattr(_RUN, "going", None) or ()
+    folder, name = os.path.split(os.path.abspath(side))
+    stem = os.path.normcase(os.path.splitext(name)[0])
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return False
+    return any(os.path.normcase(os.path.splitext(n)[0]) == stem
+               and kind(n) in ("jpeg", "image", "raw", "video")
+               and os.path.normcase(os.path.join(folder, n)) not in going
+               for n in names)
+
+
 def shift(result, source: str, target: str, on_bytes=None, cancelled=None) -> str:
     """Move one file, and write it down. Returns where it actually landed.
 
@@ -61,9 +102,16 @@ def shift(result, source: str, target: str, on_bytes=None, cancelled=None) -> st
     """
     target = safe_target(target)
     ensure_folder(os.path.dirname(target))
-    if on_bytes is None and cancelled is None:
+    if stays_needed(source):
+        # Copied, so both photos keep it. Not written down as a move: undoing the
+        # run puts the photo back beside the sidecar that never left.
+        shutil.copy2(source, target)
+        return target
+    if os.path.isdir(source):
         shutil.move(source, target)
     else:
+        # Never shutil.move: refused the right to remove the original, it leaves
+        # the copy it had made, and one more on every run after that.
         _move_watched(source, target, on_bytes, cancelled)
     note(result, source, target)
     return target

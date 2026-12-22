@@ -72,6 +72,9 @@ class Option:
     # Nothing works until this is filled in. Drawn beside the label, so a form
     # of forty boxes says which one matters. It labels; the task still checks.
     required: bool = False
+    # An emptied box is an answer here, not "whatever it was before". Every box
+    # of a tab that saves settings has this set by `register`.
+    blank_ok: bool = False
 
     def saved_default(self) -> Any:
         """What this option starts as: the saved setting, or the plain default.
@@ -85,9 +88,13 @@ class Option:
             return self.default
         from core import settings as _s          # here, to keep the import shallow
         value = _s.load()[self.setting]
+        if value == "" and self.blank_ok:
+            return ""
         return self.default if value in (None, "") else value
 
     def coerce(self, raw: Any) -> Any:
+        if raw == "" and self.blank_ok:
+            return ""
         if raw is MISSING or raw is None or raw == "":
             return self.saved_default()
         return raw
@@ -591,6 +598,9 @@ class Result:
     # History offer to put a run back. A copy is never in here - undoing a copy
     # means deleting something, which is a different decision.
     moves: list = field(default_factory=list)
+    # Which of the things its tool can do this run did, where one name covers
+    # more than one: deleted for good, or into the Recycle Bin.
+    action: str = ""
 
     def blame(self, path: str, why) -> str:
         """Record one failure and return the line to show beside its row.
@@ -1148,10 +1158,28 @@ def _with_skip(task: Task) -> Task:
     return task
 
 
+def _with_leaving(apply):
+    """`apply`, with everything the plan moves said first. In one place, so no
+    tool can forget that a sidecar may belong to a photo that is staying."""
+    import functools
+    from core import moves
+
+    @functools.wraps(apply)
+    def inner(plan, *args, **kw):
+        with moves.leaving((r.data or {}).get("from") or r.source
+                           for r in plan.rows):
+            return apply(plan, *args, **kw)
+    return inner
+
+
 def register(task: Task) -> Task:
     if task.name in _TASKS:
         raise ValueError(f"two tools are both called {task.name!r}")
     _with_skip(task)
+    task.apply = _with_leaving(task.apply)
+    if task.settings:
+        for one in task.options:
+            one.blank_ok = one.blank_ok or type(one).coerce is Option.coerce
     _TASKS[task.name] = task
     return task
 

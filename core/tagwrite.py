@@ -120,12 +120,14 @@ def write_xp_keywords(path: str, keywords) -> bool:
     UTF-16LE, semicolon separated, NUL terminated, and typed as a list of BYTEs -
     which is Microsoft's own idea and not something any standard asked for.
 
-    Longer than four bytes, so it never fits inside its directory entry: a fresh
-    IFD0 is appended with the entry pointing past it at the text. The entries
+    A fresh IFD0 is appended with the entry pointing past it at the text, except
+    where the text is four bytes or fewer: TIFF keeps those inside the entry, and
+    an offset there is read back as a tag nobody typed. No tags is no entry. The entries
     already there are copied verbatim, and every offset inside them still counts
     from the same place, so nothing else in the block has to be understood.
     """
-    text = ";".join(str(k).strip() for k in keywords if str(k).strip())
+    text = ";".join(sc._CONTROL.sub("", str(k)).strip()
+                    for k in keywords if str(k).strip())
     value = text.encode("utf-16-le") + b"\x00\x00"
     with open(path, "rb") as fh:
         original = fh.read()
@@ -146,10 +148,18 @@ def write_xp_keywords(path: str, keywords) -> bool:
     keep = [(t.u16(entries_at + e * 12),
              tiff[entries_at + e * 12:entries_at + e * 12 + 12])
             for e in range(count) if t.u16(entries_at + e * 12) != XP_KEYWORDS]
-    ifd_size = 2 + (len(keep) + 1) * 12 + 4
-    value_at = len(tiff) + ifd_size
-    keep.append((XP_KEYWORDS,
-                 struct.pack(end + "HHII", XP_KEYWORDS, 1, len(value), value_at)))
+    if not text and len(keep) == count:
+        return False
+    if not text:
+        value = b""
+    elif len(value) <= 4:
+        keep.append((XP_KEYWORDS, struct.pack(end + "HHI", XP_KEYWORDS, 1, len(value))
+                     + value.ljust(4, b"\x00")))
+        value = b""
+    else:
+        value_at = len(tiff) + 2 + (len(keep) + 1) * 12 + 4
+        keep.append((XP_KEYWORDS, struct.pack(end + "HHII", XP_KEYWORDS, 1,
+                                              len(value), value_at)))
     keep.sort(key=lambda kv: kv[0])
     new_ifd0 = (struct.pack(end + "H", len(keep))
                 + b"".join(entry for _tag, entry in keep)
@@ -257,7 +267,7 @@ def add(path: str, keywords, in_file: bool = True, in_sidecar: bool = True) -> d
         try:
             sc.set_keywords(path, merged)
             done["sidecar"] = True
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             done["errors"].append(f"sidecar: {exc}")
 
     # Both tests, and the kind comes first. A negative is never opened for
@@ -298,7 +308,7 @@ def remove(path: str, keywords, in_file: bool = True, in_sidecar: bool = True) -
         try:
             sc.set_keywords(path, kept)
             done["sidecar"] = True
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             done["errors"].append(f"sidecar: {exc}")
     if in_file and kind(path) == "jpeg" \
             and tagread.jpegseg.is_jpeg(jpegseg.read_header(path, 4)):

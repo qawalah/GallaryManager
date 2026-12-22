@@ -16,6 +16,7 @@ the reader import the writer would tie a knot in the imports for no reason.
 from __future__ import annotations
 
 from . import meter
+from .replace import replace_file
 
 import datetime as dt
 import os
@@ -202,6 +203,54 @@ def mend(text: str) -> str:
     return _LOOSE.sub(inside, text or "")
 
 
+def _on_file(path: str) -> str:
+    """The sidecar's text, to be edited. One that cannot be read raises: a fresh
+    one written over it would lose whatever it holds. An empty one holds nothing,
+    so it starts again from the template."""
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        text = fh.read()
+    return text if text.strip("\ufeff \t\r\n\0") else TEMPLATE.format(body="")
+
+
+def _cannot(path: str) -> ValueError:
+    return ValueError(f"{os.path.basename(path)} is not a sidecar this app can "
+                      f"edit, so nothing was written. Rename or remove it, then "
+                      f"try again")
+
+
+def _put(path: str, text: str, image_path: str) -> None:
+    """The whole sidecar in one step: written beside, then swapped in.
+
+    Opened for writing in place, a full disk cut it short, and what was lost was
+    whatever Lightroom had put in it."""
+    from . import perms
+    was = perms.stat_of(path) if os.path.exists(path) else None
+    acl = perms.xattrs_of(path) if was else None
+    tmp = path + ".sidetmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        replace_file(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    # The folder listing above is keyed on the folder's own date, and a sidecar
+    # created here moves it - but a filesystem whose directory clock is coarse
+    # can land two changes in one tick, so the writer says so directly rather
+    # than trusting the clock.
+    forget(os.path.dirname(path))
+    # A new sidecar takes after its photograph. A root-owned .xmp beside your RAW
+    # is a rating that quietly does not exist to Lightroom, to Drive, to anything
+    # that reads the library as you rather than as this app.
+    if was is None:
+        perms.like(path, image_path)
+    else:
+        perms.restore(path, was, acl)
+
+
 def write(image_path: str, **attrs) -> str:
     """Merge these attributes into the sidecar, keeping everything else it holds.
 
@@ -224,24 +273,13 @@ def write(image_path: str, **attrs) -> str:
         text = TEMPLATE.format(body=body)
         path = sidecar_path(image_path)
     else:
-        try:
-            with open(path, "r", encoding="utf-8", errors="replace") as fh:
-                text = fh.read()
-        except OSError:
-            text = TEMPLATE.format(body="")
-        text = merge(mend(text), wanted)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    # The folder listing above is keyed on the folder's own date, and a sidecar
-    # created here moves it - but a filesystem whose directory clock is coarse
-    # can land two changes in one tick, so the writer says so directly rather
-    # than trusting the clock.
-    forget(os.path.dirname(path))
-    # A sidecar takes after its photograph. A root-owned .xmp beside your RAW is
-    # a rating that quietly does not exist to Lightroom, to Drive, to anything
-    # that reads the library as you rather than as this app.
-    from . import perms
-    perms.like(path, image_path)
+        text = merge(mend(_on_file(path)), wanted)
+    # `merge` leaves a document it cannot place a value in as it was. Saying
+    # "saved" after that is how a rating vanished without a word.
+    said = values_in(text)
+    if any(said.get(k) != _plain(_escape(v)).strip() for k, v in wanted.items()):
+        raise _cannot(path)
+    _put(path, text, image_path)
     return path
 
 
@@ -264,7 +302,14 @@ def drop(image_path: str, prefix: str) -> int:
             text = fh.read()
     except OSError:
         return 0
-    text = mend(text)
+    new, total = without(mend(text), prefix)
+    if total:
+        _put(path, new, image_path)
+    return total
+
+
+def without(text: str, prefix: str) -> tuple:
+    """(this XMP with every property starting `prefix` gone, how many went)."""
     name = re.escape(prefix) + r"[\w.:-]*"
     attr = re.compile(r"\s+" + name + r'\s*=\s*"[^"]*"')
     elem = re.compile(r"\s*<(" + name + r")\b[^>]*>.*?</\1>", re.S)
@@ -272,15 +317,7 @@ def drop(image_path: str, prefix: str) -> int:
     new, n1 = attr.subn("", text)
     new, n2 = elem.subn("", new)
     new, n3 = lone.subn("", new)
-    total = n1 + n2 + n3
-    if not total:
-        return 0
-    stamp = os.stat(path)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(new)
-    from . import perms
-    perms.restore(path, stamp)
-    return total
+    return new, n1 + n2 + n3
 
 
 def merge(text: str, values: dict) -> str:
@@ -321,8 +358,13 @@ def _plain(text: str) -> str:
             .replace("&gt;", ">").replace("&amp;", "&"))
 
 
+# Characters XML cannot hold at all. One of them in a tag and no other program
+# could read anything in the packet, the crop included.
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
 def _escape(value) -> str:
-    text = str(value).replace("&", "&amp;").replace("<", "&lt;")
+    text = _CONTROL.sub("", str(value)).replace("&", "&amp;").replace("<", "&lt;")
     return text.replace(">", "&gt;").replace('"', "&quot;")
 
 
@@ -349,11 +391,7 @@ def set_keywords(image_path: str, keywords) -> str:
         text = TEMPLATE.format(body="")
         path = sidecar_path(image_path)
     else:
-        try:
-            with open(path, "r", encoding="utf-8", errors="replace") as fh:
-                text = fh.read()
-        except OSError:
-            text = TEMPLATE.format(body="")
+        text = _on_file(path)
 
     text = mend(text)
     if _BAG.search(text):
@@ -361,7 +399,7 @@ def set_keywords(image_path: str, keywords) -> str:
     else:
         m = _DESCRIPTION.search(text)
         if not m:
-            return path
+            raise _cannot(path)
         head = m.group(0)
         if "xmlns:dc=" not in head:
             head = head[:-len("/>" if m.group(1) else ">")] \
@@ -375,8 +413,7 @@ def set_keywords(image_path: str, keywords) -> str:
                     + text[m.end():])
         else:
             text = text[:m.start()] + head + f"\n   {block}" + text[m.end():]
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    _put(path, text, image_path)
     return path
 
 

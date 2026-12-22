@@ -54,6 +54,9 @@ class Fix:
     # be twelve hours out - which is a crossing that never happened, or one
     # missed. So it is said, and it travels with the fix into the export.
     offset_known: bool = True
+    # The start of a stay carries when it ended, so that every moment between the
+    # two is known to be there. A day in one place is only these two readings.
+    until: dt.datetime | None = None
 
     @property
     def utc(self) -> dt.datetime:
@@ -70,6 +73,9 @@ def parse_point(text) -> tuple[float, float] | None:
     """
     if not isinstance(text, str):
         return None
+    text = text.strip()
+    if text.lower().startswith("geo:"):                    # an iPhone's way
+        text = text[4:].split(";", 1)[0].split("?", 1)[0]
     parts = text.replace("°", " ").split(",")
     if len(parts) < 2:
         return None
@@ -104,12 +110,38 @@ def _fix(point, when, kind, accuracy=None) -> Fix | None:
                kind=kind, accuracy_m=accuracy)
 
 
+def _spot(where) -> tuple[float, float] | None:
+    """A place in a segment: `{"latLng": ...}` on Android, the text on an iPhone."""
+    return parse_point(where.get("latLng") if isinstance(where, dict) else where)
+
+
+def _minutes_after(start, point):
+    """An iPhone times its track in minutes after the segment began."""
+    try:
+        gone = float(point.get("durationMinutesOffsetFromStartTime"))
+        return start[0] + dt.timedelta(minutes=gone), start[1]
+    except (TypeError, ValueError):
+        return None
+
+
 def read_export(path: str, progress=None) -> list[Fix]:
     """Every position in a Google Timeline export, sorted by local time."""
     with open(path, encoding="utf-8") as fh:
         doc = json.load(fh)
+    if isinstance(doc, list):
+        # The iPhone's: the same segments, with no name over them.
+        doc = {"semanticSegments": doc}
     if not isinstance(doc, dict):
         raise ValueError("that file is not a Timeline export")
+    if "semanticSegments" not in doc:
+        old = ("Records.json" if isinstance(doc.get("locations"), list) else
+               "Semantic Location History" if isinstance(doc.get("timelineObjects"), list)
+               else "")
+        if old:
+            raise ValueError(
+                f"This is {old}, from an older Google Takeout. Its times do not say "
+                f"which timezone you were in, so photos cannot be matched to them. "
+                f"Export Timeline from your phone instead.")
 
     out: list[Fix] = []
     segments = doc.get("semanticSegments") or []
@@ -122,26 +154,28 @@ def read_export(path: str, progress=None) -> list[Fix]:
         end = parse_time(seg.get("endTime"))
 
         for p in seg.get("timelinePath") or []:
-            f = _fix(parse_point(p.get("point")), parse_time(p.get("time")), "path")
+            f = _fix(parse_point(p.get("point")),
+                     parse_time(p.get("time")) or _minutes_after(start, p), "path")
             if f:
                 out.append(f)
 
         visit = seg.get("visit")
         if isinstance(visit, dict):
-            place = ((visit.get("topCandidate") or {}).get("placeLocation") or {})
-            point = parse_point(place.get("latLng"))
+            point = _spot((visit.get("topCandidate") or {}).get("placeLocation"))
             # A stay spans a period, so BOTH ends are recorded: every photo taken
             # during it then resolves to the place, instead of drifting toward
             # whatever came next.
             for when in (start, end):
                 f = _fix(point, when, "visit")
                 if f:
+                    if when is start and end and end[0] > start[0]:
+                        f.until = end[0]
                     out.append(f)
 
         activity = seg.get("activity")
         if isinstance(activity, dict):
             for side, when in (("start", start), ("end", end)):
-                point = parse_point((activity.get(side) or {}).get("latLng"))
+                point = _spot(activity.get(side))
                 f = _fix(point, when, "activity")
                 if f:
                     out.append(f)
@@ -183,13 +217,14 @@ def write_store(path: str, fixes: list[Fix], source: str = "") -> str:
         # Two columns were added in 3.3 and the format did not change: an older
         # reader takes the first five and ignores the rest, which is the whole
         # reason this is tab-separated text rather than something clever.
-        fh.write("local\toffset\tlat\tlon\tkind\taccuracy\tsource\tzone\n")
+        fh.write("local\toffset\tlat\tlon\tkind\taccuracy\tsource\tzone\tuntil\n")
         for f in fixes:
             fh.write(f"{f.local:%Y-%m-%dT%H:%M:%S}\t{f.offset_minutes}\t"
                      f"{f.lat:.7f}\t{f.lon:.7f}\t{f.kind}\t"
                      f"{'' if f.accuracy_m is None else round(float(f.accuracy_m), 1)}\t"
                      f"{str(f.source or '').replace(chr(9), ' ')}\t"
-                     f"{1 if f.offset_known else 0}\n")
+                     f"{1 if f.offset_known else 0}\t"
+                     f"{f.until.strftime('%Y-%m-%dT%H:%M:%S') if f.until else ''}\n")
     return path
 
 
@@ -254,8 +289,8 @@ def read_store(path: str, since: dt.datetime | None = None,
             parts = line.rstrip("\n").split("\t")
             if len(parts) < 5:
                 continue
-            if lo and parts[0] < lo:
-                continue
+            if lo and parts[0] < lo and not (len(parts) > 8 and parts[8] >= lo):
+                continue                # a stay that began before and runs into it
             if hi and parts[0] > hi:
                 break               # sorted, so there is nothing further to find
             try:
@@ -268,6 +303,9 @@ def read_store(path: str, since: dt.datetime | None = None,
                     got.source = parts[6]
                 if len(parts) > 7:
                     got.offset_known = parts[7].strip() != "0"
+                if len(parts) > 8 and parts[8].strip():
+                    got.until = dt.datetime.strptime(parts[8].strip(),
+                                                     "%Y-%m-%dT%H:%M:%S")
                 out.append(got)
             except ValueError:
                 continue

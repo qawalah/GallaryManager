@@ -395,7 +395,10 @@ class OverHttp(Base):
                    "name": "beach.JPG"})
         last = runlog.recent(1)[0]
         self.assertEqual(last["task"], "rename")
-        self.assertEqual(len(last["moves"]), 2)
+        # The photo and its sidecar, and the RAW and preview matched by name.
+        self.assertEqual({os.path.splitext(os.path.basename(m[1]))[0]
+                          for m in last["moves"]}, {"beach"})
+        self.assertEqual(len(last["moves"]), 4)
 
     def test_a_delete_that_stops_part_way_still_records_what_moved(self):
         from unittest import mock

@@ -39,7 +39,7 @@ from app.registry import Choice, Flag, Folder, Number, Option, Plan, Result, Row
 from core import moves
 from core import facts, tagwrite, walk
 from core.exifwrite import sidecar_path
-from core.pairs import build_index, find_partner
+from core.pairs import Claims, build_index, find_partner, why_left
 from core.paths import CULLED, preview_for, under
 from core.photo import kind
 
@@ -108,7 +108,7 @@ def plan(opts, progress=None) -> Plan:
     below = float(opts.get("below") or 0)
     ratio = float(opts.get("of_shoot") or 0) / 100.0
     action = str(opts.get("do") or "tag")
-    word = str(opts.get("word") or "blurry").strip() or "blurry"
+    word = str("blurry" if opts.get("word") is None else opts["word"]).strip()
 
     found = walk.walk(scan)
     for path, why in found.errors:
@@ -144,6 +144,8 @@ def plan(opts, progress=None) -> Plan:
     if action == "aside" and raw_root and os.path.isdir(raw_root):
         got = walk.walk(raw_root)
         raw_index = build_index(got.files, want=("raw",), reader=reader)
+        claims = Claims(found.files if scan == library
+                        else walk.walk(library).files, raw_index, reader.capture)
 
     p.columns = ["File", "Score", "Its shoot", "Caught by", "What to do"]
     flagged = 0
@@ -162,13 +164,14 @@ def plan(opts, progress=None) -> Plan:
         typical_txt = f"{shoot:,.0f}" if shoot else "too few to say"
         if action == "tag":
             have = {t.lower() for t in reader.tags(path)}
-            if word.lower() in have:
+            if word and word.lower() in have:
                 tagged_already += 1
                 continue
             p.rows.append(Row(
                 what="tag", name=os.path.basename(path), source=path,
                 target=path, detail=f"sharpness {s:,.0f} - {caught}",
-                cells=[f"{s:,.0f}", typical_txt, caught, f"tag '{word}'"],
+                cells=[f"{s:,.0f}", typical_txt, caught,
+                       f"tag '{word}'" if word else "nothing: no tag given"],
                 data={"action": "tag", "path": path, "word": word}))
             continue
         batch = [("JPEG", path, library), ("sidecar", sidecar_path(path), library)]
@@ -178,7 +181,10 @@ def plan(opts, progress=None) -> Plan:
                       ("sidecar", sidecar_path(prev), prev_root)]
         if raw_index is not None:
             m = find_partner(path, reader.capture(path), raw_index)
-            if m.jpeg:
+            stays = why_left(m, claims.others(m.jpeg, path)) if m.jpeg else ""
+            if stays:
+                p.skipped.append((path, stays))
+            elif m.jpeg:
                 batch += [("RAW", m.jpeg, raw_root),
                           ("sidecar", sidecar_path(m.jpeg), raw_root)]
         before = len(p.rows)
@@ -200,6 +206,10 @@ def plan(opts, progress=None) -> Plan:
     # so it must not claim a destination either.
     if action == "tag":
         p.impact = {"verb": "Tag", "count": len(p.rows), "into": []}
+        if not word:
+            p.writes = False
+            p.notes.append("Nothing is written: this is a report, because the tag "
+                           "box is blank.")
     else:
         p.impact = {"count": shots}
 
@@ -306,10 +316,10 @@ register(Task(
                     "This keeps a dark shoot from being flagged as a whole. "
                     "0 to 100, default 35. 0 turns this off. The folder "
                     "needs at least five measured photos."),
-        Option("word", "Tag to write", default="blurry",
+        Option("word", "Tag to write", default="blurry", blank_ok=True,
                group="Thresholds",
                help="The tag written on each blurry photo when 'Tag them' is "
-                    "chosen. Default blurry."),
+                    "chosen. Default blurry. Blank reports without writing."),
         Flag("mirror", "Trees from Setup", default=True,
              group="Companion files", advanced=True,
              help="On, the tree boxes below are ignored and the trees come "

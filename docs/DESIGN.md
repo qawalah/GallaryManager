@@ -1112,7 +1112,16 @@ can have. The cost is reading every JPEG, so each folder's answer is cached
 against a fingerprint of its own files and re-read only when those change.
 
 **A sidecar travels with its file.** An .xmp left behind does not lose a rating
-loudly; the file simply reads as unrated from then on.
+loudly; the file simply reads as unrated from then on. A JPEG and a RAW side by
+side share one, so when only one of them goes the sidecar is copied, not moved.
+`moves.leaving` says what a run is about to take, and `moves.shift` asks it, so no
+tool has to remember the rule.
+
+**A name alone does not move a file.** Camera counters start again every ten
+thousand frames, so a 2019 photo and a 2023 RAW can both be P1130088. A match with
+nothing but the name behind it counts only when the two sit at the same place in
+their trees. Otherwise it is listed under Left alone. Re-mirror has one exception, a
+whole folder out by one constant amount: that is a corrected clock.
 
 **A clock correction moves the RAWs too.** Pairing is built on capture time, so
 retiming the JPEGs of a shoot and leaving the RAWs behind breaks every pair in

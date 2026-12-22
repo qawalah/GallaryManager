@@ -38,7 +38,7 @@ from core import moves
 from core import facts
 from core import walk
 from core.exifwrite import rating_of, sidecar_path
-from core.pairs import build_index, find_partner
+from core.pairs import Claims, build_index, find_partner, why_left
 from core.paths import (CULLED, mirror_anchor, ensure_folder, mirror, preview_for,
                         relative_under, safe_target, tidy_empty_folders, roots_of, under)
 from core.photo import read_capture
@@ -127,6 +127,11 @@ def plan(opts, progress=None) -> Plan:
     p.columns = ["File", "Set", "Kept instead", "Why that one", "Rating",
                  "Moved aside as"]
 
+    claims = None
+    if raw_index is not None:
+        claims = Claims(found.files if scan == library
+                        else walk.walk(library).files, raw_index, facts_for.capture)
+
     kept = spare = left = 0
     bytes_moved = 0
     for s in (sets.sets if sets else []):
@@ -163,7 +168,11 @@ def plan(opts, progress=None) -> Plan:
                 batch.append(("sidecar", sidecar_path(prev), preview_root))
             if raw_index is not None:
                 found_raw = find_partner(m.path, read_capture(m.path), raw_index)
-                if found_raw.jpeg:
+                stays = why_left(found_raw, claims.others(
+                    found_raw.jpeg, m.path)) if found_raw.jpeg else ""
+                if stays:
+                    p.skipped.append((m.path, stays))
+                elif found_raw.jpeg:
                     batch.append(("RAW", found_raw.jpeg, raw_root))
                     batch.append(("sidecar", sidecar_path(found_raw.jpeg), raw_root))
                 elif found_raw.candidates > 1:

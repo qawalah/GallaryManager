@@ -35,7 +35,7 @@ from core import moves
 from core import walk
 from core.exifwrite import rating_of, sidecar_path
 from core import facts
-from core.pairs import build_index, find_partner
+from core.pairs import Claims, build_index, find_partner, why_left
 from core.paths import (mirror_anchor, CULLED, ensure_folder, mirror, preview_for,
                         relative_under, safe_target, tidy_empty_folders, roots_of, under)
 from core.photo import kind, read_capture
@@ -110,6 +110,12 @@ def plan(opts) -> Plan:
         raw_index = build_index(raw_walk.files, want=("raw",),
                                 reader=facts_for)
 
+    # And the photos that share a RAW, wherever they are in the library.
+    claims = None
+    if raw_index is not None:
+        claims = Claims(found.files if scan == library
+                        else walk.walk(library).files, raw_index, facts_for.capture)
+
     # With one preview per bracket only the metered frame carries a rating. An
     # unrated frame borrows its set's, so the whole set is kept or culled together
     # - otherwise you drop the frame you judged and keep the two you did not.
@@ -166,7 +172,12 @@ def plan(opts) -> Plan:
                 batch.append(("sidecar", sidecar_path(prev), preview_root))
         if cull_raw and raw_index is not None:
             m = find_partner(path, facts_for.capture(path), raw_index)
-            if m.jpeg:                              # `jpeg` is "the partner found"
+            stays = why_left(m, [
+                o for o in claims.others(m.jpeg, path)
+                if not 0 < (facts_for.stars(o) or 0) <= raw_at]) if m.jpeg else ""
+            if stays:
+                p.skipped.append((path, stays))
+            elif m.jpeg:                            # `jpeg` is "the partner found"
                 seen_raws.add(os.path.normcase(m.jpeg))
                 batch.append(("RAW", m.jpeg, raw_root))
                 batch.append(("sidecar", sidecar_path(m.jpeg), raw_root))

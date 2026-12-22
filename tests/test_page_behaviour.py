@@ -2879,6 +2879,55 @@ class InABrowser(unittest.TestCase):
                     "where: p})", folder)
         return self.settled(pg)
 
+    def test_undo_can_be_pressed_over_a_photo_and_on_a_scrolled_page(self):
+        """The message was under the viewer, and off the top of a scrolled page."""
+        at = self.linked()
+        top = ("() => { const b = document.getElementById('vtoastgo'), "
+               "r = b.getBoundingClientRect(); return document.elementFromPoint("
+               "r.x + r.width / 2, r.y + r.height / 2) === b; }")
+
+        def work(pg):
+            self.stand_in(pg, os.path.dirname(at["c"]))
+            pg.evaluate("p => openShot(p)", at["c"])
+            pg.wait_for_selector("#vclose", timeout=8000)
+            pg.evaluate("() => toast('Deleted', 9000, 'Undo', () => {})")
+            pg.wait_for_timeout(500)
+            self.assertTrue(pg.evaluate(top), "hidden behind the viewer")
+            pg.click("#vclose")
+            pg.evaluate("() => { document.body.style.minHeight = '5000px'; "
+                        "scrollTo(0, 2000); toast('Rated', 9000, 'Undo', () => {}); }")
+            pg.wait_for_timeout(500)
+            self.assertTrue(pg.evaluate(top), "off the top of the page")
+        self.page(work)
+
+    def test_the_search_box_finds_what_it_says(self):
+        """It said name, camera, lens and looked at file names only."""
+        self.linked()
+
+        def work(pg):
+            pg.evaluate("() => goScreen('photos', {filter: {}, album: '', by: 'date'})")
+            self.settled(pg)
+            for said, n in (("lisbon gh4", 2), ("PORTO Links-c", 1), ("lisbon porto", 0)):
+                pg.fill("#findshots", said)
+                pg.wait_for_function("n => !LOADING && TOTAL === n", arg=n, timeout=8000)
+            # an album kept from it keeps the words, through an edit too
+            pg.evaluate("() => goScreen('albums')")
+            pg.wait_for_selector("#albummaker", state="attached", timeout=8000)
+            pg.evaluate("() => albumMake({text: 'porto gh4', stars_from: '1'}, 'x')")
+            pg.wait_for_function("() => albumAsk().text === 'porto gh4'", timeout=8000)
+            pg.evaluate("() => goScreen('photos', {filter: {}, album: '', by: 'date'})")
+            self.settled(pg)
+            # and Search is given the same words, and hands them back
+            pg.fill("#findshots", "porto")
+            pg.wait_for_function("() => !LOADING && TOTAL === 3", timeout=8000)
+            pg.evaluate("() => searchInstead()")
+            pg.wait_for_function("() => (document.getElementById('o_text') || {}).value "
+                                 "=== 'porto'", timeout=8000)
+            pg.evaluate("() => showInPhotos()")
+            self.assertEqual(self.settled(pg)["total"], 3)
+            self.assertEqual(pg.input_value("#findshots"), "porto")
+        self.page(work)
+
     def test_a_person_or_a_place_is_not_trapped_in_the_last_folder(self):
         at = self.linked()
 
@@ -3056,10 +3105,10 @@ class InABrowser(unittest.TestCase):
             pg.evaluate("openAlbum('kept:By the river')")
             self.assertEqual(self.settled(pg)["shots"], [at["c"]])
             pg.fill("#findshots", "Links-c")
-            pg.wait_for_function("() => FILTER.name === 'Links-c'", timeout=5000)
+            pg.wait_for_function("() => FILTER.text === 'Links-c'", timeout=5000)
             self.settled(pg)
             pg.evaluate("searchInstead()")
-            pg.wait_for_function("() => (document.getElementById('o_name') || {})"
+            pg.wait_for_function("() => (document.getElementById('o_text') || {})"
                                  ".value === 'Links-c'", timeout=8000)
             self.assertEqual(pg.input_value("#o_tags"), "Links")
             # and See all photos is all of them
@@ -5744,9 +5793,9 @@ class InABrowser(unittest.TestCase):
             for one in held:
                 one.continue_()
             pg.wait_for_timeout(1500)
-            self.assertTrue(any("name=pl" in u for u in asked),
+            self.assertTrue(any("text=pl" in u for u in asked),
                             f"the full text was never asked for: {asked}")
-            self.assertEqual(pg.evaluate("() => FILTER.name"), "pl")
+            self.assertEqual(pg.evaluate("() => FILTER.text"), "pl")
             self.assertFalse(pg.evaluate("() => LOADING"))
         self.page(work)
 

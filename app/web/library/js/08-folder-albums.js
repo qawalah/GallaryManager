@@ -29,7 +29,7 @@ async function keepAsAlbum(){
   if (ALBUM) return toast(S.keepInAlbum, 4500);
   const ask = {};
   for (const [k, v] of Object.entries(FILTER))
-    if (v !== "" && v != null && k !== "name") ask[k] = v;
+    if (v !== "" && v != null) ask[k] = v;
   if (!Object.keys(ask).length)
     return toast(S.nothingNarrowed, 3500);
   const name = await fmAsk({title: "Call this album what?", value: "",

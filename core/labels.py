@@ -227,7 +227,7 @@ def set_label(path: str, colour: str, keywords=(), in_file: bool = True,
         try:
             sc.write(path, **{"xmp:Label": word})
             out["sidecar"] = True
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             out["why"] = f"the sidecar could not be written: {exc}"
 
     if in_file and kind(path) == "jpeg":

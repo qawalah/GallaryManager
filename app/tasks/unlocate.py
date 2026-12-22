@@ -36,7 +36,7 @@ import os
 from app.registry import Flag, Folder, Plan, Result, Row, Task, register
 from core import sidecar as sc
 from core import walk
-from core.exifwrite import strip_gps
+from core.exifwrite import packet_has_gps, strip_gps
 from core.photo import kind, read_gps
 
 
@@ -52,6 +52,11 @@ def _folders(opts) -> list:
 
 def _in_sidecar(path: str) -> bool:
     return any(k.startswith("exif:GPS") for k in sc.read(path))
+
+
+def _in_photo(path: str) -> bool:
+    """In a JPEG's EXIF, or in its XMP packet, where Lightroom writes it too."""
+    return read_gps(path).has_gps or packet_has_gps(path)
 
 
 def plan(opts, progress=None) -> Plan:
@@ -84,7 +89,7 @@ def plan(opts, progress=None) -> Plan:
         inside = False
         if what == "jpeg":
             try:
-                inside = read_gps(path).has_gps
+                inside = _in_photo(path)
             except Exception:                          # noqa: BLE001
                 inside = False
         elif what == "raw":
@@ -161,7 +166,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             if row.data.get("inside") and kind(path) == "jpeg":
                 if strip_gps(path):
                     inside += 1
-                if read_gps(path).has_gps:
+                if _in_photo(path):
                     raise ValueError("the location is still there after removing it")
             if row.data.get("beside"):
                 if sc.drop(path, "exif:GPS"):

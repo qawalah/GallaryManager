@@ -77,6 +77,7 @@ def _ask_from(opts) -> find.Ask:
         "all_tags": opts.get("all_tags"),
         "located": opts.get("located"), "country": opts.get("country"),
         "city": opts.get("city"), "name": opts.get("name"),
+        "text": opts.get("text"),
         "kinds": [kinds] if kinds else [],
         "missing": opts.get("missing"),
     })
@@ -103,6 +104,12 @@ def plan(opts, progress=None) -> Plan:
                          "import it on the Place names tab first. Everything "
                          "else here works without it.")
             return p
+
+    elif ask.text:
+        # A word may be a town. Without the table the rest is still searched.
+        from core import places
+        table = places.load(store_path(PLACE_STORE))
+        table = table if table.rows else None
 
     try:
         found = find.search(folders, ask, progress=progress, table=table)
@@ -196,6 +203,10 @@ register(Task(
                group="File",
                help="Which kinds of file to search. The default searches "
                     "photos and RAW files together."),
+        Option("text", "Words", default="", group="File",
+               help="Words to find in the file name, folder names, camera, "
+                    "lens, tags or place, for example canon cape town. Every "
+                    "word must be found. Blank ignores this."),
         Option("name", "File name contains", default="", group="File",
                help="Text the file name must contain. Blank matches any "
                     "name."),

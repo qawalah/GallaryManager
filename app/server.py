@@ -1432,8 +1432,10 @@ class Handler(BaseHTTPRequestHandler):
         said = self._body()
         if not access.correct(str(said.get("password") or "")):
             access.missed(who)
-            return self._json({"ok": False, "why": "That is not the password."},
-                              401)
+            return self._json({"ok": False, "why": (
+                "The password file is damaged, so no password can be right. Remove "
+                "access.json from the settings folder, then set a new password."
+                if access.damaged() else "That is not the password.")}, 401)
         access.got_in(who)
         self._let_stay({"ok": True},
                        access.DAYS if said.get("remember", True) else 1)
@@ -1492,7 +1494,8 @@ class Handler(BaseHTTPRequestHandler):
             from core import access
             return self._json({"on": access.is_on(),
                                "in": self._signed_in(),
-                               "fixed": access.from_environment()})
+                               "fixed": access.from_environment(),
+                               "damaged": access.damaged()})
         if route == "/api/client":
             # What this server IS - the first call any client makes, before it
             # has a password and possibly before it knows there is one. Open on
@@ -2990,7 +2993,12 @@ def serve(port: int = PORT) -> None:
 
 
 if __name__ == "__main__":
+    # Not this copy's serve: run as a program this file is called __main__, and
+    # the first `from app import server` would load it again, with a list of runs
+    # and a set of locks of its own. Automation then wrote where nobody could see
+    # it or stop it. So the copy everybody else imports is the one that serves.
+    from app.server import serve as serve_the_one
     try:
-        serve()
+        serve_the_one()
     except KeyboardInterrupt:
         print("\nstopped")

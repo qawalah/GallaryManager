@@ -151,15 +151,32 @@ def plan(opts, progress=None) -> Plan:
                               f"old one is not recoverable once it is gone."))
             continue
 
-        rows = [(path, "the photo itself")]
+        rows = [(path, "the photo itself", was)]
         cap = facts_for.capture(path)
         for label, _folder, idx in indexes:
             if not idx.considered:
                 continue
             m = find_partner(path, cap, idx)
-            if m.jpeg:
-                rows.append((m.jpeg, label))
-        for where, why in rows:
+            if not m.jpeg:
+                continue
+            # The same questions as the photo was asked. A RAW marked Green went
+            # Red with its JPEG, unlisted, with the replace box off.
+            own = facts_for.label(m.jpeg)
+            own_colour = L.colour_named(own)
+            if own and not own_colour:
+                elsewhere += 1
+                p.skipped.append((m.jpeg, f"{label}: it carries the label {own!r}, "
+                                          f"which some other program is using, so "
+                                          f"it is left alone."))
+            elif own_colour and own_colour != wanted and not replace \
+                    and not clearing:
+                held += 1
+                p.skipped.append((m.jpeg, f"{label}: already {L.WORD[own_colour]}. "
+                                          f"Tick 'replace a colour that is already "
+                                          f"there' to change it."))
+            else:
+                rows.append((m.jpeg, label, own))
+        for where, why, was in rows:
             p.rows.append(Row(
                 what="label", name=os.path.basename(where), source=where,
                 target="", size=0,
