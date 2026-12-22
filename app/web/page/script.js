@@ -1129,7 +1129,7 @@ function controlBody(o){
   else
     field = `<input type="text" id="${id}" value="${esc(o.default ?? "")}">`;
 
-  return `<div class="lab"><label for="${id}" style="margin:0">${esc(o.label)}</label>${info}${from}</div>
+  return `<div class="lab"><label for="${id}" style="margin:0">${esc(o.label)}</label>${o.required ? `<span class="need must">Required</span>` : ""}${info}${from}</div>
           ${field}${help}`;
 }
 
@@ -1506,6 +1506,12 @@ function show(name){
          through your edits is how a loop ends up running settings nobody
          chose.</span></div>` : "";
 
+  /* Forty settings and one that matters: said once, at the top, with the way
+     back to the short version. */
+  const setupnote = wanted.name === "setup"
+    ? `<div class="note" id="setuponly">${esc(S.setupOnly)}
+         <button type="button" class="quiet" onclick="goScreen('start')">Get started</button></div>` : "";
+
   /* On a PC the NAS tab is not drawn, and the server did not send its tools.
      Setup says so in one line, so nobody goes looking for them. */
   const nasnote = wanted.name === "setup" && NAS_ONLY.length
@@ -1543,7 +1549,7 @@ function show(name){
      ${stepStrip(wanted)}
      ${editor}
      ${locknote}
-     ${nasnote}
+     ${setupnote}${nasnote}
      ${/* THE EXPLORER IS NOT A PLAN.
 
            Under the file manager sat the ordinary feature form: a box repeating

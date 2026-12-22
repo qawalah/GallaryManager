@@ -29,7 +29,7 @@ import time
 # The release. Bumped by hand when a build is handed over, so "which build is
 # this" has an answer that does not depend on file dates: the CODE stamp says
 # what the process loaded, and this says which release it belongs to.
-RELEASE = "4.0.0"
+RELEASE = "4.0.1"
 
 WHEN_STARTED = time.time()
 

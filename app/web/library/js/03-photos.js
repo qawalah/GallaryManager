@@ -418,7 +418,7 @@ function noLibraryYet(){
   return nothingHere({
     icon: "photos", title: "No library yet",
     said: S.noLibrary,
-    acts: [{label: "Open Setup", go: "openFeature('setup')"},
+    acts: [{label: "Get started", go: "goScreen('start')"},
            {label: "Build a sample library", go: "openFeature('demo')"}]});
 }
 

@@ -888,9 +888,36 @@ first two. The audit (O10) asked for `fixed` to be folded into `/api/client` and
 the project folder on the PC, so nobody could say no client calls it: `gate`
 stays until the contract is found and checked.
 
+On the NAS that shout only arrives when the container is on the host's network
+(`network_mode: host` in `docker-compose.yml`). Publishing 8845/udp is not
+enough: Docker forwards a packet sent to the NAS's own address but not one sent
+to the broadcast address, which is the only kind the phone can send before it
+knows the address. Tried both ways, 2026-12. So `app/start.py` says "findable"
+only when the port listened on is the port people open, which is what a copy on
+the host's network looks like.
+
+## Get started
+
+A new install opens on one screen (`app/start.py`,
+`app/web/library/js/24-get-started.js`), not on the Checklist or Setup. It asks
+for the library, which is **required**, then offers a password (recommended) and
+the phone (optional), and names what can wait. Each answer saves by itself,
+through the Setup and Password tasks, so there is one set of rules. It is not
+kept as the screen to come back to: once there is a library the app opens where
+you left it, and Setup links back here.
+
+Setup says that only Library is required and marks it (`Option.required`). It
+stays unfolded, because it is read through rather than filled in once. In the Checklist a part never set up that
+nothing is waiting for is "Optional" rather than "Worth a look".
+
+A phone app can tell a server that is not set up yet from an empty library:
+`GET /api/client`, once signed in, has no `library` entry in `trees`.
+
 ## Running it on the NAS
 
-**See `nas/README.md`.** In short: nothing is built and nothing is published.
+**See `nas/README.md`.** A new install uses the released image and
+`docker-compose.yml` at the top of the repository. What follows is the other
+way, from a copied code folder: nothing is built and nothing is published.
 The image is stock `python:3.12-slim`, the app is a mounted folder, and Pillow
 installs itself once into the config volume. So updating is *copy the files, hit
 Restart* - no rebuild, no image, no wizard.

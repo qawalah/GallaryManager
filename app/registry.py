@@ -68,6 +68,9 @@ class Option:
     # "choice=value": shown only while that choice has that value. A box that
     # means nothing for the answer picked is a box somebody fills in anyway.
     only_when: str = ""
+    # Nothing works until this is filled in. Drawn beside the label, so a form
+    # of forty boxes says which one matters. It labels; the task still checks.
+    required: bool = False
 
     def saved_default(self) -> Any:
         """What this option starts as: the saved setting, or the plain default.
@@ -93,7 +96,7 @@ class Option:
                 "default": self.saved_default(), "help": self.help,
                 "group": self.group, "advanced": self.advanced,
                 "setting": self.setting, "needs_off": self.needs_off,
-                "only_when": self.only_when}
+                "only_when": self.only_when, "required": self.required}
 
 
 @dataclass
