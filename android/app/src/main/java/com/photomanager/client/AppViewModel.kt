@@ -348,7 +348,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val said = Link.whoIsAt(http, url)
                 if (said == null) { say("Nothing answered at $url."); return@launch }
                 if (said.str("app") != "photo-manager") {
-                    say("Something answered there, but it is not a Photo Manager.")
+                    say("Something answered there, but it is not a Gallery Manager.")
                     return@launch
                 }
                 val id = said.str("id")

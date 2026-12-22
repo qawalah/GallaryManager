@@ -228,7 +228,7 @@ private fun ServerRow(
                     Icon(Icons.Filled.Delete, contentDescription = "Forget this one")
                 }
             }
-            if (server.release.isNotBlank()) Line("Photo Manager ${server.release}")
+            if (server.release.isNotBlank()) Line("Gallery Manager ${server.release}")
             // Every way in, which one is carrying the connection, and how quick it was.
             server.ways.forEach { a ->
                 val p = probes[a]
