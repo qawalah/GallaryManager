@@ -94,7 +94,9 @@ tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,
                  merge_wording.py (an exported wording.json into app/tasks)
 tests/           about 2,680 unittest tests in 91 modules; fixtures/ committed
-docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned)
+docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned),
+                 AUDIT.md (the December 2026 baseline: bugs by id, first-time
+                 user, leaner suggestions; full reports in audit/)
 PRODUCT.md       who the app is for, what it promises, voice and accessibility
                  target (read before design work; /impeccable reads it)
 DESIGN.md        the visual system as tokens and rules (4.0, the catalogue);
