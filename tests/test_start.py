@@ -71,6 +71,12 @@ class WhatItOffers(Fresh):
         self.assertTrue(self.status()["phone"]["findable"])
         self.assertFalse(self.status(port=8080)["phone"]["findable"])
 
+    def test_the_windows_firewall_is_mentioned_on_windows_only(self):
+        with mock.patch.dict(os.environ, {"PM_DESKTOP": "1"}):
+            for windows in (True, False):
+                with mock.patch("core.desktop.windows", lambda: windows):
+                    self.assertIs(self.status()["phone"]["firewall"], windows)
+
     def test_everything_that_can_wait_opens_a_tool_that_exists(self):
         self.assertEqual(len(self.status()["later"]), len(start.LATER))
 

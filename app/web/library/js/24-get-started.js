@@ -80,7 +80,7 @@ function startPhone(){
       ${p.findable ? `<li>${esc(say("startFind", {name: p.name}))}</li>` : ""}
       <li>${esc(at ? say(p.findable ? "startOrType" : "startType", {at}) : S.startNoAddress)}</li>
       ${START.password.on ? `<li>${esc(S.startSame)}</li>` : ""}</ol>
-    ${START.desktop ? `<div class="note">${esc(S.startFirewall)}</div>` : ""}
+    ${p.firewall ? `<div class="note">${esc(S.startFirewall)}</div>` : ""}
     <form class="startform" onsubmit="event.preventDefault(); startName()">
       <label for="startname">Name shown on the phone</label>
       <input type="text" id="startname" maxlength="60" value="${esc(p.name)}">

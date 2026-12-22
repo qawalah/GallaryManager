@@ -105,6 +105,8 @@ def status(roots: list, port: int, public_port: int,
             # one it was opened at. A PC opens its page on 127.0.0.1, which is
             # no use to a phone, so there the server says.
             "address": desktop.address(public_port, lan) if lan else "",
+            # Not every copy started as a program is on Windows.
+            "firewall": on_pc and desktop.windows(),
             # A mapped port means Docker's own network, and Docker does not
             # carry the phone's broadcast across it: only the address works.
             "findable": discovery.wanted() and port == public_port,
