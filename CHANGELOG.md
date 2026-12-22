@@ -3,6 +3,15 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.0.1 - 2026-12-22
+
+### Changed
+
+- **A new app icon.** One photo drawn up between two folders, on a paper
+  ground. It is on the page, the PC program, its shortcuts and the tray, with
+  a simpler drawing at the smallest sizes. The Android app (1.3.1) has it too,
+  and follows Android's themed icons.
+
 ## 4.0.0 - 2026-10-21
 
 A new look: the page is printed like an exhibition catalogue, with the

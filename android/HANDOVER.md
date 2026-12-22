@@ -41,9 +41,9 @@ NAS) and is **not** in this repo.
 | | |
 |---|---|
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `130` |
-| `versionName` | `1.3.0` |
-| APK name | `PhotoManager-1.3.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-1.3.0.apk` |
+| `versionCode` | `131` |
+| `versionName` | `1.3.1` |
+| APK name | `PhotoManager-1.3.1-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-1.3.1.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
