@@ -34,6 +34,7 @@ import os
 
 from app.registry import Choice, Flag, Folder, Plan, Result, Row, Task, register
 from core import demo, demoart, settings as S
+from core.paths import under
 
 # Which Setup boxes the sample borrows, and what it puts in each.
 TREES = [("library", demo.LIBRARY), ("raw", demo.RAWTREE),
@@ -149,10 +150,13 @@ def _point_at(root: str, size: str = "full") -> None:
     saved = S.load()
     # Pointed at the sample already: what is in the boxes is the sample's, and
     # writing that down would lose the real folders for good.
-    lib, old = str(saved["library"] or ""), str(saved["demo_folder"] or "")
-    borrowed = old and lib == os.path.join(old, demo.LIBRARY)
-    was = (borrowed and _stashed()) or {key: str(saved[key] or "")
-                         for key in [k for k, _rel in TREES] + ["people_tags"]}
+    # Asked of each box: one of them may have been given a folder since.
+    old = str(saved["demo_folder"] or "")
+    kept = _stashed()
+    was = {key: kept.get(key, "") if _on_sample(saved[key], old)
+           else str(saved[key] or "") for key, _rel in TREES}
+    was["people_tags"] = kept.get("people_tags", "") if kept \
+        else str(saved["people_tags"] or "")
     people = ", ".join(demoart.WHO) if size == "full" else ""
     S.save({"demo_folder": root, "demo_stash": json.dumps(was),
             "people_tags": people or was.get("people_tags", ""),
@@ -165,10 +169,37 @@ def _hand_back() -> list:
     if not was:
         S.save({"demo_folder": "", "demo_stash": ""})
         return []
+    saved = S.load()
+    old = str(saved["demo_folder"] or "")
+    mine = {key: was.get(key, "") for key, _rel in TREES
+            if _on_sample(saved[key], old)}
     S.save({"demo_folder": "", "demo_stash": "",
-            "people_tags": was.get("people_tags", str(S.load()["people_tags"] or "")),
-            **{key: was.get(key, "") for key, _rel in TREES}})
-    return [key for key, _rel in TREES if was.get(key)]
+            "people_tags": was.get("people_tags", str(saved["people_tags"] or "")),
+            **mine})
+    return [key for key, folder in mine.items() if folder]
+
+
+def _on_sample(folder, sample: str) -> bool:
+    return bool(sample and str(folder or "").strip()
+                and under(str(folder), sample))
+
+
+def leaving(values: dict) -> dict:
+    """What Setup is about to save, once the library is your own again: every
+    other box still on the sample goes back to what it was before it."""
+    saved = S.load()
+    old = str(saved["demo_folder"] or "")
+    library = str(values.get("library") or "").strip()
+    if not old or not library or _on_sample(library, old) \
+            or not _on_sample(saved["library"], old):
+        return values
+    was = _stashed()
+    out = dict(values, demo_stash="",
+               people_tags=was.get("people_tags", ""))
+    for key, _rel in TREES:
+        if _on_sample(values.get(key, saved[key]), old):
+            out[key] = was.get(key, "")
+    return out
 
 
 def apply(plan: Plan, progress=None, cancelled=None) -> Result:

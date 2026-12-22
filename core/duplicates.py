@@ -240,6 +240,16 @@ def rank_in(path: str, prefer) -> int:
     return len(prefer or [])
 
 
+def waiting(path: str) -> bool:
+    """In the Inbox, when that is a folder of its own inside the library."""
+    from . import settings
+    from .paths import under
+    saved = settings.load()
+    inbox, library = (str(saved[k] or "").strip() for k in ("inbox", "library"))
+    return bool(inbox and library and not under(library, inbox)
+                and under(path, inbox))
+
+
 def _score(c: Copy, rule: str = "smart", prefer=None) -> tuple:
     """Lower sorts first, and first is kept. Every part of this is on purpose.
 
@@ -259,7 +269,9 @@ def _score(c: Copy, rule: str = "smart", prefer=None) -> tuple:
     """
     lowered = c.path.lower()
     put_aside = 1 if any(bit in lowered for bit in PUT_ASIDE) else 0
-    first = (put_aside, rank_in(c.path, prefer))
+    # Then a photo still waiting in the Inbox, which would otherwise be kept
+    # while the filed one went.
+    first = (put_aside, rank_in(c.path, prefer), 1 if waiting(c.path) else 0)
     if rule == "shallowest":
         rest = (depth_of(c.path), c.mtime)
     elif rule == "deepest":
@@ -295,6 +307,8 @@ def kept_because(keep: Copy, others, rule: str = "smart", prefer=None) -> str:
     aside = [c for c in others if any(b in c.path.lower() for b in PUT_ASIDE)]
     if aside and not any(b in keep.path.lower() for b in PUT_ASIDE):
         return "the other copy is already moved aside"
+    if not waiting(keep.path) and any(waiting(c.path) for c in others):
+        return "the other copy is still in the Inbox"
     if rule in ("smart", "priority") and keep.marked is False \
             and any(c.marked for c in others):
         return "the others are named like copies"

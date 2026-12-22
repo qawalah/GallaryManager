@@ -56,9 +56,9 @@ from app.registry import (Choice, Flag, Folder, Number, Option, Pattern, Plan,
 from core import moves
 from core import naming, places, shoots, video, walk
 from core import settings as _S
-from core.pairs import Claims, build_index, find_partner, why_left
+from core.pairs import Claims, base_name, build_index, find_partner, why_left
 from core.paths import (common_root, companions, developed_beside,
-                        preview_for,
+                        preview_for, same_content,
                         developed_name, developed_target, ensure_folder, mirror,
                         Claimed, number_together, relative_under, skip_folder,
                         tidy_empty_folders, roots_of, under, without_nested)
@@ -195,6 +195,31 @@ def opens_with() -> dict:
     saved = _S.load()
     return {"folder": str(saved["inbox"]).strip(),
             "into": str(saved["library"]).strip()}
+
+
+class _Exports:
+    """What waits in the Inbox as a finished edit rather than a new photo.
+
+    One Setup folder is both the Inbox and where Lightroom's exports arrive.
+    Sorted as a new photo, an export became a second one of its original, and
+    File developed never found it. Asked only when a develop tree is set."""
+
+    def __init__(self, scan: str, todo: list):
+        saved = _S.load()
+        library = str(saved["library"] or "").strip()
+        self.scan, self.index = scan, None
+        if (_in_inbox(scan) and str(saved["develop"] or "").strip()
+                and library and os.path.isdir(library)):
+            names = {base_name(t[0]) for t in todo if t[1] != "raw"}
+            files = [f for f in walk.walk(library).files if not under(f, scan)]
+            self.index = build_index(files, want=("jpeg", "image"), names=names)
+
+    def of(self, path: str, cap) -> str:
+        if self.index is None or not cap.taken:
+            return ""
+        m = find_partner(path, cap, self.index)
+        return m.jpeg if m.jpeg and m.confident \
+            and not same_content(path, m.jpeg) else ""
 
 
 def plan(opts, progress=None) -> Plan:
@@ -478,7 +503,13 @@ def plan(opts, progress=None) -> Plan:
     spans = (naming.shoots_of([t[2].taken for t in todo],
                               float(opts.get("range_gap_hours") or 24))
              if naming.needs_range(pattern) else {})
+    exports = _Exports(scan, todo)
     for path, k, cap, where in todo:
+        edit_of = exports.of(path, cap) if k != "raw" else ""
+        if edit_of:
+            p.skipped.append((path, f"looks like a finished edit of {edit_of}. "
+                                    f"File developed puts it beside that photo"))
+            continue
         rel = folder_for(cap.taken, shape, starts_on, where, pattern,
                          getattr(cap, "model", "") or "",
                          getattr(cap, "lens", "") or "",

@@ -271,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not plan.rows:
         print("\n  Nothing to do.\n")
-        return 0
+        return 1 if plan.errors else 0
 
     print(f"\n  Applying to {len(plan.rows)} item(s)...")
     began = time.time()

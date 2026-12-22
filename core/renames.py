@@ -36,6 +36,7 @@ import os
 import re
 import shutil
 
+from . import exclude
 from . import settings as S
 from .paths import companions, developed_beside, mirror, relative_under, skip_folder, under
 from .photo import kind
@@ -64,22 +65,25 @@ def _readable(where: str) -> list:
         return []
 
 
-def _walk(root: str, depth: int, out: list, level: int = 1) -> None:
+def _walk(root: str, depth: int, out: list, level: int = 1, skip=()) -> None:
     """Folders below `root`, breadth kept in reading order, down to `depth`."""
     for name in _readable(root):
         if name.startswith(HIDDEN_START) or skip_folder(name):
             continue
         here = os.path.join(root, name)
+        if skip and exclude.blocks(here, skip):
+            continue
         if len(out) >= CAP:
             return
         out.append({"path": here, "name": name, "depth": level,
                     "parent": root, "kind": "folder",
                     "holds": len(_readable(here))})
         if depth <= 0 or level < depth:
-            _walk(here, depth, out, level + 1)
+            _walk(here, depth, out, level + 1, skip)
 
 
-def listing(folder: str, depth: int = 1, picked=None, start: int = 0) -> dict:
+def listing(folder: str, depth: int = 1, picked=None, start: int = 0,
+            skip=()) -> dict:
     """The rows for the table.
 
     `picked` is what you had selected in the file manager - the whole point of
@@ -109,7 +113,7 @@ def listing(folder: str, depth: int = 1, picked=None, start: int = 0) -> dict:
                              "depth": 0, "parent": os.path.dirname(one),
                              "kind": "folder", "holds": len(_readable(one))})
                 if depth != 1 or start:
-                    _walk(one, 0 if depth == 0 else depth - 1 + start, rows, 1)
+                    _walk(one, 0 if depth == 0 else depth - 1 + start, rows, 1, skip)
             else:
                 rows.append({"path": one, "name": os.path.basename(one),
                              "depth": 0, "parent": os.path.dirname(one),
@@ -117,7 +121,7 @@ def listing(folder: str, depth: int = 1, picked=None, start: int = 0) -> dict:
     else:
         if not os.path.isdir(folder):
             raise Refused(f"There is no folder at {folder}")
-        _walk(folder, depth + start if depth else 0, rows)
+        _walk(folder, depth + start if depth else 0, rows, skip=skip)
     if start:
         # Thrown away AFTER the walk rather than skipped during it, because the
         # walk is what knows how deep each row is - and the depths that are kept

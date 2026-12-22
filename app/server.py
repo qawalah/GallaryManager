@@ -1963,7 +1963,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 return self._json(filesops.entries(
                     wanted, hidden=(q.get("hidden") or [""])[0] == "1",
-                    deep=(q.get("deep") or [""])[0] == "1"))
+                    deep=(q.get("deep") or [""])[0] == "1",
+                    skip=R.Folders.chosen((q.get("skip") or [""])[0])))
             except filesops.Refused as exc:
                 return self._json({"error": str(exc)}, 404)
             except OSError as exc:
@@ -2027,7 +2028,9 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 start = 0
             try:
-                return self._json(renames.listing(wanted, depth, picked, start))
+                return self._json(renames.listing(
+                    wanted, depth, picked, start,
+                    skip=R.Folders.chosen((q.get("skip") or [""])[0])))
             except renames.Refused as exc:
                 return self._json({"error": str(exc)}, 404)
         if route == "/api/folder-size":
@@ -3173,6 +3176,9 @@ def index_loop(every: int = 60, glance: float = 2.0) -> None:
             INDEX_DUE.clear()
 
 
+SETUP_SAVED = threading.Event()      # read the library again, not in five minutes
+
+
 def follow_setup() -> None:
     """Setup has just been saved: let the index catch up at once."""
     from core import catalogue as _cat
@@ -3180,6 +3186,8 @@ def follow_setup() -> None:
     roots = _cat.wanted_roots()
     if roots and not cat.busy():
         cat.let_go(roots)
+    # Skip everywhere may have changed too. Reading again opens no files.
+    SETUP_SAVED.set()
     INDEX_NUDGE.set()
 
 
@@ -3221,8 +3229,9 @@ def look_at_index(due: bool) -> str:
     # stale for those, so every INDEX_REWALK it walks the library anyway. A
     # walk over an unchanged library opens no files and writes nothing.
     overdue = time.time() - float(cat.when or 0) >= INDEX_REWALK
-    if moved or cat.unread or (due and (cat.stale or not cat.files or overdue)):
+    if moved or cat.unread or SETUP_SAVED.is_set() or (due and (cat.stale or not cat.files or overdue)):
         if cat.start(roots):
+            SETUP_SAVED.clear()
             # Warmed on a thread of its own so the loop is free to notice the
             # library moving again while this pass is still reading.
             threading.Thread(target=lambda: warm_newest(cat, cat.wait()),

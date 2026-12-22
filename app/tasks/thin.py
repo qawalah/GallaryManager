@@ -34,7 +34,7 @@ import shutil
 
 from app.grouping import sets_for
 from app.registry import Flag, Folder, Plan, Result, Row, Task, register
-from app.tasks.cull import _changed_since
+from app.tasks.cull import _changed_since, in_a_pile, raw_beside
 from core import moves
 from core import facts
 from core import walk
@@ -92,6 +92,9 @@ def keeper(members, rated: dict):
 def plan(opts, progress=None) -> Plan:
     p = Plan(task="thin")
     scan = opts["folder"]
+    p.blocked = in_a_pile(scan)
+    if p.blocked:
+        return p
     raw_root = (opts.get("raw") or "").strip()
     preview_root = (opts.get("previews") or "").strip()
     # Only a refusal when another tree is actually going to be
@@ -170,6 +173,9 @@ def plan(opts, progress=None) -> Plan:
                 batch.append(("preview", prev, preview_root))
                 batch += [("sidecar", side, preview_root)
                           for side in companions(prev)]
+            for raw in raw_beside(m.path):
+                batch.append(("RAW", raw, library))
+                batch += [("sidecar", side, library) for side in companions(raw)]
             if raw_index is not None:
                 found_raw = find_partner(m.path, read_capture(m.path), raw_index)
                 stays = why_left(found_raw, claims.others(
@@ -185,9 +191,11 @@ def plan(opts, progress=None) -> Plan:
                                       f"its RAW is ambiguous - {found_raw.how}, so "
                                       f"the RAW file was left where it is"))
 
+            seen: set = set()
             for what, target, root in batch:
-                if not target or not os.path.isfile(target):
+                if not target or target in seen or not os.path.isfile(target):
                     continue
+                seen.add(target)
                 size = os.path.getsize(target)
                 bytes_moved += size
                 away = _aside(target, root)
@@ -222,7 +230,7 @@ def plan(opts, progress=None) -> Plan:
                    "already treats as standing for the set.")
     if not raw_root:
         p.notes.append("No RAW tree was given, so the RAW files of the spare frames "
-                       "stay where they are - and the library will then have three "
+                       "stay where they are unless they are in the same folder - and the library will then have three "
                        "RAW files for one JPEG. Fill it in, or run Re-mirror after.")
     if not preview_root:
         p.notes.append("No previews tree was given. Any preview of a spare frame is "

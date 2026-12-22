@@ -377,8 +377,12 @@ def look_apart(state: FolderState, library: str, raw_root: str,
         state.previews, state.preview_bytes = _count_and_size(
             mirror(folder, library, previews_root), ("jpeg", "image"))
     if rel:
-        state.culled, state.culled_bytes = _count_and_size(
-            os.path.join(library, CULLED, rel), ("jpeg", "image", "raw"))
+        # In every tree: a cull that moved RAW files only said 0 here.
+        for root in dict.fromkeys(r for r in (library, raw_root) if r):
+            files, size = _count_and_size(
+                os.path.join(root, CULLED, rel), ("jpeg", "image", "raw"))
+            state.culled += files
+            state.culled_bytes += size
     return state
 
 

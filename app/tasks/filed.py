@@ -36,7 +36,8 @@ from core import cleanup, moves, perms
 from core import ledger, renames, walk
 from core import settings as S
 from core.pairs import build_index, find_partner, identity
-from core.paths import already_at, anchor_for, ensure_folder, safe_target, under
+from core.paths import (already_at, anchor_for, companions, ensure_folder,
+                        numbered, safe_target, under)
 from core.photo import kind, read_capture
 
 WHERE = [
@@ -121,6 +122,7 @@ def plan(opts, progress=None) -> Plan:
 
     filed = lost = ambiguous = again = unsure = 0
     marks = []
+    spoken: set = set()                # names given out already in this run
     for path in sorted(exports.files):
         if kind(path) not in ("jpeg", "image"):
             continue
@@ -172,7 +174,13 @@ def plan(opts, progress=None) -> Plan:
         # this photograph again after more editing. Both are kept - the newer
         # one lands numbered - but the plan has to say so, or it shows a name
         # and writes another one.
-        second = os.path.isfile(target)
+        second = os.path.isfile(target) or os.path.normcase(target) in spoken
+        stem, ext = os.path.splitext(target)
+        n = 0
+        while os.path.exists(target) or os.path.normcase(target) in spoken:
+            n += 1
+            target = numbered(stem, n, ext)
+        spoken.add(os.path.normcase(target))
         filed += 1
         marks.append({"key": ledger.key(identity(cap, path)),
                       "name": os.path.basename(path),
@@ -191,6 +199,16 @@ def plan(opts, progress=None) -> Plan:
                       "replaced" if second else ""),
             data={"from": path, "to": target,
                   "mark": marks[-1] if marks else None}))
+        # What the editor wrote about it, which stayed in the Inbox for good.
+        for side in companions(path):
+            to = (target if side.startswith(path) else os.path.splitext(target)[0]) \
+                + os.path.splitext(side)[1]
+            if not os.path.exists(to) and os.path.normcase(to) not in spoken:
+                spoken.add(os.path.normcase(to))
+                p.rows.append(Row(
+                    what="sidecar", name=os.path.basename(side), source=side,
+                    target=to, detail=f"goes with {os.path.basename(target)}",
+                    data={"from": side, "to": to, "with": path}))
 
     # Only the rows that file something count as "File". The others take a copy
     # the sync brought back out of the export folder, and calling those filed
@@ -259,6 +277,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
     keep = bool(plan.opts.get("keep_exports", False))
     marks = []
+    stayed: set = set()
     for i, row in enumerate(plan.rows, 1):
         if cancelled and cancelled():
             result.cancelled = True
@@ -266,6 +285,8 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         status = "OK"
         try:
             src, dst = row.data["from"], row.data["to"]
+            if row.data.get("with") in stayed:
+                raise RuntimeError("its photo stayed, so it stays with it")
             if not os.path.isfile(src):
                 raise FileNotFoundError("it is no longer there")
             if row.data.get("drop"):
@@ -306,6 +327,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 marks.append(dict(row.data["mark"], filed=dst))
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
+            stayed.add(row.source)
             status = result.blame(row.name, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)
@@ -318,7 +340,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         S.save({"ignore": ", ".join(
             [x for x in [str(S.load()["ignore"] or "").strip().strip(",")] if x]
             + [name])})
-    result.stats = [("Filed", f"{result.done:,}"),
+    result.stats = [("Filed", f"{len(marks):,}"),
                     ("Recorded as developed", f"{written:,}"),
                     ("Failed", f"{result.failed:,}")]
     result.close(

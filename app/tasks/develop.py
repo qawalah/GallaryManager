@@ -28,6 +28,7 @@ library still holds.
 from __future__ import annotations
 
 import os
+import shutil
 
 from app.grouping import sets_for
 from app.registry import (Choice, Flag, Folder, Folders, Number, Option, Plan, Result, Row,
@@ -36,6 +37,7 @@ from core import exclude, meter, moves
 from core import perms
 from core import labels as L
 from core import facts, ledger, sent, tags, walk
+from core.exifwrite import rejected
 from core.filesops import _raws_beside
 from core.pairs import Match, build_index, find_partner, identity
 from core.paths import (mirror_anchor, ensure_folder, mirror,
@@ -79,6 +81,61 @@ def _shot_key(path: str) -> tuple:
     JPEG and the negative sent beside it share one."""
     return (os.path.normcase(os.path.dirname(path)),
             os.path.splitext(os.path.basename(path))[0].lower())
+
+
+def _follow_their_photo(p, was_sent) -> tuple:
+    """A photo moved in the library since it was sent: its copy moves too.
+
+    Sending it again and taking the old copy back re-synced a whole tablet
+    after every sort, and a copy already worked on stayed behind while the
+    photo went out a second time. Returns the rows changed and their size."""
+    waiting: dict = {}
+    for row in p.rows:
+        if row.data.get("action") == "copy":
+            waiting.setdefault(row.name.lower(), []).append(row)
+    if not waiting:
+        return [], 0
+
+    def match(copy, mtime):
+        for row in waiting.get(os.path.basename(copy).lower(), []):
+            try:
+                st = os.stat(row.source)
+            except OSError:
+                continue
+            if abs(st.st_mtime - mtime) < 2 and row.data["action"] == "copy":
+                return row
+        return None
+
+    done, size, spent = [], 0, set()
+
+    def move(row, copy, instead):
+        nonlocal size
+        size += row.size or 0
+        row.what, row.detail = "move", "its photo has moved in the library"
+        row.cells = [row.cells[0], row.detail, "the copy already there", ""]
+        row.data = {"action": "move", "from": copy, "to": row.target,
+                    "photo": row.source, "instead": instead}
+        done.append(row)
+
+    for row in [r for r in p.rows if r.data.get("action") == "remove"]:
+        found = match(row.source, row.data["stamp"][1] / 1e9)
+        if found is not None and found.size == row.size:
+            move(found, row.source, True)
+            spent.add(id(row))
+    p.rows[:] = [r for r in p.rows if id(r) not in spent]
+    kept = []
+    for path, why in p.skipped:
+        entry = was_sent.get(os.path.normcase(os.path.abspath(path)))
+        found = None
+        if isinstance(entry, list) and len(entry) == 3 \
+                and not os.path.isfile(str(entry[2])):
+            found = match(path, entry[1] / 1e9)
+        if found is None:
+            kept.append((path, why))
+        else:
+            move(found, path, False)
+    p.skipped[:] = kept
+    return done, size
 
 
 def plan(opts, progress=None) -> Plan:
@@ -209,7 +266,8 @@ def plan(opts, progress=None) -> Plan:
             s = sets.set_of(path)
             if s and s.representative.path != path:
                 stars = facts_for.stars(s.representative.path)
-        if not stars and not take_for_tag and mine is None:
+        if not stars and not take_for_tag and mine is None \
+                and (0 not in (raw_at, jpeg_at) or rejected(path)):
             unrated += 1
             continue
         stars = stars or 0
@@ -369,6 +427,13 @@ def plan(opts, progress=None) -> Plan:
                        "taken back off the tablet", _mb(size)],
                 data={"action": "remove", "from": path,
                       "stamp": [st.st_size, st.st_mtime_ns]}))
+        followed, size = _follow_their_photo(p, was_sent)
+        sending -= len(followed)
+        bytes_out -= size
+        gone = [r for r in followed if r.data.get("instead")]
+        taken -= len(gone)
+        freed -= sum(r.size for r in gone)
+        left -= len(followed) - len(gone)
 
     facts_for.save()
     p.columns = ["Photograph", "Rating", "Why it is going", "Which file", "Size"]
@@ -504,7 +569,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.details.append(plan.blocked)
         return result
 
-    copied = taken = recorded = 0
+    copied = taken = recorded = followed = 0
     touched: set = set()
     copies: list = []
     gone_now: list = []
@@ -536,6 +601,16 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 perms.like(landed, src)
                 copies.append((landed, src))
                 copied += 1
+            elif row.data["action"] == "move":
+                old, new = row.data["from"], row.data["to"]
+                if os.path.exists(new):
+                    raise FileExistsError("something is there already")
+                ensure_folder(os.path.dirname(new))
+                shutil.move(old, new)
+                perms.like(new, row.data["photo"])
+                sent.moved(old, new, row.data["photo"])
+                touched.add(os.path.dirname(old))
+                followed += 1
             else:
                 gone = row.data["from"]
                 if os.path.isfile(gone):
@@ -560,6 +635,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     removed = tidy_empty_folders(touched, stop_at=roots_of(plan.opts))
     result.stats = [("Sent to develop", f"{copied:,}"),
                     ("Found done and recorded", f"{recorded:,}"),
+                    ("Moved with their photo", f"{followed:,}"),
                     ("Taken back", f"{taken:,}"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]

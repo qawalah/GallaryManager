@@ -35,13 +35,14 @@ from core import moves
 from core import walk
 from core.exifwrite import rating_of
 from core import facts
+from core.filesops import _raws_beside
 from core.pairs import Claims, build_index, find_partner, why_left
-from core.paths import (mirror_anchor, CULLED, companions, ensure_folder, mirror, preview_for,
+from core.paths import (OURS, mirror_anchor, CULLED, companions, ensure_folder, mirror, preview_for,
                         relative_under, tidy_empty_folders, roots_of, under)
 from core.photo import kind, read_capture
 
 NEVER = -1
-RATED = [(NEVER, "None"), (0, "Rated 0 stars"), (1, "Rated 1 star or fewer"),
+RATED = [(NEVER, "None"), (0, "Rated 0 stars, which is none"), (1, "Rated 1 star or fewer"),
          (2, "Rated 2 stars or fewer"), (3, "Rated 3 stars or fewer"),
          (4, "Rated 4 stars or fewer"), (5, "Every rated one")]
 
@@ -65,9 +66,38 @@ def _aside(path: str, tree_root: str) -> str:
     return os.path.join(tree_root, CULLED, rel)
 
 
+def in_a_pile(folder: str) -> str:
+    """Why nothing is put aside from here, or "": a pile inside a pile is one
+    nobody finds again."""
+    parts = os.path.abspath(str(folder or "")).lower().split(os.sep)
+    if any(p in OURS for p in parts):
+        return ("This folder is already moved aside. Choose one outside it, or "
+                "empty it with Clean up.")
+    return ""
+
+
+def raw_beside(path: str, stays=lambda other: True) -> list:
+    """The RAW files in the photo's own folder, when they go with it: not while
+    another photo of that name stays there."""
+    raws = _raws_beside(path)
+    if not raws:
+        return []
+    folder, name = os.path.split(path)
+    stem = os.path.normcase(os.path.splitext(name)[0])
+    for other in os.listdir(folder):
+        full = os.path.join(folder, other)
+        if other != name and kind(other) in ("jpeg", "image") and stays(full) \
+                and os.path.normcase(os.path.splitext(other)[0]) == stem:
+            return []
+    return raws
+
+
 def plan(opts) -> Plan:
     p = Plan(task="cull")
     scan = opts["folder"]
+    p.blocked = in_a_pile(scan)
+    if p.blocked:
+        return p
     raw_root = (opts.get("raw") or "").strip()
     preview_root = (opts.get("previews") or "").strip()
     # Only a refusal when another tree is actually going to be
@@ -189,6 +219,14 @@ def plan(opts) -> Plan:
                 batch.append(("preview", prev, preview_root))
                 batch += [("sidecar", side, preview_root)
                           for side in companions(prev)]
+        if cull_raw:
+            for raw in raw_beside(path, lambda other: not
+                                  0 < (facts_for.stars(other) or 0) <= raw_at):
+                if os.path.normcase(raw) not in seen_raws:
+                    seen_raws.add(os.path.normcase(raw))
+                    batch.append(("RAW", raw, library))
+                    batch += [("sidecar", side, library)
+                              for side in companions(raw)]
         if cull_raw and raw_index is not None:
             m = find_partner(path, facts_for.capture(path), raw_index)
             stays = why_left(m, [
@@ -209,7 +247,8 @@ def plan(opts) -> Plan:
 
         before = len(p.rows)
         for what, target, root in batch:
-            if not target or not os.path.isfile(target):
+            if not target or not os.path.isfile(target) \
+                    or any(r.source == target for r in p.rows[before:]):
                 continue
             size = os.path.getsize(target)
             bytes_moved += size
@@ -255,6 +294,9 @@ def plan(opts) -> Plan:
         ("Folders unreadable", f"{len(p.errors):,}"),
     ]
 
+    if raw_at >= 0 and raw_index is None:
+        p.notes.append("No RAW tree is set, so only RAW files in the same folder "
+                       "as their photo were looked at.")
     p.notes.append("Nothing is deleted. Everything moves into a _Culled folder inside "
                    "its own tree, keeping its position, so putting one back is a move.")
     p.notes.append("The rating is read from the library, not from the previews - run "

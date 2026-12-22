@@ -371,6 +371,8 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
     result.close(
+        "Each video is in the folder of the video tree that matches its photos."
+        if plan.task != "videos" else
         "The library is photos now. The video tree beside it has the same "
         "shape, so a shoot's videos are in the folder that matches it.")
     return result

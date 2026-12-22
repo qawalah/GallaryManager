@@ -200,6 +200,32 @@ def write(flows: list) -> bool:
         return False
 
 
+def moved_house(trees: dict) -> int:
+    """Setup's folders have changed: a step that names the old one follows.
+
+    `trees` is {tree: (what it was, what it is)}. A ready-made flow has the
+    folders of the day it was added written into its steps, and went on sorting
+    the old Inbox into the old library."""
+    new = {os.path.normpath(str(was)): str(now) for was, now in trees.values()
+           if str(was or "").strip() and str(now or "").strip() and was != now}
+    if not new:
+        return 0
+    flows, n = read(), 0
+    for flow in flows:
+        for step in flow.steps:
+            for name, value in (step.opts or {}).items():
+                if not isinstance(value, str) or not value.strip():
+                    continue
+                lines = [new.get(os.path.normpath(line.strip()), line)
+                         for line in value.splitlines()]
+                if lines != value.splitlines():
+                    step.opts[name] = "\n".join(lines)
+                    n += 1
+    if n:
+        write(flows)
+    return n
+
+
 def stamp() -> str:
     """Which version of the flows file this is, so two tabs cannot save over
     each other without either being told."""

@@ -50,6 +50,18 @@ def record(copies, gone=()) -> None:
         store.write_text(path, json.dumps(all_of_it, indent=0))
 
 
+def moved(old: str, new: str, original: str) -> None:
+    """A copy now at `new`. What was sent is kept as it was, so a copy that has
+    been worked on is still known to have been."""
+    path = store.store_path(FILE)
+    with store.locked(path):
+        all_of_it = read()
+        entry = all_of_it.pop(_key(old), None)
+        if isinstance(entry, list) and len(entry) == 3:
+            all_of_it[_key(new)] = [entry[0], entry[1], original]
+            store.write_text(path, json.dumps(all_of_it, indent=0))
+
+
 class Originals:
     """The files in the library and the RAW tree, by name and date, read once
     and only if something has to be looked for."""

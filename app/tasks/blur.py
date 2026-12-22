@@ -98,6 +98,10 @@ def plan(opts, progress=None) -> Plan:
     if not os.path.isdir(scan):
         p.blocked = f"There is no folder at {scan}"
         return p
+    from app.tasks.cull import in_a_pile, raw_beside
+    p.blocked = in_a_pile(scan) if str(opts.get("do") or "") == "aside" else ""
+    if p.blocked:
+        return p
     try:
         import PIL  # noqa: F401
     except ImportError:
@@ -124,19 +128,28 @@ def plan(opts, progress=None) -> Plan:
         s = reader._field(path, "sharp", sharpness)
         if s is not None:
             scores[path] = float(s)
-    reader.save()
 
     by_folder: dict = {}
     for path, s in scores.items():
         by_folder.setdefault(os.path.dirname(path), []).append(s)
+    # What an earlier run moved aside still counts towards what is usual here.
+    # Without it the middle rose each time, and every run took a few more.
+    from core import settings as _S
+    home = str(_S.load()["library"] or "").strip()
+    library = home if home and under(scan, home) else scan
+    for folder, seen in by_folder.items():
+        pile = _aside(folder, library) if folder != library else ""
+        for name in (sorted(os.listdir(pile)) if pile and os.path.isdir(pile) else ()):
+            if kind(name) == "jpeg":
+                s = reader._field(os.path.join(pile, name), "sharp", sharpness)
+                if s is not None:
+                    seen.append(float(s))
+    reader.save()
     typical = {k: statistics.median(v) for k, v in by_folder.items() if len(v) >= 5}
 
     # Put aside at the same position in each tree - measured from the LIBRARY,
     # not from the folder checked, or a shoot's _Culled would be built inside
     # the shoot rather than at the top of the tree where the cull puts it.
-    from core import settings as _S
-    home = str(_S.load()["library"] or "").strip()
-    library = home if home and under(scan, home) else scan
     raw_root = str(opts.get("raw") or "").strip()
     prev_root = str(opts.get("previews") or "").strip()
     raw_index = None
@@ -179,6 +192,9 @@ def plan(opts, progress=None) -> Plan:
             prev = preview_for(path, library, prev_root)
             batch += [("preview", prev, prev_root)]
             batch += [("sidecar", side, prev_root) for side in companions(prev)]
+        for raw in raw_beside(path):
+            batch += [("RAW", raw, library)]
+            batch += [("sidecar", side, library) for side in companions(raw)]
         if raw_index is not None:
             m = find_partner(path, reader.capture(path), raw_index)
             stays = why_left(m, claims.others(m.jpeg, path)) if m.jpeg else ""
@@ -189,7 +205,8 @@ def plan(opts, progress=None) -> Plan:
                 batch += [("sidecar", side, raw_root) for side in companions(m.jpeg)]
         before = len(p.rows)
         for what, target, root in batch:
-            if not target or not os.path.isfile(target) or not under(target, root):
+            if not target or not os.path.isfile(target) or not under(target, root) \
+                    or any(r.source == target for r in p.rows[before:]):
                 continue
             size = os.path.getsize(target)
             p.rows.append(Row(

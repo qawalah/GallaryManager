@@ -99,13 +99,14 @@ def mirror_anchor(given: str, scanned: str, into: str) -> tuple[str, str]:
     anchor, guessed = anchor_for(given, scanned)
     if not guessed or not str(into or "").strip():
         return anchor, ""
+    if not str(scanned or "").strip():
+        return anchor, "No folder is chosen, and Setup has no library."
     return anchor, (
         f"Nothing says which tree {scanned} belongs to, so its position would be "
         f"measured from the folder itself - and every photo would land "
         f"directly in the top of {into}, flat, mixed in with every other shoot. "
-        f"It would look like it worked. Fill in the library on the Setup tab, or "
-        f"type it into 'The library (the anchor)' below, and it will mirror "
-        f"properly.")
+        f"It would look like it worked. Choose the "
+        f"library in Setup first: it is the anchor for the other trees.")
 
 
 def follow(picked: str, from_root: str, to_root: str) -> str:
@@ -420,9 +421,18 @@ def safe_target(path: str) -> str:
         return path
     stem, ext = os.path.splitext(path)
     n = 1
-    while os.path.exists(f"{stem}_{n}{ext}"):
+    while os.path.exists(numbered(stem, n, ext)):
         n += 1
-    return f"{stem}_{n}{ext}"
+    return numbered(stem, n, ext)
+
+
+def numbered(stem: str, n: int, ext: str) -> str:
+    """`stem_n.ext`, with a name that fills a whole 255 cut to leave room."""
+    folder, name = os.path.split(stem)
+    tail = f"_{n}{ext}"
+    while name and len((name + tail).encode("utf-8", "replace")) > 255:
+        name = name[:-1]
+    return os.path.join(folder, name + tail)
 
 
 def same_content(a: str, b: str) -> bool:

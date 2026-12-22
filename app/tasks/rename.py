@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import os
 
-from app.registry import Flag, Folder, Number, Plan, Result, Task, register
+from app.registry import Flag, Folder, Folders, Number, Plan, Result, Task, register
 from core import renames
 
 
@@ -41,7 +41,8 @@ def plan(opts) -> Plan:
     depth = int(1 if opts.get("depth") is None else opts["depth"])
     start = int(opts.get("start") or 0)
     try:
-        got = renames.listing(folder, depth, start=start)
+        got = renames.listing(folder, depth, start=start,
+                              skip=Folders.chosen(opts.get("skip_here")))
     except renames.Refused as exc:
         p.blocked = str(exc)
         return p

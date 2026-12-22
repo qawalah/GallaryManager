@@ -159,7 +159,11 @@ def copy_whole(source: str, target: str) -> None:
     A copy cut off half way, by a full disk or a share that went away, kept the
     file's own name, and the next run took it for the real one.
     """
-    tmp = f"{target}.{uuid.uuid4().hex[:8]}.part"
+    mark = f".{uuid.uuid4().hex[:8]}.part"
+    folder, name = os.path.split(target)
+    while len((name + mark).encode("utf-8", "replace")) > 255:
+        name = name[:-1]
+    tmp = os.path.join(folder, name + mark)
     try:
         shutil.copy2(source, tmp)
         if os.path.getsize(tmp) != os.path.getsize(source):
@@ -334,7 +338,34 @@ def note(result, source: str, target: str) -> None:
         return
 
 
-def can_put_back(moves) -> tuple:
+def taken_since(moves, later) -> dict:
+    """{which move: why not}, where a LATER run put another file at that place.
+
+    `later` is the runs since, oldest first. Once a pile is emptied the next
+    file of that name gets the same place in it, and undoing the old run moved
+    that one, to a folder it never came from."""
+    at = {}                                   # place now -> which move
+    for n, m in enumerate(moves or []):
+        if isinstance(m, (list, tuple)) and len(m) == 2:
+            at[str(m[1])] = n
+    no = {}
+    for run in later:
+        steps = [(str(m[0]), str(m[1])) for m in run.get("moves") or ()
+                 if isinstance(m, (list, tuple)) and len(m) == 2]
+        away = {a for a, _b in steps}
+        for was, now in steps:
+            if was in at:
+                at[now] = at.pop(was)
+            elif now in at and now not in away:
+                no[at.pop(now)] = (f"run #{int(run.get('no') or 0)} put another "
+                                   f"file there since")
+            else:
+                for place in [p for p in at if p.startswith(was + os.sep)]:
+                    at[now + place[len(was):]] = at.pop(place)
+    return no
+
+
+def can_put_back(moves, no=None) -> tuple:
     """(what can go back, in the order it would be done, and why the rest cannot).
 
     The refusals are the useful half: a file that is not where the run left it
@@ -343,7 +374,7 @@ def can_put_back(moves) -> tuple:
     """
     pairs = [[str(m[0]), str(m[1])] for m in moves or []
              if isinstance(m, (list, tuple)) and len(m) == 2]
-    no: dict = {}                              # which of them, and why not
+    no = dict(no or {})                        # which of them, and why not
     while True:
         good, refused, waits = _simulate(pairs, no)
         more = _left_with_its_photo(pairs, good, refused, no)
@@ -402,7 +433,7 @@ def _simulate(pairs, no) -> tuple:
         path = on_disk(path)
         if not path or path in will_go:
             return False
-        return path in will_be or os.path.exists(path)
+        return path in will_be or os.path.lexists(path)
 
     for n in range(len(pairs) - 1, -1, -1):
         source, target = pairs[n]
@@ -432,14 +463,15 @@ def _simulate(pairs, no) -> tuple:
     return good, refused, waits
 
 
-def put_back(moves, result=None, progress=None, cancelled=None, copies=()) -> dict:
+def put_back(moves, result=None, progress=None, cancelled=None, copies=(),
+             no=None) -> dict:
     """Move each file back to where it came from.
 
     Takes the run's own list, in the order the run made it, and works out the
     order to reverse it in - so every caller hands over the same thing and only
     one place knows that it has to be done backwards.
     """
-    good, refused = can_put_back(moves)
+    good, refused = can_put_back(moves, no)
     done, failed, stopped = 0, 0, False
     parked: list = []          # (the name it has for now, was at, its old name)
 

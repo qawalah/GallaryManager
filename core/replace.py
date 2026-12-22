@@ -87,7 +87,11 @@ def one_at_a_time(work):
 def write_over(path: str, data: bytes, suffix: str) -> None:
     """These bytes beside the file, then swapped in. Nothing is left beside it
     when that fails: a photo's folder is not where a half-written copy belongs."""
-    tmp = f"{path}.{uuid.uuid4().hex[:8]}{suffix}"
+    mark = f".{uuid.uuid4().hex[:8]}{suffix}"
+    folder, name = os.path.split(path)
+    while len((name + mark).encode("utf-8", "replace")) > 255:
+        name = name[:-1]                 # a name that already fills a whole 255
+    tmp = os.path.join(folder, name + mark)
     try:
         with open(tmp, "wb") as fh:
             fh.write(data)

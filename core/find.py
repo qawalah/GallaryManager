@@ -238,6 +238,18 @@ def _day(text: str, last: bool = False):
     raise Refused(f"{text!r} is not a date - write it as 2022-07-14")
 
 
+def _wanted_of(tags, have: set) -> set:
+    """The tags asked for, with "Bride, Groom" put together again where the
+    photo has a tag of that name: a comma is also what separates two tags."""
+    asked = [str(t).lower() for t in tags]
+    want = set(asked)
+    for tag in have:
+        bits = [b.strip() for b in tag.split(",") if b.strip()]
+        if len(bits) > 1 and set(bits) <= set(asked):
+            want = (want - set(bits)) | {tag}
+    return want
+
+
 def _between(value, low, high) -> bool:
     if value is None:
         return False
@@ -411,7 +423,7 @@ def cannot_match(e, path: str, ask: Ask, words: Words | None = None) -> bool:
         return True
     if ask.tags:
         have = {str(t).lower() for t in (e[11] or ())}
-        want = {str(t).lower() for t in ask.tags}
+        want = _wanted_of(ask.tags, have)
         if ask.all_tags:
             if not want <= have:
                 return True
@@ -499,7 +511,7 @@ def matches(hit: Hit, ask: Ask, words: Words | None = None) -> tuple:
         return False, ""
     if ask.tags:
         have = {t.lower() for t in hit.tags}
-        want = {t.lower() for t in ask.tags}
+        want = _wanted_of(ask.tags, have)
         if ask.all_tags and not want <= have:
             return False, ""
         if not ask.all_tags and not (want & have):

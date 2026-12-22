@@ -193,6 +193,8 @@ def record(task: str, opts: dict, result, seconds: float = 0.0,
         # not this app, which is most of what a record is for.
         "moves": [list(m) for m in (getattr(result, "moves", []) or [])][:MOVES],
     }
+    if getattr(result, "reclaimed", 0) > 0:
+        entry["reclaim"] = str(getattr(result, "reclaim_kind", "") or "")
     copies = [list(c) for c in (getattr(result, "copies", []) or [])][:MOVES]
     if copies:
         entry["copies"] = copies
@@ -262,6 +264,12 @@ def one(when: float):
         if round(float(got.get("when") or 0), 3) == want:
             return got
     return None
+
+
+def since(when: float) -> list:
+    """The runs that finished after this one, oldest first."""
+    return [g for g in read_lines()
+            if round(float(g.get("when") or 0), 3) > round(float(when or 0), 3)]
 
 
 def by_no(no: int):

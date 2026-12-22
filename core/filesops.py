@@ -29,11 +29,12 @@ import shutil
 import time
 
 from . import cleanup as C
+from . import exclude
 from . import moves as M
 from . import quickedit as QE
 from . import settings as S
-from .paths import (companions, developed_beside, developed_target, ensure_folder, mirror, number_together,
-                    skip_folder, under)
+from .paths import (companions, developed_beside, developed_name, developed_target, ensure_folder, mirror, number_together,
+                    skip_folder, tidy_empty_folders, under)
 from .photo import kind
 
 TREES = ("library", "raw", "previews", "video", "develop", "inbox")
@@ -110,7 +111,8 @@ def _below(path: str, cap: int = DEEP_CAP) -> tuple:
     return found[:cap], len(found) > cap
 
 
-def entries(path: str, hidden: bool = False, deep: bool = False) -> dict:
+def entries(path: str, hidden: bool = False, deep: bool = False,
+            skip=()) -> dict:
     """What is in this folder: folders first, then files.
 
     With deep, the files are every photograph below here instead of only the
@@ -125,6 +127,8 @@ def entries(path: str, hidden: bool = False, deep: bool = False) -> dict:
         for e in it:
             name = e.name
             if not hidden and (name.startswith(HIDDEN_START) or skip_folder(name)):
+                continue
+            if skip and exclude.blocks(os.path.join(path, name), skip):
                 continue
             try:
                 st = e.stat()
@@ -143,6 +147,7 @@ def entries(path: str, hidden: bool = False, deep: bool = False) -> dict:
     capped = False
     if deep:
         found, capped = _below(path)
+        found = [f for f in found if not skip or not exclude.blocks(f, skip)]
         files, total = [], 0
         for one in found:
             try:
@@ -440,7 +445,6 @@ def run(jobs, move: bool, progress=None, cancelled=None) -> dict:
 def _tell(moves=(), copies=(), gone=()) -> None:
     """Hand the index what just happened here. Never raises."""
     if moves:
-        from . import exclude
         exclude.follow(moves)
     if moves or copies or gone:
         from . import catalogue
@@ -589,6 +593,13 @@ def undo(moves) -> dict:
     """
     book = _Book()
     out = M.put_back(moves or [], result=book)
+    # The folders this app had made for them, emptied again. Not one in the
+    # library: that may have been made by hand, to move things into.
+    from . import ledger
+    names = {n.lower() for n in [developed_name(), *ledger.folders()] if n}
+    tidy_empty_folders({d for d in (os.path.dirname(was) for was, _n in book.moves)
+                        if os.path.basename(d).lower() in names
+                        or _tree_of(d)[0] in ("raw", "previews")})
     _tell(moves=book.moves)
     return {"restored": out["done"], "moves": book.moves,
             "left": [f"{os.path.basename(t)}: {why}" for t, why in out["refused"]]}

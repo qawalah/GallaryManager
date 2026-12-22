@@ -25,6 +25,7 @@ import os
 from app.registry import (Choice, Flag, Folder, Folders, Number, Option, Plan,
                           Result, Row, Task, register)
 from core import brackets as B
+from core import flows as F
 from core import settings as S
 from core import walk
 
@@ -217,7 +218,11 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.details.append(plan.blocked)
         return result
     try:
-        saved = S.save({k: plan.opts[k] for k in FIELDS if k in plan.opts})
+        from app.tasks import demo
+        before = S.load()
+        saved = S.save(demo.leaving({k: plan.opts[k] for k in FIELDS
+                                     if k in plan.opts}))
+        F.moved_house({k: (before[k], saved[k]) for k in F.TREE_NAMES})
         result.done = len(plan.rows)
         result.stats = [("Settings saved", f"{result.done:,}"),
                         ("Written to", saved.path)]

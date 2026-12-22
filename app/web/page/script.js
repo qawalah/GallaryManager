@@ -4439,6 +4439,13 @@ async function startFiles(){
    newest is thrown away: it is not wrong, it is just late. */
 let FMASK = 0;
 
+/* The folders in this page's own Skip these folders, for the lists the page
+   asks for itself rather than through Check the list. */
+function skipHere(){
+  const box = document.getElementById("o_skip_here");
+  return box && box.value ? "&skip=" + encodeURIComponent(box.value) : "";
+}
+
 async function fmGo(n, path){
   const pane = FM.panes[n];
   const mine = pane.asked = ++FMASK;
@@ -4446,7 +4453,7 @@ async function fmGo(n, path){
   drawFiles();
   try{
     const url = "api/files?t=" + Date.now() + "&hidden=" + (FM.hidden ? 1 : 0)
-      + "&deep=" + (FM.deep ? 1 : 0)
+      + "&deep=" + (FM.deep ? 1 : 0) + skipHere()
       + (path ? "&path=" + encodeURIComponent(path) : "");
     const got = await (await fetch(url, {cache: "no-store"})).json();
     if (pane.asked !== mine) return;          // something newer is on its way
@@ -4506,7 +4513,7 @@ async function fmPeek(n){
   let got;
   try{
     got = await (await fetch("api/files?t=" + Date.now() + "&hidden="
-      + (FM.hidden ? 1 : 0) + "&deep=" + (FM.deep ? 1 : 0)
+      + (FM.hidden ? 1 : 0) + "&deep=" + (FM.deep ? 1 : 0) + skipHere()
       + "&path=" + encodeURIComponent(path), {cache: "no-store"})).json();
   }catch(e){ return; }
   if (got.error || got.path !== pane.path || pane.busy) return;
@@ -5949,7 +5956,7 @@ function rnParams(){
   let url = "api/rename-list?depth=" + RN.depth + "&start=" + RN.start
     + "&path=" + encodeURIComponent(RN.folder);
   RN.picked.forEach(p => { url += "&picked=" + encodeURIComponent(p); });
-  return url;
+  return url + skipHere();
 }
 
 async function rnLoad(){

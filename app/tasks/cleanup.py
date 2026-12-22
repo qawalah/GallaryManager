@@ -141,6 +141,12 @@ def plan(opts, progress=None) -> Plan:
                     data={"path": pile.path, "to": where, "tree": True,
                           "files": 0, "mark": pile.mark}))
                 continue
+            other = C.holds_other(pile.path, wanted)
+            if other:
+                p.skipped.append((pile.path,
+                                  f"it holds {other}, a pile whose box is off. "
+                                  f"Turn that box on to empty both."))
+                continue
             if days and pile.age_days < days:
                 young += 1
                 p.skipped.append((

@@ -216,6 +216,16 @@ def piles_under(root: str, wanted, links=None) -> list:
     return out
 
 
+def holds_other(pile: str, wanted) -> str:
+    """A pile of a kind that was NOT asked for, inside this one, or ""."""
+    names = {name.lower() for key, name in PILES.items() if key not in (wanted or [])}
+    for here, dirs, _files in os.walk(pile, onerror=lambda e: None):
+        for name in dirs:
+            if name.strip().lower() in names and _files_under(os.path.join(here, name)):
+                return os.path.relpath(os.path.join(here, name), pile)
+    return ""
+
+
 def leftovers_under(root: str) -> list:
     """Folders that hold nothing but somebody else's litter.
 

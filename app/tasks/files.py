@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import os
 
-from app.registry import Flag, Folder, Plan, Result, Task, register
+from app.registry import Flag, Folder, Folders, Plan, Result, Task, register
 from core import filesops
 
 
@@ -41,7 +41,8 @@ def plan(opts) -> Plan:
         p.blocked = "Pick a folder to open."
         return p
     try:
-        got = filesops.entries(folder)
+        got = filesops.entries(
+            folder, skip=Folders.chosen(opts.get("skip_here")))
     except filesops.Refused as exc:
         p.blocked = str(exc)
         return p
