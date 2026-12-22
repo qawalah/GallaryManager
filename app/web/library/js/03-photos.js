@@ -13,6 +13,21 @@ const QUICK = [
   ["stars_to=0", "Not rated"],
 ];
 
+/* The album on screen as the app names it, for a page that has just been
+   opened and never drew the list of them. */
+let ALBUMNOW = {};
+
+function drawAlbumName(){
+  const h = document.querySelector("#stage .phead h2");
+  if (h) h.textContent = albumTitle(ALBUM) || "Album";
+  drawQuick();
+}
+
+/* Everything in the library, from wherever the grid is standing. */
+function showEverything(){
+  goScreen("photos", {filter: {}, album: "", by: "date", where: ""});
+}
+
 function filterKey(){
   return Object.entries(FILTER).filter(([, v]) => v !== "" && v != null)
     .map(([k, v]) => `${k}=${v}`).sort().join("&");
@@ -63,9 +78,11 @@ function drawPhotos(){
   box.addEventListener("input", () => {
     clearTimeout(typing);
     typing = setTimeout(() => {
+      if (!box.isConnected) return;            // the screen has moved on
       const said = box.value.trim();
       FILTER = Object.assign({}, FILTER);
       if (said) FILTER.text = said; else delete FILTER.text;
+      drawQuick();
       loadShots(true);
     }, 280);
   });
@@ -308,8 +325,9 @@ async function loadShots(reset){
   const tiles = document.getElementById("tiles");
   if (tiles && reset && !LANDAT) tiles.innerHTML = reading();
   let page;
+  const from = gridNext();
   try{
-    page = await (await fetch("api/timeline?" + shotQuery(OFFSET))).json();
+    page = await (await fetch("api/timeline?" + shotQuery(from))).json();
   }catch(e){
     if (my !== SHOTREQ) return;
     LOADING = false;
@@ -329,8 +347,9 @@ async function loadShots(reset){
   TOTAL = page.total || 0;
   drawShowing(page.whole);
   GROUPS = page.groups || [];
-  SHOTS = reset ? (page.items || []) : SHOTS.concat(page.items || []);
-  OFFSET = BASE + SHOTS.length;
+  if (page.album) ALBUMNOW = Object.assign({key: ALBUM}, page.album);
+  gridMore(page.items || [], from);
+  if (reset && ALBUM) drawAlbumName();
   MORE = OFFSET < TOTAL;
   LOADING = false;
   drawShots();
@@ -487,7 +506,7 @@ function emptyGrid(){
   return nothingHere({
     icon: "find", title: "Nothing matches",
     said: "Nothing in the library answers to that.",
-    acts: [{label: "Show everything", go: "quickPick('')"}]});
+    acts: [{label: "Show everything", go: "showEverything()"}]});
 }
 
 function shotHtml(one, small){

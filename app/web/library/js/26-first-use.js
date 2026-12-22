@@ -115,7 +115,7 @@ function drawShowing(whole){
   const all = !filterKey() && !ALBUM;
   box.hidden = all || folderBrowsing() || !(whole > TOTAL);
   if (!box.hidden) box.innerHTML = `${esc(say("showingSome", {n: TOTAL, all: whole}))}
-    <button type="button" class="fchip" id="showall" onclick="quickPick('')">Show everything</button>`;
+    <button type="button" class="fchip" id="showall" onclick="showEverything()">Show everything</button>`;
 }
 
 /* ------------------------------------------------------- after a list, or a run */
@@ -140,9 +140,11 @@ function resultActs(r){
 function bindResultActs(r){
   const see = document.getElementById("seephotos");
   if (see) see.onclick = () => {
-    WHERE = r.photos_in;
-    DEEPER = true;
-    goScreen("photos", {filter: {}, album: "", by: "folder"});
+    /* One folder is a place to stand in. Several are the run's own photos, or
+       a sort of three photos showed the whole library. */
+    goScreen("photos", r.spread && r.no
+      ? {filter: {}, album: "run:" + r.no, by: "date", where: ""}
+      : {filter: {}, album: "", by: "folder", where: r.photos_in, deeper: true});
   };
   const undo = document.getElementById("undothis");
   if (undo) undo.onclick = () => rowAct({task: "undo", option: "no", value: r.no});

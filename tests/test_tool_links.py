@@ -230,5 +230,50 @@ class Folders(_Trees):
         self.assertEqual(3, exifwrite.rating_of(one))
 
 
+class WhatTheScreensAsk(_Trees):
+    def setUp(self):
+        super().setUp()
+        from core import catalogue
+        settings.save({"library": self.lib})
+        catalogue.forget_all()
+        self.addCleanup(catalogue.forget_all)
+        self.cat = catalogue.shared()
+
+    def read(self):
+        self.cat.refresh([self.lib])
+        return self.cat
+
+    def test_places_counts_a_photo_once(self):
+        from core import browse
+        for n, lat in enumerate((41.0, 41.1, 41.2)):
+            exifwrite.write_gps(self.put(f"lib/{n}.jpg", src="plain.jpg"), lat, 2)
+        got = browse.clusters(self.read(), zoom=12)
+        self.assertEqual(3, got["located"])
+
+    def test_one_heading_for_each_folder_below(self):
+        from core import browse
+        for n, (folder, day) in enumerate((("A", 1), ("B", 2), ("A", 3), ("B", 4))):
+            self.put(f"lib/{folder}/{n}.jpg", src="plain.jpg", taken=f"2024-05-0{day}")
+        items = browse.inside(self.read(), self.lib, deep=True)["items"]
+        self.assertEqual(["2.jpg", "0.jpg", "3.jpg", "1.jpg"],
+                         [i["name"] for i in items])
+
+    def test_the_photos_of_one_run(self):
+        from core import browse
+        mine = self.put("lib/A/x.jpg", src="plain.jpg")
+        self.put("lib/B/y.jpg", src="plain.jpg")
+        run = runlog.record("bydate", {}, R.Result(done=1, moves=[["/in/x.jpg", mine]]))
+        key = f"run:{run['no']}"
+        got = browse.timeline(self.read(), browse.within_album(key))
+        self.assertEqual([mine], [i["path"] for i in got["items"]])
+        self.assertEqual(f"Run #{run['no']}", browse.album_named(key)["title"])
+
+    def test_an_album_that_is_gone_is_not_everything(self):
+        from core import browse, find
+        for key in ("kept:Nothing", "run:999", "whatever"):
+            with self.assertRaises(find.Refused):
+                browse.album_ask(key)
+
+
 if __name__ == "__main__":
     unittest.main()

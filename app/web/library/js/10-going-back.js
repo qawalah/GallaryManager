@@ -15,7 +15,7 @@
 
 const TRAIL = [];           // where Back goes, newest last
 const AHEAD = [];           // and where Forward goes, after Back
-const TRAILMAX = 40;
+const TRAILMAX = 200;
 let TRAILAT = 0;            // which of this app's history entries we stand on
 let SPARE = false;          // is an extra entry above it, for a photo or a picker
 let GOINGBACK = false;      // true while Back is moving, so it records nothing
@@ -173,8 +173,14 @@ addEventListener("pagehide", trailKeep);
 function trailRestore(){
   let kept = null;
   try{
+    /* Reload page asks for a new address, which the browser calls a visit. */
+    if (sessionStorage.getItem("pm-reload")){
+      sessionStorage.removeItem("pm-reload");
+      kept = JSON.parse(sessionStorage.getItem("pm-trail") || "null");
+      if (kept) history.replaceState({pmback: kept.at}, "");
+    }
     const nav = performance.getEntriesByType("navigation")[0];
-    if (!nav || nav.type === "navigate") return null;
+    if (!kept && (!nav || nav.type === "navigate")) return null;
     kept = JSON.parse(sessionStorage.getItem("pm-trail") || "null");
   }catch(e){ return null; }
   const state = history.state || {};
@@ -198,7 +204,8 @@ openFeature = function(name, opts){
 
 const screenGo = goScreen;
 goScreen = function(name, how){
-  trailPush(hereNow());
+  /* Pressing the screen you are on is not going anywhere. */
+  if (name !== SCREEN || Object.keys(how || {}).length) trailPush(hereNow());
   const out = screenGo(name, how);
   drawBack();
   return out;
@@ -246,7 +253,18 @@ viewBy = asMove(viewBy);
 addEventListener("popstate", e => {
   if (!shellOn()) return;
   const state = e.state || {};
+  /* A link to a place on this page, not a step of ours. */
+  if (state.pmback === undefined && location.hash && TRAILAT) return;
   const to = state.pmback || 0;
+  if (ASKING){
+    ASKING();
+    if (to === TRAILAT && !state.over){
+      SPARE = false;
+      if (document.getElementById("viewer") || document.getElementById("veil"))
+        overOpen();                    // the photo under the question stays
+      return;
+    }
+  }
   if (to === TRAILAT){
     if (state.over){ SPARE = true; return; }     // Forward, onto a closed photo
     if (!SPARE) return;

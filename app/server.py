@@ -1109,19 +1109,21 @@ class Job:
                 # History knows it as, how much it moved, where the photos are.
                 "no": self.logged, "moved": len(self.result.moves or ()),
                 "photos_in": (self.result.photos_in
-                              or photos_in(self.result.moves or ()))}
+                              or photos_in(self.result.moves or ())),
+                "spread": not self.result.photos_in
+                and len(photo_folders(self.result.moves or ())) > 1}
         return out
 
 
-def photos_in(moves) -> str:
-    """The folder in the library that holds what a run moved, or "".
+def photo_folders(moves) -> set:
+    """The folders in the library a run moved something into.
 
     A pile such as _Culled is not a place to go and look at photos, so what
     went into one does not count."""
     from core import settings as _s
     home = str(_s.load()["library"] or "").strip()
     if not home:
-        return ""
+        return set()
     folders = set()
     for one in moves:
         folder = os.path.dirname(str(one[1]))
@@ -1130,6 +1132,12 @@ def photos_in(moves) -> str:
         inside = os.path.relpath(folder, home).split(os.sep)
         if not any(part.startswith(("_", "#", "@")) for part in inside):
             folders.add(folder)
+    return folders
+
+
+def photos_in(moves) -> str:
+    """The folder in the library that holds what a run moved, or ""."""
+    folders = photo_folders(moves)
     try:
         return os.path.commonpath(sorted(folders)) if folders else ""
     except ValueError:
@@ -1845,8 +1853,10 @@ class Handler(BaseHTTPRequestHandler):
                     ask = _b.within_album(album, ask)
             except _find.Refused as bad:
                 return self._json({"error": str(bad)}, 400)
-            return self._json(
-                _b.timeline(_cat.shared(), ask, offset, limit, by))
+            page = _b.timeline(_cat.shared(), ask, offset, limit, by)
+            if album:
+                page["album"] = _b.album_named(album)
+            return self._json(page)
         if route == "/api/places":
             from core import browse as _b, catalogue as _cat
             q = parse_qs(urlparse(self.path).query)

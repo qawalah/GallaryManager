@@ -305,12 +305,19 @@ class Api(
     // --------------------------------------------------------- backing up
 
     /** Which of these are there already: place under [into] -> fingerprint. */
-    suspend fun uploadHave(into: String, files: List<LocalFile>): Map<String, String> {
+    /** What the server has of these: for each place asked about, fingerprint to where it is. */
+    suspend fun uploadHave(into: String, files: List<LocalFile>): Map<String, Map<String, String>> {
         val list = files.joinToString(",") { """{"rel":${q(it.rel)},"size":${it.size}}""" }
         // The server reads every file of the same size through before it answers.
         val got = postJson("/api/upload/have", """{"into":${q(into)},"files":[$list]}""", patient)
-        return (got["have"] as? JsonObject).orEmpty()
-            .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }.toMap()
+        // Under the name asked for, and under a number it had to take instead.
+        val out = HashMap<String, HashMap<String, String>>()
+        (got["named"] as? JsonObject)?.forEach { (rel, copies) ->
+            (copies as? JsonObject)?.forEach { (sha, at) ->
+                (at as? JsonPrimitive)?.contentOrNull?.let { out.getOrPut(rel) { HashMap() }[sha] = it } } }
+        (got["have"] as? JsonObject)?.forEach { (rel, sha) ->
+            (sha as? JsonPrimitive)?.contentOrNull?.let { out.getOrPut(rel) { HashMap() }[it] = rel } }
+        return out
     }
 
     /**

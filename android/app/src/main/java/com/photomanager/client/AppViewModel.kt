@@ -905,11 +905,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun undoMoves(moves: List<Pair<String, String>>) = viewModelScope.launch {
         val api = api() ?: return@launch
         try {
-            api.undo(moves)
+            val left = Reading.left(api.undo(moves))
             loadPhotos(true)
             if (_inside.value.inside != null) openInside(_inside.value.path)
             if (_folder.value.path.isNotEmpty()) openFolder(_folder.value.path)
-            say("Put back.")
+            say(if (left.isEmpty()) "Put back." else "${left.size} could not be put back. ${left.first()}")
         } catch (e: Exception) {
             say(e.message ?: "That could not be put back.")
         }

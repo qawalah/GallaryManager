@@ -95,14 +95,17 @@ class TransferState(
                     .map { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }) {
                 say("${s.name} runs Gallery Manager ${said.str("release")}. Receiving photos needs 4.1.0 or later."); return@launch
             }
-            val library = said.list("trees").firstOrNull { it.str("key") == "library" }.str("path")
+            fun tree(key: String) = said.list("trees").firstOrNull { it.str("key") == key }.str("path")
+            val library = tree("library")
             if (library.isBlank()) { say("Set a library folder in Setup on ${s.name} first."); return@launch }
             store.change { t ->
                 if (t.server == s.id && t.backupInto.isNotBlank()) t
                 else t.copy(server = s.id,
                             backupInto = Backup.join(Backup.join(library, "From phone"),
                                                      safe(PhoneLibrary.deviceName(context))),
-                            inboxInto = Backup.join(library, "Camera inbox"))
+                            // Setup's Inbox is where that server's own tools look for new
+                            // photos. Without one, a folder of its own in the library.
+                            inboxInto = tree("inbox").ifBlank { Backup.join(library, "Camera inbox") })
             }
             recount()
         } catch (e: Exception) { say(e.message ?: "${s.name} did not say where its library is.") }
@@ -143,7 +146,10 @@ class TransferState(
             val place = BackupWorker.place(set, What.INBOX)
             val gone = ArrayList<File>()
             for (f: LocalFile in BackupWorker.files(context, What.INBOX, set))
-                if (BackupWorker.ledger(context).sentWhole(place, f) && f.file.delete()) gone += f.file
+                if (BackupWorker.ledger(context).sentWhole(place, f) && f.file.delete()) {
+                    BackupWorker.ledger(context).forget(place, f.file.path)
+                    gone += f.file
+                }
             Storage.inbox.walkBottomUp().filter { it.isDirectory && it != Storage.inbox }.forEach { it.delete() }
             Storage.announce(context, gone)
             PhoneLibrary.changed()

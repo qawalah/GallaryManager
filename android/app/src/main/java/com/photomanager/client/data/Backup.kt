@@ -14,7 +14,9 @@ data class LocalFile(val file: File, val rel: String, val size: Long, val modifi
 /** What the server confirmed it holds: the file as it was then, and its fingerprint. */
 @Serializable
 data class Sent(val place: String, val path: String, val size: Long, val modified: Long,
-                val sha: String, val rel: String, val changed: Long = 0)
+                val sha: String, val rel: String, val changed: Long = 0,
+                /** Removed from the phone since. The server still has it. */
+                val gone: Boolean = false)
 
 /**
  * What has been sent, one line of JSON for each, added to the end.
@@ -31,6 +33,7 @@ class Ledger(private val file: File) {
     private val json = Json { ignoreUnknownKeys = true }
     private val held = HashMap<String, Sent>()
     private val bySha = HashMap<String, Sent>()
+    private val byShot = HashMap<String, Sent>()
 
     init {
         if (file.isFile) file.forEachLine { line ->
@@ -42,9 +45,27 @@ class Ledger(private val file: File) {
 
     private fun key(place: String, path: String) = "$place\n$path"
 
-    private fun keep(s: Sent) { held[key(s.place, s.path)] = s; bySha[key(s.place, s.sha)] = s }
+    private fun keep(s: Sent) {
+        val shot = key(s.place, Backup.shot(s.path))
+        bySha[key(s.place, s.sha)] = s
+        if (s.gone) {
+            held.remove(key(s.place, s.path))
+            if (byShot[shot]?.path == s.path) byShot.remove(shot)
+        } else { held[key(s.place, s.path)] = s; byShot[shot] = s }
+    }
 
     @Synchronized fun of(place: String, path: String): Sent? = held[key(place, path)]
+
+    /** The name the server gave another file of the same shot, without its ending. */
+    @Synchronized fun shotName(place: String, path: String): String? =
+        byShot[key(place, Backup.shot(path))]?.takeIf { it.path != path }?.let { Backup.shot(it.rel) }
+
+    /**
+     * Removed from the phone, because the server has it. Its name is free again:
+     * a camera that starts its numbers over sends another photo under it, and
+     * that one is not an edit of this one.
+     */
+    @Synchronized fun forget(place: String, path: String) { of(place, path)?.let { add(it.copy(gone = true)) } }
 
     @Synchronized fun add(s: Sent) {
         keep(s)
@@ -73,7 +94,7 @@ class Ledger(private val file: File) {
      * folder on this phone, or renamed. Its copy on the server is still its copy.
      */
     @Synchronized fun movedFrom(place: String, sha: String): Sent? =
-        bySha[key(place, sha)]?.takeIf { !File(it.path).exists() }
+        bySha[key(place, sha)]?.takeIf { it.gone || !File(it.path).exists() }
 }
 
 data class BackupProgress(val done: Int = 0, val total: Int = 0, val now: String = "",
@@ -105,6 +126,27 @@ object Backup {
     fun kindOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
         in RAWS -> "raw"; in VIDEOS -> "video"; else -> "jpeg"
     }
+
+    /**
+     * The path without its ending, which a photo, its RAW, its video and its
+     * sidecar share: a.JPG, a.RW2, a.xmp and a.JPG.xmp are all one shot.
+     */
+    fun shot(path: String): String {
+        val dot = path.lastIndexOf('.')
+        if (dot <= path.lastIndexOf('/') + 1) return path
+        val stem = path.substring(0, dot)
+        val beside = path.substring(dot + 1).lowercase() in BESIDE
+        return if (beside && wanted(stem.substringAfterLast('/'))) stem.substringBeforeLast('.') else stem
+    }
+
+    /**
+     * The files of one shot one after another, the photo first. A photo whose
+     * name was taken gets a number from the server, and what belongs to it has
+     * to be sent under that number.
+     */
+    fun together(files: List<LocalFile>): List<LocalFile> =
+        files.groupBy { shot(it.file.path).lowercase() }.values.flatMap { one -> one.sortedBy {
+            when (it.file.extension.lowercase()) { in PHOTOS -> 0; in RAWS -> 1; in VIDEOS -> 2; else -> 3 } } }
 
     fun isShot(name: String): Boolean = wanted(name) && name.substringAfterLast('.').lowercase() !in BESIDE
 
@@ -180,12 +222,12 @@ object Backup {
         val all = files.sumOf { it.size }
         try {
             val new = files.filter { ledger.of(place, it.file.path) == null }
-            val there = HashMap<String, String>()
+            val there = HashMap<String, Map<String, String>>()
             for (part in pieces(new)) {
                 if (stopped()) return BackupResult(0, 0, failed, "Stopped.")
                 there += api.uploadHave(into, part)
             }
-            for ((i, f) in files.withIndex()) {
+            for ((i, f) in together(files).withIndex()) {
                 if (stopped()) return BackupResult(sent, already, failed, "Stopped.")
                 tell(BackupProgress(i, files.size, f.file.name, bytes, all))
                 try {
@@ -195,14 +237,17 @@ object Backup {
                     val rel = when {
                         // Only its date moved, or the server has it already.
                         before?.sha == sha -> { already++; before.rel }
-                        there[f.rel] == sha -> { already++; f.rel }
+                        there[f.rel]?.get(sha) != null -> { already++; there.getValue(f.rel).getValue(sha) }
                         moved != null -> { already++; moved.rel }
                         else -> {
-                            val got = api.upload(into, before?.rel ?: f.rel, f, sha, before?.sha.orEmpty())
+                            val shot = ledger.shotName(place, f.file.path)
+                            val rel = before?.rel ?: if (shot == null) f.rel else
+                                shot + f.file.path.removePrefix(shot(f.file.path))
+                            val got = api.upload(into, rel, f, sha, before?.sha.orEmpty())
                             if (got.str("sha256") != sha)
                                 throw ApiError("the server did not confirm it")
                             sent++
-                            got.str("rel").ifBlank { f.rel }
+                            got.str("rel").ifBlank { rel }
                         }
                     }
                     ledger.add(Sent(place, f.file.path, f.size, f.modified, sha, rel, f.changed))

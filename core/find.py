@@ -100,6 +100,8 @@ class Ask:
     # no aperture, no camera - which no range or name box can ask for, because
     # every one of them treats "not said" as "cannot answer" and leaves it out.
     missing: tuple = ()
+    # These files and no others: the photos one run moved. Never from a form.
+    paths: frozenset | None = None
 
     def asked(self) -> list:
         """What was actually filled in, for the plan to say back."""
@@ -158,6 +160,7 @@ class Ask:
 # names. "taken" covers the year, month, day and hour charts alike: all four are
 # read from the one capture time.
 PHOTOS = ("jpeg", "image", "raw")          # everything but videos
+SHOWN = ("jpeg", "image", "video")          # what the Photos screen holds
 
 UNSAID = {
     "taken": "no capture time",
@@ -394,6 +397,8 @@ def cannot_match(e, path: str, ask: Ask, words: Words | None = None) -> bool:
     `e` is a catalogue row: taken, kind, camera, lens, focal, focal35, fnumber,
     shutter, iso, stars, colour, tags, lat, lon, size, when, sig.
     """
+    if ask.paths is not None and path not in ask.paths:
+        return True
     if ask.kinds and kind(path) not in ask.kinds:
         return True
     if ask.name and ask.name.lower() not in os.path.basename(path).lower():
@@ -615,6 +620,8 @@ def search(folders, ask: Ask, progress=None, cancelled=None, cap: int = CAP,
 def _clean(ask: Ask) -> dict:
     out = {}
     for key, value in ask.__dict__.items():
+        if key == "paths":
+            continue
         # Nought is an answer: "at most 0 stars" is the unrated photos, and
         # `0 in (..., False)` is true, which kept that search as everything.
         if value is None or value is False or value in ("", (), []):
@@ -691,7 +698,7 @@ def from_dict(data: dict) -> Ask:
     """
     ask = Ask()
     for key, value in (data or {}).items():
-        if not hasattr(ask, key):
+        if not hasattr(ask, key) or key == "paths":
             continue
         if isinstance(value, str):
             value = value.strip()

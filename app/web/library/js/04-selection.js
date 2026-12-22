@@ -238,8 +238,8 @@ function moreMenu(ev){
 /* One at a time, through the endpoint the viewer uses - so a rating made here
    lands on the JPEG, its RAW and its preview exactly as it does there, and
    there is one place in the app that knows how a star is written. */
-async function eachPicked(body, saying){
-  const paths = pickedPaths();
+async function eachPicked(body, saying, these){
+  const paths = these || pickedPaths();
   if (!paths.length) return;
   let done = 0, failed = 0, why = "";
   const moves = [];
@@ -271,7 +271,7 @@ async function eachPicked(body, saying){
           body: JSON.stringify({do: "undo", moves: moves})});
         back = await r.json();
       }catch(e){ back = {}; }
-      toast(back.restored ? "Put back" : "Could not put it back", 2500);
+      putBackSaid(back);
       gridTouched();
     });
   } else {
@@ -292,8 +292,9 @@ function colourThem(c){
 
 async function tagThem(){
   closePageMenu();
-  const word = await fmAsk({title: say("tagHow", {n: PICK.size}), value: "", yes: "Tag"});
-  if (word) eachPicked({do: "tag", value: word}, `Tagged ${word} on`);
+  const paths = pickedPaths();          // what the question is about
+  const word = await fmAsk({title: say("tagHow", {n: paths.length}), value: "", yes: "Tag"});
+  if (word) eachPicked({do: "tag", value: word}, `Tagged ${word} on`, paths);
 }
 
 /* The bridge. The folders the selection sits in, written into the feature's own
@@ -354,7 +355,7 @@ async function pickToFiles(){
   const paths = pickedPaths();
   pickClear(true);
   openFeature("files");
-  setTimeout(() => { if (typeof fmShowFound === "function") fmShowFound(paths); }, 260);
+  setTimeout(() => { if (typeof fmShowFound === "function") fmShowFound(paths, true); }, 260);
 }
 
 async function copyPicked(){
@@ -366,7 +367,7 @@ async function copyPicked(){
 
 async function deletePicked(){
   closePageMenu();
-  const n = PICK.size;
+  const paths = pickedPaths(), n = paths.length;
   const yes = await askSure({
     title: say("deletePhotos", {n: n}),
     body: "They go to the Recycle Bin with their RAWs and previews, and Undo "
@@ -374,5 +375,5 @@ async function deletePicked(){
           + "nothing is deleted.",
     yes: `Delete ${num(n)}`});
   if (!yes) return;
-  await eachPicked({do: "delete"}, "Deleted");
+  await eachPicked({do: "delete"}, "Deleted", paths);
 }

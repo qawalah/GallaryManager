@@ -923,6 +923,9 @@ def inside(cat, where: str = "", ask=None, offset: int = 0, limit: int = 240,
                 walked = os.path.join(walked, bit)
                 crumbs.append({"path": walked, "name": bit})
 
+    if deep:                             # under a heading for each folder
+        mine.sort(key=lambda kp: (os.path.normcase(os.path.dirname(kp[1])),
+                                  _flip(kp[0])))
     page = mine[max(0, offset):max(0, offset) + max(1, limit)]
     items = []
     for key, path in page:
@@ -1129,8 +1132,9 @@ def _clusters(cat, zoom: int, limit: int) -> dict:
     for one in out:
         one["lat"] = round(one["lat"], 6)
         one["lon"] = round(one["lon"], 6)
-    _within(cat, out)
-    return {"pins": out, "located": sum(c["count"] for c in cells.values())}
+    located = sum(c["count"] for c in cells.values())
+    _within(cat, out)                # from here a count is what a press opens
+    return {"pins": out, "located": located}
 
 
 # What a press on a pin or a card opens: everything this close to it.
@@ -1377,7 +1381,33 @@ def album_ask(key: str):
         for name, ask in find.saved():
             if name == key[5:]:
                 return find.from_dict(ask)
-    return find.Ask()
+        raise find.Refused("This album is not kept any more.")
+    if key.startswith("run:"):
+        return find.Ask(paths=_moved_by(key[4:]))
+    raise find.Refused("There is no album of that name.")
+
+
+def _moved_by(no: str) -> frozenset:
+    """Where one run put its files: what See the photos shows after it."""
+    from . import runlog
+    run = runlog.by_no(int(no)) if no.isdigit() else None
+    if run is None:
+        from . import find
+        raise find.Refused("That run is not in History any more.")
+    return frozenset(str(m[1]) for m in run.get("moves") or () if len(m) == 2)
+
+
+NAMED = {"favourites": "Favourites", "develop": "To develop",
+         "videos": "Videos", "unrated": "Not rated",
+         "nolocation": "No location", "brackets": "Brackets"}
+
+
+def album_named(key: str) -> dict:
+    """An album's title and search, for a page that never drew the list."""
+    from . import find
+    kind_, _colon, rest = key.partition(":")
+    return {"title": NAMED.get(key) or (f"Run #{rest}" if kind_ == "run" else rest),
+            "ask": find._clean(album_ask(key))}
 
 
 def within_album(key: str, ask=None):

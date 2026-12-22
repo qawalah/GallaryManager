@@ -15,16 +15,37 @@ const READS_INDEX = "Photos reads the library index. Search reads the folders "
    point of going to Search is usually to pick a folder first. */
 function searchInstead(){
   const box = document.getElementById("filters");
-  const album = ALBUM && ALBUMS.find(a => a.key === ALBUM);
-  const ask = Object.assign({}, album ? album.ask : {}, unseenAsks(FILTER));
+  const album = ALBUM && (ALBUMS.find(a => a.key === ALBUM)
+    || (ALBUMNOW.key === ALBUM ? ALBUMNOW : null));
+  const ask = Object.assign({}, album ? album.ask : {},
+    box && box.querySelector("[data-f]") ? unseenAsks(FILTER) : FILTER);
   if (box) box.querySelectorAll("[data-f]").forEach(el => {
     const v = String(el.value || "").trim();
     if (v) ask[el.dataset.f] = v;
   });
   const keys = typeof SEARCHKEYS !== "undefined" ? SEARCHKEYS : [];
-  for (const k of Object.keys(ask)) if (keys.indexOf(k) < 0) delete ask[k];
+  const named = {near_lat: S.chipPlace, country: "Country", city: "City or town"};
+  const lost = [];
+  for (const k of Object.keys(ask)) if (keys.indexOf(k) < 0){
+    if (named[k]) lost.push(named[k]);
+    delete ask[k];
+  }
+  if (Array.isArray(ask.tags)) ask.tags = ask.tags.join(", ");
+  if (Array.isArray(ask.kinds)) ask.kinds = ask.kinds[0] || "";
+  /* Photos shows videos too, and Search's own default does not. */
+  if (!ask.kinds) ask.kinds = "shown";
+  const at = folderBrowsing() ? WHERE : "";
   openFeature("search");
-  setTimeout(() => searchFill(ask), 90);
+  setTimeout(() => {
+    const box = at && document.getElementById("o_folders");
+    if (box){
+      box.value = at;
+      box.dispatchEvent(new Event("input"));
+      box.dispatchEvent(new Event("change"));
+      if (typeof drawChips === "function") drawChips("folders");
+    }
+    searchFill(ask, lost);
+  }, 90);
 }
 
 /* Is every folder a search looked in part of the library? Only then can the
@@ -63,6 +84,7 @@ function searchedOne(){
 function showInPhotos(){
   const ask = typeof searchNow === "function" ? searchNow() : {};
   delete ask.folders;
+  if (ask.kinds === "shown") delete ask.kinds;
   const filter = {}, one = searchedOne();
   for (const [k, v] of Object.entries(ask))
     if (v !== "" && v != null && v !== false) filter[k] = v === true ? "1" : String(v);

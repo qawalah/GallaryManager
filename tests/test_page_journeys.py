@@ -414,6 +414,135 @@ class Journeys(unittest.TestCase):
             self.assertEqual(pg.evaluate("() => unitFor(2, 'copies')"), "copies")
         self.page(work)
 
+    # ---------------------------------------- the second audit, 2026-12-22 (L2B)
+
+    def test_back_answers_a_question_with_no(self):
+        def work(pg):
+            sent = []
+            pg.on("request", lambda r: sent.append(r.url) if r.method == "POST"
+                  and "api/photo" in r.url else None)
+            self.photos(pg)
+            pg.evaluate("() => { SHOTS.slice(0, 3).forEach(s => PICK.add(s.path)); "
+                        "paintPicks(); deletePicked(); }")
+            pg.wait_for_selector(".sure")
+            pg.go_back()
+            self.settle(pg)
+            self.assertIsNone(pg.query_selector(".sure"))
+            self.assertEqual(pg.evaluate("() => [SCREEN, PICK.size]"), ["photos", 3])
+            self.assertEqual(sent, [])
+        self.page(work)
+
+    def test_back_under_a_question_over_a_photo_leaves_the_photo(self):
+        def work(pg):
+            self.photos(pg)
+            pg.click("#tiles .shot")
+            pg.wait_for_selector("#viewer")
+            pg.evaluate("() => { askSure({title: 'Sure?'}); }")
+            pg.wait_for_selector(".sure")
+            pg.go_back()
+            self.settle(pg)
+            self.assertIsNone(pg.query_selector(".sure"))
+            self.assertIsNotNone(pg.query_selector("#viewer"))
+            pg.go_back()
+            self.settle(pg)
+            self.assertIsNone(pg.query_selector("#viewer"))
+            self.assertEqual(pg.evaluate("() => SCREEN"), "photos")
+        self.page(work)
+
+    def test_photos_rated_out_of_the_filter_do_not_hide_the_next_ones(self):
+        """Ten rated through "Not rated" moved the rest up by ten, and the next
+        page, asked for by number, began ten photos too late."""
+        def work(pg):
+            pg.evaluate("() => goScreen('photos', {filter: {stars_to: '5'}, by: 'date'})")
+            pg.wait_for_function("() => !LOADING && SHOTS.length === 240", timeout=20000)
+            whole = pg.evaluate("""async () => (await (await fetch(
+                'api/timeline?stars_to=5&limit=600')).json()).items.map(i => i.path)""")
+            pg.evaluate("""() => { const real = fetch;
+              const gone = new Set(SHOTS.slice(200, 210).map(s => s.path));
+              gone.forEach(p => MARKED.add(p));
+              window.fetch = async (u, o) => {
+                if (!String(u).startsWith('api/timeline')) return real(u, o);
+                const q = new URLSearchParams(String(u).split('?')[1]);
+                const all = (await (await real('api/timeline?stars_to=5&limit=600')).json());
+                const left = all.items.filter(i => !gone.has(i.path));
+                const at = +q.get('offset');
+                all.items = left.slice(at, at + +q.get('limit')); all.total = left.length;
+                return new Response(JSON.stringify(all)); }; }""")
+            pg.evaluate("() => loadShots(false)")
+            pg.wait_for_function("() => !LOADING && !MORE", timeout=20000)
+            self.assertEqual(pg.evaluate("() => SHOTS.map(s => s.path)"), whole)
+        self.page(work)
+
+    def test_show_everything_on_an_album_opened_from_a_folder(self):
+        def work(pg):
+            pg.evaluate("(p) => goFolder(p)", os.path.join(self.lib, "2024", "05"))
+            pg.evaluate("(p) => goScreen('photos', {filter: {}, by: 'folder', where: p})",
+                        os.path.join(self.lib, "2024", "05"))
+            self.settle(pg)
+            pg.evaluate("() => openAlbum('favourites')")
+            pg.wait_for_selector("#showall")
+            self.assertEqual(pg.evaluate("() => TOTAL"), 60)
+            pg.click("#showall")
+            pg.wait_for_function("(n) => !LOADING && TOTAL === n", arg=JUNE + MAY,
+                                 timeout=20000)
+        self.page(work)
+
+    def test_an_album_keeps_its_name_over_a_reload_and_goes_when_forgotten(self):
+        def work(pg):
+            pg.evaluate("""async () => { await fetch('api/searches', {method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({name: 'Best', ask: {stars_from: 5}})}); }""")
+            pg.evaluate("() => openAlbum('kept:Best')")
+            self.settle(pg)
+            pg.click("#reload")
+            self.up(pg)
+            pg.wait_for_function("() => SHOTS.length === 60", timeout=20000)
+            self.assertEqual(pg.inner_text("#stage .phead h2"), "Best")
+            self.assertGreater(pg.evaluate("() => TRAIL.length"), 0)
+            pg.evaluate("() => { albumForget('Best'); }")
+            pg.click(".sure [data-a='1']")
+            pg.wait_for_function("() => ALBUM === ''")
+            got = pg.evaluate("""async () => { const r = await fetch(
+                'api/timeline?album=kept:Best'); return [r.status, (await r.json()).error]; }""")
+            self.assertEqual(got[0], 400)
+            self.assertIn("not kept", got[1])
+        self.page(work)
+
+    def test_searching_from_a_folder_searches_that_folder(self):
+        def work(pg):
+            may = os.path.join(self.lib, "2024", "05")
+            pg.evaluate("(p) => goScreen('photos', {filter: {stars_from: '2', "
+                        "country: 'Spain'}, by: 'folder', where: p})", may)
+            self.settle(pg)
+            pg.evaluate("() => searchInstead()")
+            self.settle(pg)
+            self.assertEqual(pg.input_value("#o_folders"), may)
+            self.assertEqual(pg.input_value("#o_stars_from"), "2")
+            self.assertIn("Country", pg.inner_text("#toast"))
+        self.page(work)
+
+    def test_a_selection_brought_back_leaves_out_what_is_gone(self):
+        def work(pg):
+            self.photos(pg)
+            pg.evaluate("""() => { SHOTS.slice(0, 2).forEach(s => PICK.add(s.path));
+                PICK.add('/gone/x.jpg'); SHOTS.push({path: '/gone/x.jpg', group: '2024-05'});
+                goScreen('albums'); }""")
+            self.settle(pg)
+            pg.go_back()
+            pg.wait_for_function("() => !LOADING && SHOTS.length")
+            self.settle(pg)
+            self.assertEqual(pg.evaluate("() => PICK.size"), 2)
+        self.page(work)
+
+    def test_photos_pressed_on_photos_is_not_a_step(self):
+        def work(pg):
+            self.photos(pg)
+            was = pg.evaluate("() => TRAIL.length")
+            pg.evaluate("() => goScreen('photos')")
+            self.settle(pg)
+            self.assertEqual(pg.evaluate("() => TRAIL.length"), was)
+        self.page(work)
+
 
 if __name__ == "__main__":
     unittest.main()

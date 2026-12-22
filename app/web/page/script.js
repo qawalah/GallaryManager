@@ -506,7 +506,7 @@ function showHealth(h, reachable){
       + ` waiting for the permissions job.</b> Synology Drive will not see`
       + ` ${perm.waiting === 1 ? "it" : "them"} until it runs.`
       + (perm.ever ? " It has not run for hours." : " It has never run.")
-      + ` <a href="#setup">Setup &rsaquo; Permissions</a>`;
+      + ` <button type="button" class="quiet" onclick="openFeature('permissions')">Open Permissions</button>`;
     box.hidden = false;
   } else box.hidden = true;
 }
@@ -888,6 +888,7 @@ async function boot(){
   document.getElementById("reload").onclick = () => {
     /* A plain reload can still be answered from cache. Changing the address
        cannot be - and the app ignores the query, so it is the same page. */
+    try{ sessionStorage.setItem("pm-reload", "1"); }catch(e){}
     location.replace(location.pathname + "?t=" + Date.now() + location.hash);
   };
   checkHealth();
@@ -2786,13 +2787,21 @@ async function viewerDelete(){
       body: JSON.stringify({do: "undo", moves: moves})});
     const said = await back.json().catch(() => ({}));
     VIEW.list.splice(Math.min(at, VIEW.list.length), 0, path);
-    toast(said.restored ? "Put back" : "Could not put it back", 2500);
+    putBackSaid(said);
     gridTouched();
     if (document.getElementById("viewer")){ VIEW.at = Math.min(at, VIEW.list.length - 1); viewerShow(0); }
   });
   if (!VIEW.list.length){ viewerClose(); return; }
   VIEW.at = Math.min(at, VIEW.list.length - 1);
   viewerShow(1);
+}
+
+/* What an undo did, in the same words everywhere: how many came back, and the
+   first reason one did not. */
+function putBackSaid(got){
+  const n = (got || {}).restored || 0, left = (got || {}).left || [];
+  toast(left.length ? say("putBackLeft", {n: n, left: left.length, why: left[0]})
+    : say("putBackAll", {n: n}), left.length ? 8000 : 3000);
 }
 
 function toast(text, ms, action, fn){
@@ -4170,7 +4179,7 @@ function drawSummary(){
   const box = document.getElementById("flowsum");
   if (!box) return;
   if (!(FLOWS || []).length){ box.innerHTML = `<div class="note">No flows yet.
-    <a href="#flows">Build one on the Flows tab.</a></div>`; return; }
+    <button type="button" class="quiet" onclick="openFeature('flows')">Build one in Flows</button></div>`; return; }
   box.innerHTML = FLOWS.map(f => {
     const left = (f.exclude || []).length;
     const dsm = f.fired_by === "dsm";
@@ -4227,6 +4236,16 @@ async function flipFlow(id, box){
   drawSummary();
 }
 
+/* The question that is up, as the function that answers it with no. Back presses
+   that, rather than moving the screen under a question still waiting. */
+let ASKING = null;
+
+function askedOver(no){
+  if (ASKING) ASKING();                       // one question at a time
+  ASKING = no;
+  if (typeof overOpen === "function") overOpen();
+}
+
 function askSure(o){
   /* A small dialog of our own, not the browser's confirm(): that one freezes
      the page, cannot be styled, and on a phone looks like an error. */
@@ -4238,7 +4257,9 @@ function askSure(o){
         <div class="act"><button type="button" class="ghost" data-a="0">Cancel</button>
         <button type="button" data-a="1">${esc(o.yes || "Yes")}</button></div></div>`;
     let unhold = null;
+    const no = () => end(false);
     const end = v => {
+      if (ASKING === no) ASKING = null;
       wrap.remove(); removeEventListener("keydown", key);
       if (unhold) unhold();
       done(v);
@@ -4249,6 +4270,7 @@ function askSure(o){
       const b = e.target.closest("button[data-a]");
       if (b) end(b.dataset.a === "1");
     };
+    askedOver(no);
     addEventListener("keydown", key);
     document.body.appendChild(wrap);
     unhold = holdFocus(wrap, wrap.querySelector('button[data-a="1"]'));
@@ -5757,7 +5779,7 @@ async function fmWatch(id){
           const back = await (await fetch("api/files", {method: "POST",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({do: "undo", moves: moves})})).json();
-          toast(`${back.restored || 0} put back`, 3000);
+          putBackSaid(back);
           fmRefresh();
         });
       else toast(said, 5000);
@@ -5809,7 +5831,12 @@ async function fmAsk(o){
       <button data-a="1">${esc(o.yes || "OK")}</button></div></div>`;
     const box = () => wrap.querySelector("#askbox");
     let unhold = null;
-    const end = v => { wrap.remove(); if (unhold) unhold(); done(v); };
+    const no = () => end(null);
+    const end = v => {
+      if (ASKING === no) ASKING = null;
+      wrap.remove(); if (unhold) unhold(); done(v);
+    };
+    askedOver(no);
     wrap.onclick = e => {
       if (e.target === wrap) end(null);
       const b = e.target.closest("button[data-a]");
@@ -5903,7 +5930,7 @@ async function fmDelete(){
   if (!got) return;
   toast(`${got.done} moved to the Recycle Bin`, 9000, "Undo", async () => {
     const back = await fmPost({do: "undo", moves: got.moves});
-    toast(`${(back || {}).restored || 0} put back`, 3000);
+    putBackSaid(back);
     fmRefresh();
   });
   fmRefresh();
@@ -6140,7 +6167,7 @@ async function rnApply(){
     + (got.failed && got.failed.length ? `, ${got.failed.length} could not be` : "");
   toast(said, 12000, "Undo", async () => {
     const back = await rnPost({do: "undo", moves: got.moves});
-    toast(`${(back || {}).restored || 0} put back`, 4000);
+    putBackSaid(back);
     rnLoad();
   });
   (got.failed || []).slice(0, 4).forEach((line, n) =>
@@ -6551,6 +6578,7 @@ function searchFor(ask, where){
      Spain" and the table that opened said 60, which makes the chart look wrong
      when it was the search that had quietly widened. */
   const folders = (where && where.length) ? where.join("\n") : "";
+  const home = SCREEN === "home";
   show("search");
   setTimeout(() => {
     if (folders){
@@ -6562,7 +6590,8 @@ function searchFor(ask, where){
         if (typeof drawChips === "function") drawChips("folders");
       }
     }
-    searchFill(ask);
+    /* Home's charts count what Photos shows: photos and videos. */
+    searchFill(Object.assign(home ? {kinds: "shown"} : {}, ask));
     const go = document.getElementById("go");
     if (go) go.click();
   }, 90);
@@ -7256,7 +7285,7 @@ function searchNow(){
   return out;
 }
 
-function searchFill(ask){
+function searchFill(ask, lost){
   for (const key of SEARCHKEYS){
     const el = document.getElementById("o_" + key);
     if (!el) continue;
@@ -7270,7 +7299,9 @@ function searchFill(ask){
      a search that says "3 set" and shows you nothing is a search you cannot
      check before you run it. */
   foldSettle();
-  toast(S.filledIn, 2600);
+  /* What Search has no box for is named, not dropped without a word. */
+  if (lost && lost.length) toast(say("searchLost", {what: lost.join(", ")}), 6000);
+  else if (Object.keys(ask || {}).length) toast(S.filledIn, 2600);
 }
 
 function drawSearchBar(){
@@ -7348,7 +7379,7 @@ async function foundToFiles(paths){
    land on top of it with no number of its own - so on a big library the
    folder came back a second later, replaced the matches, and the six thousand
    you had searched for became every photograph you own. */
-async function fmShowFound(paths){
+async function fmShowFound(paths, picked){
   const pane = FM.panes[FM.at];
   const mine = pane.asked = ++FMASK;
   pane.busy = true; drawFiles();
@@ -7360,7 +7391,8 @@ async function fmShowFound(paths){
     if (pane.asked !== mine) return;          // something newer is on its way
     if (got.error){ pane.error = got.error; }
     else {
-      pane.error = ""; pane.data = got; pane.path = ""; pane.sel = [];
+      pane.error = ""; pane.data = got; pane.path = "";
+      pane.sel = picked ? (got.files || []).map(f => f.path) : [];
       pane.found = paths.slice(); pane.status = null; pane.marks = null;
       pane.shown = 0;
       pane.read = Date.now();
@@ -8050,7 +8082,8 @@ function workOn(ev, path){
   ev.preventDefault();
   closeMenu();
   if (typeof closePageMenu === "function") closePageMenu();   // never two at once
-  const usable = t => t.name !== CURRENT.name && t.options.some(o => o.name === "folder");
+  const open = SCREEN === "feature" && CURRENT ? CURRENT.name : "";
+  const usable = t => t.name !== open && t.options.some(o => o.name === "folder");
   const tops = TASKS.filter(t => !t.parent);
   const menu = document.createElement("div");
   menu.className = "fmenu";

@@ -208,4 +208,63 @@ class WholeRoadTest {
         assertEquals(455, parts.sumOf { it.size })
         assertTrue(parts.all { p -> p.size <= 200 && (p.size == 1 || p.sumOf { it.size } <= 1_000_000_000) })
     }
+
+    private fun put(name: String, bytes: ByteArray, at: Long) =
+        File(inbox, name).apply { parentFile!!.mkdirs(); writeBytes(bytes); setLastModified(at) }
+
+    /** The name was taken at home, so the photo gets a number, and its RAW and sidecar the same one. */
+    @Test fun aShotKeepsOneNameWhenItsNameWasTaken() {
+        File(into).mkdirs()
+        File(into, "DSC1.JPG").writeBytes(RealServer.photo(2))
+        // Written in the wrong order, as a camera does with its RAW first.
+        put("DSC1.RW2", "a raw file".toByteArray(), 1_700_000_000_000)
+        put("DSC1.xmp", "<x:xmpmeta xmlns:x='adobe:ns:meta/'/>".toByteArray(), 1_700_000_001_000)
+        put("DSC1.JPG", RealServer.photo(), 1_700_000_002_000)
+        assertEquals(3, send().sent)
+        assertEquals(listOf("DSC1.JPG", "DSC1_1.JPG", "DSC1_1.RW2", "DSC1_1.xmp"), held())
+    }
+
+    @Test fun aRawThatArrivesLaterFindsItsPhoto() {
+        File(into).mkdirs()
+        File(into, "DSC1.JPG").writeBytes(RealServer.photo(2))
+        put("DSC1.JPG", RealServer.photo(), 1_700_000_002_000)
+        send()
+        put("DSC1.RW2", "a raw file".toByteArray(), 1_700_000_000_000)
+        send()
+        assertEquals(listOf("DSC1.JPG", "DSC1_1.JPG", "DSC1_1.RW2"), held())
+    }
+
+    /** Room was made on the phone, and the camera has started its numbers again. */
+    @Test fun aClearedNameIsFreeForAnotherPhoto() {
+        val f = put("DSC1.JPG", RealServer.photo(), 1_700_000_000_000)
+        send()
+        assertTrue(ledger.sentWhole("nas", scan().first()) && f.delete())
+        ledger.forget("nas", f.path)
+        ledger = Ledger(File(tmp.root, "sent.jsonl"))
+        assertEquals("and it is remembered as cleared", null, ledger.of("nas", f.path))
+        put("DSC1.JPG", RealServer.photo(2), 1_700_000_005_000)
+        assertEquals(1, send().sent)
+        assertEquals(listOf("DSC1.JPG", "DSC1_1.JPG"), held())
+        // The first one, copied from the card once more, is there already.
+        put("again/DSC9.JPG", RealServer.photo(), 1_700_000_009_000)
+        val r = send()
+        assertEquals(0 to 1, r.sent to r.already)
+    }
+
+    @Test fun aPhoneThatForgotFindsACopyUnderItsNumber() {
+        File(into).mkdirs()
+        File(into, "DSC1.JPG").writeBytes(RealServer.photo(2))
+        put("DSC1.JPG", RealServer.photo(), 1_700_000_000_000)
+        send()
+        ledger = Ledger(File(tmp.root, "another.jsonl"))
+        val r = send()
+        assertEquals(0 to 1, r.sent to r.already)
+        assertEquals("DSC1_1.JPG", ledger.of("nas", File(inbox, "DSC1.JPG").path)?.rel)
+    }
+
+    @Test fun whatBelongsToOneShot() {
+        for (n in listOf("a.JPG", "a.RW2", "a.xmp", "a.JPG.xmp", "a.MP4")) assertEquals("/d.x/a", Backup.shot("/d.x/$n"))
+        assertEquals("/d.x/a.b", Backup.shot("/d.x/a.b.JPG"))
+        assertEquals("/d.x/.hidden", Backup.shot("/d.x/.hidden"))
+    }
 }

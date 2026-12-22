@@ -47,7 +47,7 @@ function startLibrary(){
   if (s.library)
     return `${startPath(s.library)}
       <div class="note">${esc(S.startReading)}</div>
-      <div class="act"><button type="button" onclick="goScreen('photos')">See your photos</button>
+      <div class="act"><button type="button" onclick="showEverything()">See your photos</button>
         <button type="button" class="ghost" onclick="startBrowse()">Choose another folder</button>
         ${s.may_choose && !s.sample.shown ? sampleButton() : ""}</div>${
         s.sample.shown ? `<div class="note">${esc(S.sampleShown)}

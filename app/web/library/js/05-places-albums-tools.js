@@ -285,6 +285,7 @@ async function albumForget(name, quiet){
     await fetch("api/searches", {method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({forget: name})});
+    if (ALBUM === "kept:" + name && !quiet) ALBUM = "";
     if (!quiet){ toast(`"${name}" is gone`, 2500); drawAlbums(); }
   }catch(e){ toast("That did not reach the app", 4000); }
 }
@@ -300,11 +301,11 @@ async function albumEdit(key){
 
 function albumTitle(key){
   const got = ALBUMS.find(a => a.key === key);
-  return got ? got.title : "";
+  return got ? got.title : ALBUMNOW.key === key ? ALBUMNOW.title || "" : "";
 }
 
 function openAlbum(key){
-  goScreen("photos", {album: key, filter: {}});
+  goScreen("photos", {album: key, filter: {}, by: "date", where: ""});
 }
 
 /* ------------------------------------------------------------------ the tools
