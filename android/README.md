@@ -1,20 +1,35 @@
-# Gallery Manager — Android client 1.3.1
+# Gallery Manager: Android app 2.0.0
 
-A phone client for the Photo Manager server (release 2.0.0 or later, client
-contract `api: 1`; built and checked against 3.7.0). The server owns the files;
-this shows them and marks them.
+Photo Manager on a phone: on the photos of a server (release 2.0.0 or later;
+4.1.0 or later to send photos to it) or on the phone's own.
 
-    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-1.3.1-debug.apk
-    ./gradlew testDebugUnitTest    → 50 JVM tests
+    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-2.0.0-debug.apk
+    ./gradlew testDebugUnitTest    → 82 JVM tests (needs python3)
     ./gradlew lintDebug
 
 ## What it does
 
+Three modes, one seat each on the bottom bar.
+
+**Tools** — everything the library can do, as forms: set up, check the list,
+apply, what happened.
+
+**Transfer** — *Camera*: the phone becomes an FTP server. Put the camera on the
+phone's hotspot or the same Wi-Fi, enter the address, port, user and password
+the page shows (plain FTP), and photos land in `DCIM/Inbox`. From there: rate
+them, add locations (from where the phone was, or one place for all), find the
+blurry ones, and send them to a server. Each step can also run by itself as
+photos arrive. *Phone backup*: chosen folders to a server, now or every hour.
+Every copy is checked after it lands.
+
+**View** — the photos of the library chosen at the top, a server or **This
+phone**, on these tabs:
+
 **Home, Photos, Albums, Folders** — the library as the server's index sees it
 (`/api/dashboard`, `/api/timeline`, `/api/albums`, `/api/inside`), with a
 filter sheet whose every choice comes from what the library holds
-(`/api/choices`). **More** holds Search, Files (the raw explorer), Runs and
-Servers.
+(`/api/choices`). **Search** and **Files** (the raw explorer) are tabs beside
+them, **Runs** is under Tools and **Servers** in the menu at the top.
 
 **Rating with a thumb.** In the viewer, drag up to rate (further = more stars,
 shown as it climbs), down to clear; left and right turn the page. **Cull mode**:
@@ -39,6 +54,9 @@ Choices are drop-downs throughout — no chips, pills or segmented controls.
   `tools/fixtures.sh` against a server holding the *sample* library).
 - `PasswordGateTest` — two loopback servers, one claiming to be somebody
   else; every header each one received is checked.
+- `FtpServerTest` — the camera's side of FTP, over real sockets.
+- `WholeRoadTest` — camera inbox → geotag → verified upload, between two real
+  copies of the Python server.
 - `MarkingTest` — the gesture arithmetic and the batch applier.
 - `ScreensTest` — the screens on Robolectric, driven with synthetic touches
   against a real server. Opt-in: `PM_TEST_SERVER=http://host:port`.

@@ -275,7 +275,7 @@ shortcut: this app cannot read EXIF out of a real RW2 either, so a sample
 negative behaves exactly like a real one - matched to its JPEG by name and
 position, never by what is inside it - while still drawing a thumbnail.
 
-"Point Setup at it" borrows the tree boxes and writes down where yours were;
+"Show the sample" borrows the tree boxes and writes down where yours were;
 removing the sample puts them back. It never overwrites a file, so building twice
 costs nothing, and it will only DELETE a folder carrying the marker it wrote
 itself - pointed at your library, Remove does nothing and says why.
@@ -923,8 +923,19 @@ kept as the screen to come back to: once there is a library the app opens where
 you left it, and Setup links back here.
 
 Setup says that only Library is required and marks it (`Option.required`). It
-stays unfolded, because it is read through rather than filled in once. In the Checklist a part never set up that
+stays unfolded at a desk, because it is read through rather than filled in once.
+On a phone all but the trees start folded. In the Checklist a part never set up that
 nothing is waiting for is "Optional" rather than "Worth a look".
+
+**The sample is one press** and a yes, in a new folder named on the button's own
+line (`start.sample_folder`). It is the Sample library tool that runs, so its
+History entry and its Remove are the usual ones.
+
+**A form may open on something other than its defaults.** Sort into folders opens
+on the Inbox when photos wait there (`Task.opens_with`). Only the page's form
+does: a flow and the command line keep the defaults they had, because a saved
+flow that starts moving other files after an update is the worst surprise this
+app could give. Choose another folder and the destination goes back to blank.
 
 A phone app can tell a server that is not set up yet from an empty library:
 `GET /api/client`, once signed in, has no `library` entry in `trees`.
@@ -1229,5 +1240,34 @@ The tests are in `tests/test_data_loss.py`; the ids are in `docs/AUDIT.md`.
   Older ones are repaired on their next write, or all at once by Repair sidecars.
 - **A remade preview keeps the rating made on the old one**, and one marked
   differently from a newer photo is left for a person to settle.
+- **A shot is one step of a run** (`moves.Shots`). Stop and failure happen between
+  shots, never inside one, and undo brings back what was written beside it since.
+- **What was true when the list was made is checked before each move.** The kept
+  copy has to be there, and the file has to be the one that was listed.
+- **An upload is compared before it replaces** (`core/receive.py`). A name says
+  nothing: cameras start again at DSC_0001, and the phone may have cleared the first.
+- **A setting that holds a path follows the folder**: Skip everywhere, flow steps
+  and the trees, whether it was renamed here or changed in Setup.
 - **Settings are saved under a lock** (`store.locked`), and a file that cannot
   be read is kept under another name, never written over.
+
+## Boxes that wait for an answer
+
+`Option.only_when` names the answers that make a box mean something, and the page,
+the flow editor and the phone hide it otherwise. A form of thirteen boxes of which
+five are ignored reads as thirteen decisions. Hiding is not removing: the box
+comes back with the answer, a flow step always shows what was set on it, and the
+command line takes every option always. `register` refuses a condition on an
+option that does not exist, and a test fails one that can never come true.
+
+A tree box is hidden while Trees from Setup is on, because the run ignores it. If
+Setup has no such tree the box stays, since that is then the only place to say it.
+
+## What a screen hands over
+
+Going to Photos always says all of where: filter, album, view and folder
+(`goScreen`). Leaving one out kept the last one, which is how an album opened
+inside a folder. An album that is gone is an error, never the whole library.
+`run:<number>` is an album too: the photos one run moved, read from History.
+Rated photos leave a filtered answer, so the next page is asked for from that much
+earlier (`gridNext`), and what is already on screen is dropped.

@@ -52,7 +52,7 @@ same code serves both.
 | Page-to-server API | `app/server.py` (`do_GET` / `do_POST`, routes under `/api/`) and the page code that calls it, in one PR | | `test_server`, `test_web` |
 | NAS deployment | `nas/` | | `test_startup` |
 | Windows program | `windows/`, `core/desktop.py` | | `test_desktop` |
-| Android client | `android/` (read `android/CLAUDE.md` and `android/HANDOVER.md` first) | `app/`, `core/` (a client change never needs a server change) | `./gradlew assembleDebug testDebugUnitTest lintDebug` from `android/` |
+| Android client | `android/` (read `android/CLAUDE.md` and `android/HANDOVER.md` first) | `app/`, `core/` (a client change never needs a server change; `app/` and `core/` are built into the APK, so a server change reaches phones with the next Android release) | `./gradlew assembleDebug testDebugUnitTest lintDebug` from `android/` |
 
 Import direction: `core` imports nothing from `app` (three deliberate lazy
 exceptions inside functions in `core/flows.py`, `core/identity.py`,
@@ -92,15 +92,16 @@ windows/         PC program: PhotoManager.pyw, tray.py, Install/Stop/
                  Uninstall.bat, wheels/ (bundled Pillow, pi-heif), README.md
 scripts/         check.sh (build page + JS parse), doctor.py (environment),
                  *.bat double-click wrappers
-android/         Android client (Kotlin, Jetpack Compose, module :app):
-                 browses and marks the library through /api/; its own
+android/         Android client (Kotlin, Jetpack Compose, module :app): View,
+                 Tools and Transfer, on a server or on the phone itself, where
+                 it runs app/ and core/ inside the APK (Chaquopy); its own
                  CLAUDE.md, HANDOVER.md (contract, decisions not to undo),
                  LESSONS.md. Built by .github/workflows/android.yml
 tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,
                  merge_wording.py (an exported wording.json into app/tasks),
                  audit_results.py (audit runs as data; compares two)
-tests/           about 2,980 unittest tests in 102 modules; fixtures/ committed
+tests/           about 3,040 unittest tests in 109 modules; fixtures/ committed
 docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned),
                  AUDIT.md (the December 2026 baseline: bugs by id, first-time
                  user, leaner suggestions), audit/ (its reports, results as
@@ -112,6 +113,12 @@ DESIGN.md        the visual system as tokens and rules (4.0, the catalogue);
                  file as docs/DESIGN.md, which explains behaviour
 CHANGELOG.md     what each release (RELEASE in app/version.py) changed
 ```
+
+`core/receive.py` is the receiving end of `/api/upload`: it never overwrites
+and checks every file's SHA-256 as it lands. `app/` and `core/` also run inside
+the Android app (`android/app/src/main/python/pm_phone.py` starts them, with
+Python 3.13 and Pillow, no ffmpeg), so nothing they import at start may need a
+package that is not in the standard library. `tests/test_phone.py` covers it.
 
 ## How a feature works
 
@@ -136,7 +143,9 @@ def apply(plan) -> Result   # does what the plan said
   row, like Undo from History), `fold_groups` (option groups start folded),
   `verb` / `unit` / `risk` / `undo` (confirmation wording, `impact_of`),
   `reads` / `copies_to` / `moves_to` (Setup trees, so flows can detect loops).
-- Options with `setting=` fall back to the Setup value.
+- Options with `setting=` fall back to the Setup value. `only_when="mode=amount"`
+  shows a box only for that answer (`a|b` either, `x=1,y=true` both); page, flow
+  editor and phone read it, the run and the command line do not.
 - Adding a feature: the module, one import line in `app/tasks/__init__.py`,
   an entry in `core/families.py`, and `tests/test_<name>.py`. A tab's
   `parent` should be in the same family as the tab.
@@ -185,6 +194,10 @@ login.html (standalone)
   so a fill on a card uses `--wash`, never `var(--bg)`. `test_design.TheCatalogue`
   holds these. The look before 4.0 is the Original palette with the Blue
   accent under Appearance.
+- What a new user needs first is in `library/js/26-first-use.js`: the one-press
+  sample, photos waiting in the Inbox (`/api/waiting`), the buttons on a result,
+  ready-made flows (`RECIPES` in `core/flows.py`). `Task.opens_with` fills the
+  page's form only, never a flow or the command line.
 - Lists of tools shown to the user (menus, selection bar, Tools cards) are
   built from the registry (`/api/tasks`), not written by hand.
 - Going somewhere is `goScreen` / `show` / `openPhotos`, each of which is one

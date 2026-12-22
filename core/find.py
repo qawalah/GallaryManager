@@ -100,6 +100,8 @@ class Ask:
     # no aperture, no camera - which no range or name box can ask for, because
     # every one of them treats "not said" as "cannot answer" and leaves it out.
     missing: tuple = ()
+    # These files and no others: the photos one run moved. Never from a form.
+    paths: frozenset | None = None
 
     def asked(self) -> list:
         """What was actually filled in, for the plan to say back."""
@@ -158,6 +160,7 @@ class Ask:
 # names. "taken" covers the year, month, day and hour charts alike: all four are
 # read from the one capture time.
 PHOTOS = ("jpeg", "image", "raw")          # everything but videos
+SHOWN = ("jpeg", "image", "video")          # what the Photos screen holds
 
 UNSAID = {
     "taken": "no capture time",
@@ -236,6 +239,18 @@ def _day(text: str, last: bool = False):
             return day.replace(day=calendar.monthrange(day.year, day.month)[1])
         return day
     raise Refused(f"{text!r} is not a date - write it as 2022-07-14")
+
+
+def _wanted_of(tags, have: set) -> set:
+    """The tags asked for, with "Bride, Groom" put together again where the
+    photo has a tag of that name: a comma is also what separates two tags."""
+    asked = [str(t).lower() for t in tags]
+    want = set(asked)
+    for tag in have:
+        bits = [b.strip() for b in tag.split(",") if b.strip()]
+        if len(bits) > 1 and set(bits) <= set(asked):
+            want = (want - set(bits)) | {tag}
+    return want
 
 
 def _between(value, low, high) -> bool:
@@ -382,6 +397,8 @@ def cannot_match(e, path: str, ask: Ask, words: Words | None = None) -> bool:
     `e` is a catalogue row: taken, kind, camera, lens, focal, focal35, fnumber,
     shutter, iso, stars, colour, tags, lat, lon, size, when, sig.
     """
+    if ask.paths is not None and path not in ask.paths:
+        return True
     if ask.kinds and kind(path) not in ask.kinds:
         return True
     if ask.name and ask.name.lower() not in os.path.basename(path).lower():
@@ -411,7 +428,7 @@ def cannot_match(e, path: str, ask: Ask, words: Words | None = None) -> bool:
         return True
     if ask.tags:
         have = {str(t).lower() for t in (e[11] or ())}
-        want = {str(t).lower() for t in ask.tags}
+        want = _wanted_of(ask.tags, have)
         if ask.all_tags:
             if not want <= have:
                 return True
@@ -499,7 +516,7 @@ def matches(hit: Hit, ask: Ask, words: Words | None = None) -> tuple:
         return False, ""
     if ask.tags:
         have = {t.lower() for t in hit.tags}
-        want = {t.lower() for t in ask.tags}
+        want = _wanted_of(ask.tags, have)
         if ask.all_tags and not want <= have:
             return False, ""
         if not ask.all_tags and not (want & have):
@@ -603,6 +620,8 @@ def search(folders, ask: Ask, progress=None, cancelled=None, cap: int = CAP,
 def _clean(ask: Ask) -> dict:
     out = {}
     for key, value in ask.__dict__.items():
+        if key == "paths":
+            continue
         # Nought is an answer: "at most 0 stars" is the unrated photos, and
         # `0 in (..., False)` is true, which kept that search as everything.
         if value is None or value is False or value in ("", (), []):
@@ -679,7 +698,7 @@ def from_dict(data: dict) -> Ask:
     """
     ask = Ask()
     for key, value in (data or {}).items():
-        if not hasattr(ask, key):
+        if not hasattr(ask, key) or key == "paths":
             continue
         if isinstance(value, str):
             value = value.strip()
@@ -690,7 +709,7 @@ def from_dict(data: dict) -> Ask:
         elif key in INTS:
             try:
                 setattr(ask, key, int(float(value)))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 raise Refused(f"{key.replace('_', ' ')}: {value!r} is not a number")
         elif key in ("focal35", "all_tags"):
             setattr(ask, key, bool(value) and value not in ("0", "no", "off"))
@@ -698,6 +717,8 @@ def from_dict(data: dict) -> Ask:
             if isinstance(value, str):
                 value = [t.strip().lower() for t in re.split(r"[,\n]", value)
                          if t.strip()]
+            if not isinstance(value, (list, tuple)):
+                raise Refused(f"missing: {value!r} is not a list")
             value = tuple(dict.fromkeys(str(t).strip().lower() for t in value
                                         if str(t).strip()))
             wrong = [t for t in value if t not in UNSAID]
@@ -709,7 +730,9 @@ def from_dict(data: dict) -> Ask:
         elif key in ("tags", "kinds"):
             if isinstance(value, str):
                 value = [t.strip() for t in re.split(r"[,\n]", value) if t.strip()]
-            setattr(ask, key, tuple(value))
+            if not isinstance(value, (list, tuple)):
+                raise Refused(f"{key}: {value!r} is not a list of words")
+            setattr(ask, key, tuple(str(v) for v in value))
         else:
             setattr(ask, key, str(value))
     for name in ("stars_from", "stars_to"):

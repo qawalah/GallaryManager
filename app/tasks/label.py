@@ -96,7 +96,7 @@ def plan(opts, progress=None) -> Plan:
     keywords = d.all_keywords() if d else []
 
     p.columns = ["Photograph", "Carries", "Becomes", "Tags"]
-    already = held = elsewhere = 0
+    already = held = elsewhere = videos = 0
     files = []
     for folder in folders:
         got = walk.walk(folder)
@@ -128,6 +128,7 @@ def plan(opts, progress=None) -> Plan:
         if progress:
             progress(i, total, os.path.basename(path))
         if kind(path) not in ("jpeg", "image", "raw"):
+            videos += kind(path) == "video"
             continue
         was = facts_for.label(path)
         was_colour = L.colour_named(was)
@@ -234,6 +235,9 @@ def plan(opts, progress=None) -> Plan:
     else:
         p.notes.append("Only the photos in that folder - no RAW tree or "
                        "previews tree was given, so nothing else is marked.")
+    if videos:
+        p.notes.append(f"{videos:,} video(s) passed over. A video is given a "
+                       f"colour in the viewer.")
     if not p.rows:
         p.notes.append("Nothing to do: everything there already says what you are "
                        "asking it to say.")
@@ -273,10 +277,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                     ("  in a sidecar", f"{sidecars:,}"),
                     ("Failed", f"{result.failed:,}")]
     if not result.failed and result.done:
-        result.details.append(
-            "Written in both places: the sidecar, which every tool reads and "
-            "which is the only thing a RAW can carry, and inside the JPEG, which "
-            "is what Synology Photos and Explorer look at.")
+        result.details.append(L.where_it_went(sidecars, photos))
     return result
 
 
@@ -285,6 +286,8 @@ register(Task(
     line="Mark a whole folder you have already made your mind up about.",
     verb="Label",
     unit="photos",
+    undo="The labels are written into the files, and there is no undo. This list "
+         "says what each file says now.",
     reads=('library', 'raw', 'previews'),
     title="Apply label",
     parent="ratings",
@@ -307,12 +310,12 @@ register(Task(
                   "Off by default: such a photo is listed and left. The old "
                   "colour cannot be recovered."),
         Folder("raw", "RAW tree", tree=True, default="", must_exist=False,
-               setting="raw", group="Other trees",
+               setting="raw", group="Other trees", advanced=True,
                help="The top of the RAW tree, so each photo's RAW file gets "
                     "the colour label too, in its sidecar. Blank labels only "
                     "the folders above."),
         Folder("previews", "Previews tree", tree=True, default="",
-               must_exist=False, setting="previews", group="Other trees",
+               must_exist=False, setting="previews", group="Other trees", advanced=True,
                help="The top of the previews tree, so the colour label shows "
                     "on the tablet. Blank leaves previews alone."),
         Flag("in_file", "Write into the photo",

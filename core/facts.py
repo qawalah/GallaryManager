@@ -57,7 +57,7 @@ import time
 from . import sidecar as _sc
 from . import tags as _tags
 from .exifwrite import rating_of
-from .photo import Capture, read_capture
+from .photo import RAW_EXTS, Capture, read_capture
 
 VERSION = 2          # bump to throw away every cached answer
 
@@ -171,7 +171,11 @@ def signature(path: str, side: str | None = None, stat=None) -> str:
 # packet are read now, and so is a packet behind a big ICC profile past the
 # first quarter megabyte. A note from before says "unrated" and "no tags" for
 # both, so each JPEG is read once more.
-_READER = {".heic": "#heif1", ".heif": "#heif1",
+#
+# And a RAW, a PNG, a TIFF and a WebP, from 4.1: they had no date here at all.
+_READER = {**{ext: "#raw1" for ext in RAW_EXTS | {".png", ".tif", ".tiff",
+                                                  ".webp"}},
+           ".heic": "#heif1", ".heif": "#heif1",
            ".jpg": "#xmp1", ".jpeg": "#xmp1"}
 
 

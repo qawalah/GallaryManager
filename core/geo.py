@@ -176,17 +176,20 @@ def fixes_from_photos(paths, progress=None) -> list[Fix]:
     timezone that phone was set to - the same thing the timeline's "+03:00" gives,
     from a completely independent source.
     """
-    from .photo import is_picture, read_gps
+    from .photo import is_picture, kind, read_gps
+    from .places import coordinates_of
 
     out: list[Fix] = []
     paths = list(paths)
     for i, p in enumerate(paths, 1):
         if progress:
             progress(i, len(paths), p)
-        if not is_picture(p):
+        if not is_picture(p) and kind(p) != "raw":
             continue
         g = read_gps(p)
-        if not g.has_gps:
+        # In the file, its XMP or its sidecar: Geotag writes the last of these.
+        at = coordinates_of(p, g)
+        if not at:
             continue
         offset = g.offset_minutes
         local = g.taken
@@ -194,12 +197,14 @@ def fixes_from_photos(paths, progress=None) -> list[Fix]:
             # round to the nearest quarter hour - every real timezone is one
             offset = int(round((local - g.utc.replace(tzinfo=None)).total_seconds()
                                / 900.0)) * 15
+            if not -12 * 60 <= offset <= 14 * 60:
+                offset = None           # a wrong clock, not a time zone
         if local is None and g.utc is not None and offset is not None:
             local = g.utc.replace(tzinfo=None) + dt.timedelta(minutes=offset)
         if local is None:
             continue
         out.append(Fix(local=local, offset_minutes=offset or 0,
-                       lat=g.lat, lon=g.lon, kind="photo",
+                       lat=at[0], lon=at[1], kind="photo",
                        source=__import__("os").path.basename(p),
                        # A camera that recorded no satellite time gives no
                        # timezone, and zero is an assumption rather than a fact.

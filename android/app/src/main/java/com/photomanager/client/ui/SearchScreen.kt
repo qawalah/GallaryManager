@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.Checkbox
+import com.photomanager.client.Source
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandMore
@@ -64,6 +67,7 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     var focalFrom by remember { mutableStateOf("") }
     var focalTo by remember { mutableStateOf("") }
     var starsFrom by remember { mutableStateOf("") }
+    var here by rememberSaveable { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f),
@@ -72,9 +76,13 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
 
             item {
                 Text("Search", style = MaterialTheme.typography.headlineSmall)
-                Text("In ${folder.path.ifBlank { "the whole library" }}",
-                     style = MaterialTheme.typography.bodySmall,
-                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // The folder open under Files is offered, not assumed: a search
+                // that was quietly kept to it found nothing and did not say why.
+                if (folder.path.isBlank()) Line("In the whole library")
+                else Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(here, { here = it })
+                    Text("Only in ${folder.path}", style = MaterialTheme.typography.bodySmall)
+                }
             }
 
             item { Picked(model, "camera", "Camera", camera) { camera = it } }
@@ -103,7 +111,7 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                         "camera" to camera, "lens" to lens, "tags" to tags,
                         "focal_from" to focalFrom, "focal_to" to focalTo,
                         "stars_from" to starsFrom,
-                    ))
+                    ), if (here) folder.path else "")
                 }, enabled = !busy) { Text(if (busy) "Looking…" else "Have a look") }
             }
 
@@ -112,14 +120,10 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                      color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            items(hits, key = { it.path }) { hit ->
-                Row(Modifier.fillMaxWidth().clickable {
-                        // Open the folder it is in - the viewer pages through a
-                        // folder, so sending it a photograph from nowhere would
-                        // give you one picture and no way to move.
-                        model.openFolder(Words.folderOf(hit.path))
-                        model.go(com.photomanager.client.Where.FILES)
-                    }.padding(vertical = 4.dp),
+            itemsIndexed(hits, key = { _, it -> it.path }) { n, hit ->
+                // The viewer pages through what was found.
+                Row(Modifier.fillMaxWidth().clickable { model.openViewer(Source.SEARCH, n) }
+                    .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Thumb(model, hit.path, "s", Modifier.size(52.dp).clip(RoundedCornerShape(6.dp)))
                     Spacer(Modifier.width(10.dp))

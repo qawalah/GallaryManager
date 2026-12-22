@@ -16,3 +16,23 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
 - **The password goes only to a host that proved, this session, that it is the saved server** (`Link.proven`,
   `PasswordGateTest`). A saved address proves nothing. (2026-12-22)
 - **Only GET requests are retried.** A re-sent delete destroys its undo. (2026-12-22) → DevStore
+- **Check that the test setup can pass before believing a failure in it, and run the old version against it too.**
+  `ScreensTest` failed on every screen, old and new alike, because its wait never ran the main thread's queue; the
+  screens were fine. (2026-12-22) → DevStore
+- **Declare a view model's fields above its `init`.** A collector started there can run before the constructor ends
+  and finds the later ones null: the app would have crashed at every start. (2026-12-22) → DevStore
+- **Tell OkHttp to close when the server speaks HTTP/1.0.** It kept the dead connection and the next request failed as
+  "could not reach". (2026-12-22)
+- **Ask for `ACCESS_MEDIA_LOCATION` before reading any photo.** Without it Android hands out files with the location
+  blanked and says nothing; a backup or a rewrite would lose it for good. (2026-12-22) → DevStore
+- **An answer that starts a job is not the answer.** Search read `/api/plan`'s job id as its result and always found
+  nothing. (2026-12-22)
+- **Try it on Android itself before calling it done, even an emulator of the oldest version.** An hour with one found
+  two bugs no JVM test could: shared storage refuses old timestamps, so every tool reported failure after writing the
+  photo; and "Send now" waited in silence on a network without internet. (2026-12-22) → DevStore
+- **`NetworkType.CONNECTED` means "reaches the internet"**, not "on a network". Never put it on something a person
+  pressed, or on a LAN-only job. (2026-12-22) → DevStore
+- **A name is free again once its file is cleared from the phone.** The backup's record kept it, so the camera's next
+  DSC_0001 was sent as an edit of the old one. Clearing writes that down too. (2026-12-22)
+- **Send a shot's files together and under the name the first one was given.** The server numbers a taken name, and a
+  RAW sent on its own took the number of nobody. (2026-12-22)

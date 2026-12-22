@@ -501,7 +501,7 @@ register(Task(
                help="The folder to make previews of, a shoot or the whole "
                     "library."),
         Flag("mirror", "Trees from Setup", default=True,
-             help="On, the tree boxes below are ignored and the trees come "
+             help="On, the trees come "
                   "from Setup, so files land where every other tool puts "
                   "them. Off, the folders you type below are used for this "
                   "run only. Turning this off does not stop RAW files or "
@@ -517,12 +517,14 @@ register(Task(
                     "one run only. A preview already made at a different "
                     "size is remade."),
         Number("long_edge", "Custom longest side (pixels)", default=2048,
-               minimum=320, maximum=8000, group="Size and quality", advanced=True,
+               minimum=320, maximum=8000, group="Size and quality",
+               only_when="profile=custom",
                help="The longest side of a custom preview, in pixels. 320 to "
                     "8000, default 2048. Only used when Preview size is "
                     "Custom."),
         Number("quality", "Custom JPEG quality", default=85, minimum=40, maximum=98,
-               group="Size and quality", advanced=True,
+               group="Size and quality",
+               only_when="profile=custom",
                help="The JPEG quality of a custom preview. 40 to 98, default "
                     "85. Only used when Preview size is Custom."),
 

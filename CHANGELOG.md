@@ -3,6 +3,82 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.1.0 - 2026-12-22
+
+What stopped a first-time user, a server the phone can back up to (Android app
+2.0.0), and a second sweep of every link between two features: 145 more
+findings, 144 of them fixed.
+
+### Added
+
+- **Receiving files.** `POST /api/upload` saves one file into a folder of the
+  library, checks its SHA-256 as it lands, and never replaces a different file
+  that has the same name: that one gets a number. A file that is already there
+  is said to be there and not written again. `POST /api/upload/have` answers
+  which of a list are there already. Only photos, RAWs, videos and the small
+  files cameras put beside them are taken, only into the folders the page may
+  use, and only from somebody signed in. `/api/client` lists it as `upload`.
+- **Get started builds the sample in one press**, in a folder of its own, and
+  shows it.
+- **Home and Photos say how many photos wait in the Inbox.**
+- **Put it back** and **See the photos** on the result of a run that moved files.
+- **Ready-made flows** on the Flows page: sort the Inbox, look for duplicates,
+  make previews, the developing loop. Each is added switched off. A step's boxes
+  have their help and a Browse button.
+- A filtered grid says "Showing 16 of 316 photos", with Show everything.
+- Places offers town names. Without them a place is named after its folder.
+- The guide has a page of the words used in the app.
+
+### Changed
+
+- **A shot moves as one.** Photo, RAW, sidecar, preview and finished edits go
+  together, stop together, and come back together. One number for all of them
+  where a name is taken.
+- **A list that has gone stale is refused, row by row.** A photo rated, renamed
+  or replaced since Check the list stays where it is.
+- **Forms ask only what your answers use.** Fix the clock shows the shift boxes
+  for a fixed amount and the real time for a photo, Tag photos the one box its
+  rule reads. The trees that come from Setup are named under the folder rather
+  than asked for. Turn off Trees from Setup to type others. The steps of a flow
+  do the same, and always show what was set on them.
+- **Search from Photos keeps the folder**, and has Photos and videos, which is
+  what Photos and the charts count. What it has no box for is named.
+- **See the photos** shows the photos of that run when they went to several folders.
+- Back answers an open question with no. Reload page keeps your place.
+- Pages of tools that write into files say there is no undo.
+- **Sort into folders opens on the Inbox** when photos wait there, with the
+  library as the destination. The folder you last used still comes first. The
+  plan says where the new folders are built.
+- **Cull by rating asks its two questions in the open**, in words: which RAW
+  files to move, and which photos. The defaults are the same.
+- After Check the list, the page moves to the answer, and the button to apply it
+  is above the list.
+- History lists its runs when it opens.
+- **Photos with no date come last**, under "No date", rather than as this month's.
+- The charts on Home are folded under Library details.
+- The viewer's tag list starts with the tags your library uses most.
+- On a phone: one row for the selection bar and one for search, the date under
+  the photo's number, Setup folded to its trees, larger touch areas, and Flows in
+  the header only while one is on. What left a bar is in its More menu.
+
+### Fixed
+
+- **A phone's backup never replaces another photo of the same name.** Stars and
+  tags given on both sides are joined.
+- Photos rated out of a filter no longer make the viewer skip the next ones.
+- Undo from the viewer, the grid and File explorer brings the whole shot back,
+  and says what it had to leave and why.
+- Removing the sample no longer clears a library chosen after it.
+- Flows and Skip everywhere follow a folder that is renamed, and the trees
+  follow Setup.
+- Geotag finds the positions Location timeline kept, and Fix the clock corrects
+  previews too.
+- Separate RAWs says copy when it copies, and names the sidecar a photo keeps.
+- A folder left out of Photos says so when you stand in it.
+- Places counts a photo once. Everything below has one heading for each folder.
+- Save flows says "Saved." The word was wiped as it was written.
+- A long path in a box shows its end.
+
 ## 4.0.6 - 2026-12-22
 
 Every medium and low bug of the December audit: 133 findings.

@@ -142,20 +142,44 @@ const PICKBAR = [
    S.selMoreTip],
 ];
 
+/* What the bar keeps on a phone, where all of it was four rows over the
+   photos. The rest is in More, drawn by the same table. */
+const PICKSMALL = ["Rate", "Tag", "More"];
+
+function pickOverflow(){
+  if (!isPhone()) return "";
+  return `<button class="vopt vopt2" onclick="closePageMenu(); pickAll()">${icon("select")}
+      <span><b>All on screen</b></span></button>`
+    + PICKBAR.filter(b => PICKSMALL.indexOf(b[2]) < 0).map(([, glyph, label, go, why]) =>
+    `<button class="vopt vopt2" onclick="${label === "Tools" ? "toolsFromMore()" : go}">${icon(glyph)}
+      <span><b>${esc(label)}</b><span>${esc(why)}</span></span></button>`).join("")
+    + `<div class="vsep"></div>`;
+}
+
+/* A menu opened from a row of another one has nothing to hang on: the row is
+   gone by then. So it hangs on the More button. */
+function toolsFromMore(){
+  toolsMenu({currentTarget: document.querySelector('#picked [data-act="More"]')});
+}
+
 function drawPickBar(){
   const bar = document.getElementById("picked");
   if (!bar) return;
   const n = PICK.size;
   bar.innerHTML = `
     <b>${n ? `${num(n)} selected` : esc(S.selectPhotos)}</b>
-    <button type="button" class="fchip" onclick="pickAll()">All on screen</button>
+    <button type="button" class="fchip bigonly" onclick="pickAll()">All on screen</button>
     <span class="spacer"></span>`
     + PICKBAR.map(([tone, glyph, label, go, why]) =>
-      `<button type="button" class="pillbtn${tone ? " act-" + tone : ""}"
-        ${n ? "" : "disabled"} onclick="${go}"
+      `<button type="button" class="pillbtn${tone ? " act-" + tone : ""}${
+          PICKSMALL.indexOf(label) < 0 ? " bigonly" : ""}"
+        ${n ? "" : "disabled"} onclick="${go}" data-act="${esc(label)}"
         data-tip="${esc(why)}" data-tipnoclick
-        >${icon(glyph)} ${esc(label)}</button>`).join("")
-    + `<button type="button" class="fchip" onclick="pickClear()">${
+        aria-label="${esc(label)}">${icon(glyph)} <span class="pl">${esc(label)}</span></button>`).join("")
+    + `<button type="button" class="pillbtn smallonly" ${n ? "" : "disabled"}
+        onclick="deletePicked()" aria-label="Delete to the Recycle Bin"
+        data-tip="${esc(S.selDeleteTip)}" data-tipnoclick>${icon("trash")}</button>
+      <button type="button" class="fchip" onclick="pickClear()">${
         typeof WORDS === "object" ? WORDS.done : "Done"}</button>`;
   /* Tips are not bound here. The bubble is one set of document listeners bound
      once at boot, delegated on [data-tip], so these buttons are already
@@ -196,7 +220,7 @@ function toolsMenu(ev){
 /* More is the overflow, and the last thing in it is the one that cannot be
    taken back - named in red, with what it actually does to the files. */
 function moreMenu(ev){
-  pageMenu(ev, `<div class="mhead">${num(PICK.size)} selected</div>
+  pageMenu(ev, `<div class="mhead">${num(PICK.size)} selected</div>${pickOverflow()}
     <button class="vopt vopt2" onclick="pickToFiles()">${icon("folder")}
       <span><b>Show in File explorer</b>
       <span>The folders themselves, with these picked out.</span></span></button>
@@ -214,8 +238,8 @@ function moreMenu(ev){
 /* One at a time, through the endpoint the viewer uses - so a rating made here
    lands on the JPEG, its RAW and its preview exactly as it does there, and
    there is one place in the app that knows how a star is written. */
-async function eachPicked(body, saying){
-  const paths = pickedPaths();
+async function eachPicked(body, saying, these){
+  const paths = these || pickedPaths();
   if (!paths.length) return;
   let done = 0, failed = 0, why = "";
   const moves = [];
@@ -247,7 +271,7 @@ async function eachPicked(body, saying){
           body: JSON.stringify({do: "undo", moves: moves})});
         back = await r.json();
       }catch(e){ back = {}; }
-      toast(back.restored ? "Put back" : "Could not put it back", 2500);
+      putBackSaid(back);
       gridTouched();
     });
   } else {
@@ -268,8 +292,9 @@ function colourThem(c){
 
 async function tagThem(){
   closePageMenu();
-  const word = await fmAsk({title: say("tagHow", {n: PICK.size}), value: "", yes: "Tag"});
-  if (word) eachPicked({do: "tag", value: word}, `Tagged ${word} on`);
+  const paths = pickedPaths();          // what the question is about
+  const word = await fmAsk({title: say("tagHow", {n: paths.length}), value: "", yes: "Tag"});
+  if (word) eachPicked({do: "tag", value: word}, `Tagged ${word} on`, paths);
 }
 
 /* The bridge. The folders the selection sits in, written into the feature's own
@@ -330,7 +355,7 @@ async function pickToFiles(){
   const paths = pickedPaths();
   pickClear(true);
   openFeature("files");
-  setTimeout(() => { if (typeof fmShowFound === "function") fmShowFound(paths); }, 260);
+  setTimeout(() => { if (typeof fmShowFound === "function") fmShowFound(paths, true); }, 260);
 }
 
 async function copyPicked(){
@@ -342,7 +367,7 @@ async function copyPicked(){
 
 async function deletePicked(){
   closePageMenu();
-  const n = PICK.size;
+  const paths = pickedPaths(), n = paths.length;
   const yes = await askSure({
     title: say("deletePhotos", {n: n}),
     body: "They go to the Recycle Bin with their RAWs and previews, and Undo "
@@ -350,5 +375,5 @@ async function deletePicked(){
           + "nothing is deleted.",
     yes: `Delete ${num(n)}`});
   if (!yes) return;
-  await eachPicked({do: "delete"}, "Deleted");
+  await eachPicked({do: "delete"}, "Deleted", paths);
 }

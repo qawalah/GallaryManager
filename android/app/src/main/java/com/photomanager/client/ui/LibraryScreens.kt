@@ -67,7 +67,6 @@ import com.photomanager.client.data.Pic
 @Composable
 fun HomeScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val home by model.home.collectAsStateWithLifecycle()
-    val server by model.server.collectAsStateWithLifecycle()
     val board = home.board
 
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp),
@@ -75,7 +74,6 @@ fun HomeScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(server?.name ?: "Home", style = MaterialTheme.typography.headlineSmall)
                     if (board != null && board.measured.isNotBlank()) Line("Counted ${board.measured}")
                 }
                 IconButton(onClick = { model.loadHome() }) { Icon(Icons.Filled.Refresh, "Count again") }
@@ -83,6 +81,17 @@ fun HomeScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             if (home.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (home.error.isNotBlank()) Text(home.error, color = MaterialTheme.colorScheme.error)
             if (board != null && !board.ready) Line("The index is still being built; these numbers will grow.")
+        }
+        if (home.waiting > 0) item {
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                        Text(if (home.waiting == 1) "1 photo waits in the Inbox" else "${home.waiting} photos wait in the Inbox")
+                        Line("Not in the library until they are sorted")
+                    }
+                    TextButton(onClick = { model.sortInbox() }) { Text("Sort them") }
+                }
+            }
         }
         if (board != null) {
             item {
@@ -372,29 +381,4 @@ fun FoldersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                           onAdd = { w -> tagging = false; model.markSelected("Tagging") { api, p -> api.tag(p, w) } },
                           onRemove = { w -> tagging = false; model.markSelected("Untagging") { api, p -> api.untag(p, w) } },
                           onDismiss = { tagging = false })
-}
-
-// ===================================================================== More
-
-@Composable
-fun MoreScreen(model: AppViewModel, modifier: Modifier = Modifier) {
-    val server by model.server.collectAsStateWithLifecycle()
-    Column(modifier.fillMaxSize().padding(8.dp)) {
-        Text("More", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(8.dp))
-        listOf(
-            Triple("Search", "Camera, lens, focal length, stars and tags", Where.SEARCH),
-            Triple("Files", "Every file on the server, folder by folder", Where.FILES),
-            Triple("Runs", "What the server is doing, and what just finished", Where.RUNS),
-            Triple("Servers", "The NAS, the PC, and every address each answers on", Where.SERVERS),
-        ).forEach { (title, line, to) ->
-            Column(Modifier.fillMaxWidth().clickable { model.go(to) }.padding(12.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Line(line)
-            }
-            HorizontalDivider()
-        }
-        Line("App ${com.photomanager.client.BuildConfig.VERSION_NAME}" +
-             (server?.release?.takeIf { it.isNotBlank() }?.let { "  ·  server $it" } ?: ""),
-             Modifier.padding(12.dp))
-    }
 }

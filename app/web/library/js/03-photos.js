@@ -13,6 +13,21 @@ const QUICK = [
   ["stars_to=0", "Not rated"],
 ];
 
+/* The album on screen as the app names it, for a page that has just been
+   opened and never drew the list of them. */
+let ALBUMNOW = {};
+
+function drawAlbumName(){
+  const h = document.querySelector("#stage .phead h2");
+  if (h) h.textContent = albumTitle(ALBUM) || "Album";
+  drawQuick();
+}
+
+/* Everything in the library, from wherever the grid is standing. */
+function showEverything(){
+  goScreen("photos", {filter: {}, album: "", by: "date", where: ""});
+}
+
 function filterKey(){
   return Object.entries(FILTER).filter(([, v]) => v !== "" && v != null)
     .map(([k, v]) => `${k}=${v}`).sort().join("&");
@@ -35,16 +50,17 @@ function drawPhotos(){
             onclick="viewBy('folder')">${icon("folder")}<span>Folders</span></button>
         </div>
         <button type="button" class="fchip${anyFilter() ? " on" : ""}" id="filtbtn"
-          onclick="filterPanel()">${icon("find")} Filters${
+          aria-label="Filters" onclick="filterPanel()">${icon("find")} <span class="cw">Filters</span>${
             anyFilter() ? ` <span class="n">${filterCount()}</span>` : ""}</button>
-        <button type="button" class="fchip" id="selmode" onclick="pickMode()"
-          >${icon("select")} Select</button>
+        <button type="button" class="fchip" id="selmode" aria-label="Select" onclick="pickMode()"
+          >${icon("select")} <span class="cw">Select</span></button>
         <button type="button" class="fchip" id="hidebtn" hidden
           onclick="hiddenPanel()"></button>
       </div>
     </div>
     <div class="indexing" id="idxbar" hidden></div>
     <div class="fchips" id="quickchips"></div>
+    <div class="showline" id="showline" hidden></div>
     <div id="filters" hidden></div>
     <div id="hiddenbox" hidden></div>
     <div id="wherebar" hidden></div>
@@ -54,6 +70,7 @@ function drawPhotos(){
     <div id="more" style="height:60px"></div>`;
   drawIndexing();
   drawQuick();
+  askWaiting();
   if (!LANDAT) window.scrollTo({top: 0, behavior: "instant"});
   const box = document.getElementById("findshots");
   let typing = 0;
@@ -61,9 +78,11 @@ function drawPhotos(){
   box.addEventListener("input", () => {
     clearTimeout(typing);
     typing = setTimeout(() => {
+      if (!box.isConnected) return;            // the screen has moved on
       const said = box.value.trim();
       FILTER = Object.assign({}, FILTER);
       if (said) FILTER.text = said; else delete FILTER.text;
+      drawQuick();
       loadShots(true);
     }, 280);
   });
@@ -306,8 +325,9 @@ async function loadShots(reset){
   const tiles = document.getElementById("tiles");
   if (tiles && reset && !LANDAT) tiles.innerHTML = reading();
   let page;
+  const from = gridNext();
   try{
-    page = await (await fetch("api/timeline?" + shotQuery(OFFSET))).json();
+    page = await (await fetch("api/timeline?" + shotQuery(from))).json();
   }catch(e){
     if (my !== SHOTREQ) return;
     LOADING = false;
@@ -325,9 +345,11 @@ async function loadShots(reset){
   HIDDEN = page.hidden || [];
   drawHideChip();
   TOTAL = page.total || 0;
+  drawShowing(page.whole);
   GROUPS = page.groups || [];
-  SHOTS = reset ? (page.items || []) : SHOTS.concat(page.items || []);
-  OFFSET = BASE + SHOTS.length;
+  if (page.album) ALBUMNOW = Object.assign({key: ALBUM}, page.album);
+  gridMore(page.items || [], from);
+  if (reset && ALBUM) drawAlbumName();
   MORE = OFFSET < TOTAL;
   LOADING = false;
   drawShots();
@@ -364,6 +386,11 @@ function drawShots(){
                         acts: [{label: S.clearFilters, go: "clearFilters()"},
                                {label: "Everything below it",
                                 go: "goDeeper(true)"}]})
+         : folderBrowsing() && outOf()
+         ? nothingHere({icon: "folder", title: S.folderLeftOut,
+                        said: S.folderLeftOutSaid,
+                        acts: [{label: "Show it again",
+                                go: "showFolderAgain('" + quoted(outOf()) + "')"}]})
          : folderBrowsing()
          ? nothingHere({icon: "folder", title: "Nothing in this folder",
                         said: S.folderEmpty,
@@ -484,7 +511,7 @@ function emptyGrid(){
   return nothingHere({
     icon: "find", title: "Nothing matches",
     said: "Nothing in the library answers to that.",
-    acts: [{label: "Show everything", go: "quickPick('')"}]});
+    acts: [{label: "Show everything", go: "showEverything()"}]});
 }
 
 function shotHtml(one, small){
@@ -556,10 +583,10 @@ function drawScrub(){
         <span style="opacity:.55">${num(m.count)}</span></button>`;
       continue;
     }
-    const y = m.key.slice(0, 4);
+    const y = m.key.startsWith("0000") ? S.noDate : m.key.slice(0, 4);
     if (y !== year){ year = y; html += `<div class="yr">${esc(year)}</div>`; }
     html += `<button type="button" onclick="jumpGroup('${q}')"
-      title="${esc(m.label)} - ${num(m.count)}">${esc(m.label.split(" ")[0].slice(0, 3))}
+      title="${esc(m.label)} - ${num(m.count)}">${esc(m.key.startsWith("0000") ? "-" : m.label.split(" ")[0].slice(0, 3))}
       <span style="opacity:.55">${num(m.count)}</span></button>`;
   }
   box.innerHTML = html;

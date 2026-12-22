@@ -17,7 +17,7 @@ from app.registry import Folder, Plan, Result, Row, Task, register
 from core import perms, walk
 from core import sidecar as sc
 from core.paths import without_nested
-from core.replace import replace_file
+from core.replace import editing, write_over
 
 
 def _read(path: str) -> str:
@@ -69,16 +69,14 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             result.cancelled = True
             break
         path, status = row.data["path"], "OK"
-        tmp = path + ".part"
         try:
-            text = _read(path)
-            mended = sc.mend(text)
-            if sc.values_in(mended) != sc.values_in(text):
-                raise ValueError("repairing it would change a value")
-            was, acl = perms.stat_of(path), perms.xattrs_of(path)
-            with open(tmp, "w", encoding="utf-8", newline="") as fh:
-                fh.write(mended)
-            replace_file(tmp, path)
+            with editing(path):
+                text = _read(path)
+                mended = sc.mend(text)
+                if sc.values_in(mended) != sc.values_in(text):
+                    raise ValueError("repairing it would change a value")
+                was, acl = perms.stat_of(path), perms.xattrs_of(path)
+                write_over(path, mended.encode("utf-8"), ".part")
             perms.restore(path, was, acl)
             # The date has to move, or this app and a sync would both take the
             # file for the one they already have.
@@ -86,8 +84,6 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
             status = result.blame(path, exc)
-            if os.path.exists(tmp):
-                os.remove(tmp)
         if progress:
             progress(i, len(plan.rows), row.name, status)
     result.stats = [("Repaired", f"{result.done:,}"),

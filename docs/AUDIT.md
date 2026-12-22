@@ -99,22 +99,29 @@ right and the screen wrong. The full matrices are in both links reports.
 Ranked by how many people each would stop.
 
 1. **The sample was built and then invisible.** Fixed here: the form now shows it
-   in the app. Still worth doing: one "Try it with sample photos" button.
+   in the app, and Get started builds it in one press.
 2. **Search does not find what people type.** "Canon" and "Cape Town" find
    nothing, because only file names are searched (ND5, R). Fixed.
 3. **Marks seem not to work**, from cause A. The Undo message is also hidden
    behind the photo (ND3, NP1). Fixed.
 4. **Sort into folders opens on the tidy library**, not the Inbox, and would
-   flatten named trips into months.
+   flatten named trips into months. Fixed: it opens on the Inbox when photos wait.
 5. **Cull by rating moves no photos by default**, only RAWs, and hides the limit
-   in a closed group.
+   in a closed group. The two questions are in the open now; the default is the
+   same.
 6. **After Check the list, nothing seems to happen.** Apply is two to four
-   screens down.
-7. **Undo is hard to find.** It is not on the result, and History opens empty.
-8. **Flows ask for the app's own model**: tree, step, watches, fired by.
-9. **Unexplained words**: tree, mirror, sidecar, bracket, develop, index.
+   screens down. Fixed: the page goes to the answer, with the button on top.
+7. **Undo is hard to find.** Fixed: Put it back is on the result, and History
+   lists itself.
+8. **Flows ask for the app's own model**: tree, step, watches, fired by. Four
+   ready-made flows now; the editor is the same.
+9. **Unexplained words**: tree, mirror, sidecar, bracket, develop, index. The
+   guide has a page of them; the labels are unchanged.
 10. **Two or three doors to one thing**: Search and Filters, Library and Home,
     Automation and Flows and Runs, Storage and Clean-up status and Clean up.
+    Open: see section 5, the owner decides.
+
+The clicks below are from before these fixes and have not been counted again.
 
 | Job | Clicks | Finished with the defaults? |
 |---|---|---|
@@ -189,3 +196,29 @@ metadata on this shot" routine. These also fix many of the bugs above.
 Real Windows, a real Synology NAS, the Android app, iOS Safari and Firefox, real
 RAW files, Lightroom itself, real Google and iPhone timeline exports, HEIC
 previews, very large files, screen readers. Each report lists its own gaps.
+
+## 6. The second sweep
+
+After every finding above was closed, six of the audits ran again over 4.0.6 with
+the first-use changes and the phone client, looking hardest at what passes between
+two features, and between the phone and the server. They found 145 more (142 once
+repeats are joined): 7 critical, 32 high, 56 medium and 50 low. Reports:
+[`docs/audit/2026-12-22-second/`](audit/2026-12-22-second/).
+
+Most came from four causes, each fixed in one place:
+
+- **A shot was several files, moved one at a time.** Photo, RAW, sidecar, preview
+  and exports now go together, stop together and come back together
+  (`core/moves.py`, `core/paths.number_together`).
+- **Apply trusted a list made earlier.** A row whose file changed since is refused.
+- **A phone's backup met a name already in use.** The server compares before it
+  replaces, joins marks given on both sides, and gives a shot one number
+  (`core/receive.py`). The phone sends a shot together and forgets what it cleared.
+- **A setting that held a folder's path was left behind** by a rename, by a new
+  library and by the sample.
+
+Open: **O2D32**, a symbolic link to a photo that is moved in the same sort is
+reported as failed. Nothing is lost, and Undo repairs it.
+
+Not every fix has a test of its own. Nothing here was tried on a real phone, a
+camera, a NAS or Windows.

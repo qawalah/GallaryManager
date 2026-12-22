@@ -42,7 +42,13 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December")
 
 
+# How `catalogue.key_of` files a photo with no date of its own.
+from .catalogue import UNDATED                             # noqa: E402
+
+
 def _month_label(key: str) -> str:
+    if key == UNDATED:
+        return "No date"
     try:
         year, month = key.split("-")
         return f"{MONTHS[int(month) - 1]} {year}"
@@ -394,6 +400,9 @@ def timeline(cat, ask=None, offset: int = 0, limit: int = 240,
     return {
         "items": items,
         "total": len(rows),
+        # Everything the grid would hold with no filter, so a narrowed one can
+        # say it is.
+        "whole": len(rows) if ask is None else len(_grouped(cat, None, by)[0]),
         "offset": offset,
         "by": by,
         # A grid quietly smaller than the library is how "where did those go"
@@ -914,6 +923,9 @@ def inside(cat, where: str = "", ask=None, offset: int = 0, limit: int = 240,
                 walked = os.path.join(walked, bit)
                 crumbs.append({"path": walked, "name": bit})
 
+    if deep:                             # under a heading for each folder
+        mine.sort(key=lambda kp: (os.path.normcase(os.path.dirname(kp[1])),
+                                  _flip(kp[0])))
     page = mine[max(0, offset):max(0, offset) + max(1, limit)]
     items = []
     for key, path in page:
@@ -931,6 +943,63 @@ def inside(cat, where: str = "", ask=None, offset: int = 0, limit: int = 240,
         "items": items, "total": len(mine), "offset": offset, "deep": bool(deep),
         "hidden": hidden_folders(), "state": cat.state(),
     }
+
+
+# Read again at most this often. The viewer asks on every photo it opens, and
+# the index changes with every star, so "until something changes" is not a rest.
+TAGS_KEPT = 60.0
+WAITING_KEPT = 15.0
+_USED: dict = {"cat": None, "at": 0.0, "tags": []}
+_WAITING: dict = {"key": None, "at": 0.0, "got": {}}
+
+
+def used_tags(cat, most: int = 60) -> list:
+    """The library's own tags, most used first. For the viewer's tag list."""
+    now = time.monotonic()
+    if _USED["cat"] == id(cat) and _USED["tags"] and now - _USED["at"] < TAGS_KEPT:
+        return list(_USED["tags"])
+    seen: dict = {}
+    for _key, path in cat.rows():
+        e = cat.entry(path)
+        if e is None or e[1] == "raw":
+            continue
+        for word in e[11] or ():
+            low = str(word).strip().lower()
+            if low:
+                one = seen.setdefault(low, [0, str(word).strip()])
+                one[0] += 1
+    out = [w for _n, w in sorted(seen.values(), key=lambda x: (-x[0], x[1].lower()))]
+    _USED.update(cat=id(cat), at=now, tags=out[:most])
+    return list(out[:most])
+
+
+def forget_waiting() -> None:
+    """Something arrived in the Inbox or was filed: count again."""
+    _WAITING["key"] = None
+
+
+def waiting() -> dict:
+    """How many photos sit in the Inbox, outside the library, not filed yet.
+
+    Counted from the folder itself, because the index holds only the library.
+    Names alone, no file is opened."""
+    from . import settings as S
+    from . import walk
+    from .photo import is_picture, kind
+    saved = S.load()
+    inbox = str(saved["inbox"] or "").strip()
+    library = str(saved["library"] or "").strip()
+    if not inbox or not library or not os.path.isdir(inbox):
+        return {"folder": "", "name": "", "photos": 0, "library": library}
+    now = time.monotonic()
+    if _WAITING["key"] == inbox and now - _WAITING["at"] < WAITING_KEPT:
+        return dict(_WAITING["got"])
+    n = sum(1 for p in walk.walk(inbox).files
+            if is_picture(p) or kind(p) == "video")
+    got = {"folder": inbox, "name": os.path.basename(inbox.rstrip("/\\")) or inbox,
+           "photos": n, "library": library}
+    _WAITING.update(key=inbox, at=now, got=got)
+    return dict(got)
 
 
 def choices(cat, most: int = 200) -> dict:
@@ -1063,8 +1132,9 @@ def _clusters(cat, zoom: int, limit: int) -> dict:
     for one in out:
         one["lat"] = round(one["lat"], 6)
         one["lon"] = round(one["lon"], 6)
-    _within(cat, out)
-    return {"pins": out, "located": sum(c["count"] for c in cells.values())}
+    located = sum(c["count"] for c in cells.values())
+    _within(cat, out)                # from here a count is what a press opens
+    return {"pins": out, "located": located}
 
 
 # What a press on a pin or a card opens: everything this close to it.
@@ -1102,11 +1172,23 @@ def _within(cat, spots: list) -> None:
         one["count"] = n
 
 
+def _folder_name(path: str, roots) -> str:
+    """The folder a photo is in, as a name for where it was taken, or "".
+
+    2024/01 is a date and not a place, and the library itself is neither."""
+    folder = os.path.dirname(path)
+    if any(os.path.normcase(os.path.abspath(str(r))) ==
+           os.path.normcase(os.path.abspath(folder)) for r in roots or []):
+        return ""
+    name = os.path.basename(folder)
+    return name if any(c.isalpha() for c in name) else ""
+
+
 def named_places(cat, most: int = 40) -> list:
     """The biggest clusters, with a town and a country where one can be found.
 
-    Falls back to the coordinates themselves, which is honest: a place table
-    that has not been imported is a thing to say, not a reason to show nothing.
+    Without a place table each is named after the folder its newest photo is
+    in, and `named` says it is not a town, so the page can offer the table.
     """
     from . import places as P
     from .store import store_path
@@ -1125,7 +1207,11 @@ def named_places(cat, most: int = 40) -> list:
                 name = ", ".join(x for x in (found.city, found.country) if x)
             except Exception:                              # noqa: BLE001
                 name = ""
-        out.append({"name": name or f"{one['lat']:.3f}, {one['lon']:.3f}",
+        at = f"{one['lat']:.3f}, {one['lon']:.3f}"
+        # A town when there is a table to ask, or the folder its photos are in,
+        # which somebody named. A pair of numbers only when neither says.
+        out.append({"name": name or _folder_name(one["cover"], cat.roots) or at,
+                    "at": at,
                     "lat": one["lat"], "lon": one["lon"],
                     "count": one["count"], "cover": one["cover"],
                     "named": bool(name)})
@@ -1295,7 +1381,33 @@ def album_ask(key: str):
         for name, ask in find.saved():
             if name == key[5:]:
                 return find.from_dict(ask)
-    return find.Ask()
+        raise find.Refused("This album is not kept any more.")
+    if key.startswith("run:"):
+        return find.Ask(paths=_moved_by(key[4:]))
+    raise find.Refused("There is no album of that name.")
+
+
+def _moved_by(no: str) -> frozenset:
+    """Where one run put its files: what See the photos shows after it."""
+    from . import runlog
+    run = runlog.by_no(int(no)) if no.isdigit() else None
+    if run is None:
+        from . import find
+        raise find.Refused("That run is not in History any more.")
+    return frozenset(str(m[1]) for m in run.get("moves") or () if len(m) == 2)
+
+
+NAMED = {"favourites": "Favourites", "develop": "To develop",
+         "videos": "Videos", "unrated": "Not rated",
+         "nolocation": "No location", "brackets": "Brackets"}
+
+
+def album_named(key: str) -> dict:
+    """An album's title and search, for a page that never drew the list."""
+    from . import find
+    kind_, _colon, rest = key.partition(":")
+    return {"title": NAMED.get(key) or (f"Run #{rest}" if kind_ == "run" else rest),
+            "ask": find._clean(album_ask(key))}
 
 
 def within_album(key: str, ask=None):

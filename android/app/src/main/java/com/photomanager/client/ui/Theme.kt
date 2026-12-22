@@ -26,7 +26,14 @@ private val Dark = darkColorScheme(
     onSurface = Color(0xFFE8EAEE),
     surfaceVariant = Color(0xFF232830),
     onSurfaceVariant = Color(0xFF98A0AF),
-    outline = Color(0xFF2B2F38),
+    outline = Color(0xFF6B7382),
+    outlineVariant = Color(0xFF2B2F38),
+    // Material's own defaults for these are mauve, which nothing here is.
+    secondaryContainer = Color(0xFF26364F),
+    onSecondaryContainer = Color(0xFFE8EAEE),
+    surfaceContainer = Color(0xFF1B1E24),
+    surfaceContainerHigh = Color(0xFF232830),
+    surfaceContainerHighest = Color(0xFF1B1E24),
     error = Color(0xFFEF6D63),
 )
 
@@ -40,7 +47,13 @@ private val Light = lightColorScheme(
     onSurface = Color(0xFF1B1E23),
     surfaceVariant = Color(0xFFE8EEFC),
     onSurfaceVariant = Color(0xFF5D6470),
-    outline = Color(0xFFDDE2EA),
+    outline = Color(0xFF838C9B),
+    outlineVariant = Color(0xFFDDE2EA),
+    secondaryContainer = Color(0xFFD5E2FC),
+    onSecondaryContainer = Color(0xFF1B1E23),
+    surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFFFFFFF),
+    surfaceContainerHighest = Color(0xFFFFFFFF),
     error = Color(0xFFB3261E),
 )
 

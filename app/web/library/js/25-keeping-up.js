@@ -14,19 +14,39 @@ let BASE = 0;                 // where in the whole answer the grid's window sta
 let LANDAT = null;            // the place the next answer should be drawn at
 let GRIDBEHIND = false;       // something changed while the viewer covered it
 
+const MARKED = new Set();     // changed since the grid was asked for
+
 function gridSpot(){
+  const held = PICK.size ? new Set(SHOTS.map(s => s.path)) : null;
   return {from: BASE, shown: SHOTS.length, y: window.scrollY || 0,
-          picked: PICK.size ? [...PICK] : null};
+          picked: PICK.size ? [...PICK] : null,
+          held: held ? [...PICK].filter(p => held.has(p)) : null};
+}
+
+/* Where the next page starts. A photo rated through a filter may have left the
+   answer, and everything after it moved up: asked from the old number, as many
+   photos were never shown. So it is asked that much earlier. */
+function gridNext(){
+  return Math.max(BASE, OFFSET - Math.min(MARKED.size, 300));
+}
+
+function gridMore(items, from){
+  const held = new Set(SHOTS.map(s => s.path));
+  SHOTS = SHOTS.concat(items.filter(s => !held.has(s.path)));
+  OFFSET = from + items.length;
+  MARKED.clear();
 }
 
 /* A page is 240 photos, or as many as were on screen when asked again. 600 is
    the most the server gives at once. */
 function gridPage(){
-  return LANDAT ? Math.min(600, Math.max(240, LANDAT.shown || 0)) : 240;
+  return LANDAT ? Math.min(600, Math.max(240, LANDAT.shown || 0))
+    : 240 + Math.min(MARKED.size, 300);
 }
 
 function gridReset(){
   SHOTS = [];
+  MARKED.clear();
   OFFSET = BASE = LANDAT ? LANDAT.from || 0 : 0;
   MORE = true;
   if (!LANDAT || !LANDAT.keep) pickClear(true);
@@ -43,7 +63,10 @@ function gridLand(){
     paintPicks();
   } else if (at.picked && !at.keep){
     /* Back from the tool the selection was sent to: it is still selected. */
-    PICK = new Set(at.picked);
+    const now = new Set(SHOTS.map(s => s.path)), held = new Set(at.held || []);
+    /* One that was on screen and is not now has been moved or deleted. */
+    PICK = new Set(at.picked.filter(p => now.has(p) || !held.has(p)));
+    if (!PICK.size){ pickClear(true); window.scrollTo({top: at.y || 0, behavior: "instant"}); return; }
     document.body.classList.add("picking");
     paintPicks();
   }
@@ -68,7 +91,11 @@ function gridCatchUp(){
 /* Something this app holds has changed. Not while the viewer is open, which
    pages through the list the grid gave it: closing it calls this again. */
 function gridTouched(){
-  if (document.getElementById("viewer")){ GRIDBEHIND = true; return; }
+  if (document.getElementById("viewer")){
+    if (viewerPath()) MARKED.add(viewerPath());
+    GRIDBEHIND = true;
+    return;
+  }
   GRIDBEHIND = false;
   forgetIndexAnswers();
   /* A form somebody is filling in is not redrawn from under them. */

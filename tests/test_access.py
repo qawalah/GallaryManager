@@ -60,6 +60,19 @@ class ThePassword(Store):
         self.assertFalse(access.correct("a good long On"))
         self.assertFalse(access.correct(""))
 
+    def test_the_right_one_is_worked_out_once(self):
+        """The phone sends it with every thumbnail."""
+        from unittest import mock
+        access.set_password("open")
+        self.assertTrue(access.correct("open"))
+        with mock.patch.object(access.hashlib, "pbkdf2_hmac",
+                               side_effect=AssertionError("again")):
+            self.assertTrue(access.correct("open"))
+        self.assertFalse(access.correct("Open"))
+        access.set_password("other")
+        self.assertFalse(access.correct("open"))
+        self.assertTrue(access.correct("other"))
+
     def test_what_is_stored_is_not_the_password(self):
         """The file can be copied off the NAS - by a backup, by anybody who can
         read the config folder. What it must not contain is the thing somebody

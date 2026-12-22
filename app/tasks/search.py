@@ -38,7 +38,8 @@ PLACE_STORE = "places.tsv"
 # not the reader's.
 SHOW = find.CAP
 
-KINDS = [("", "Photos and RAW files"), ("jpeg", "JPEGs only"),
+KINDS = [("", "Photos and RAW files"), ("shown", "Photos and videos"),
+         ("jpeg", "JPEGs only"),
          ("raw", "RAW files only"), ("video", "Videos only")]
 LOCATED = [("", "Either"), ("yes", "Has a location"), ("no", "No location")]
 COLOURS = [("", "Any"), ("red", "Red"), ("yellow", "Yellow"), ("green", "Green"),
@@ -78,7 +79,8 @@ def _ask_from(opts) -> find.Ask:
         "located": opts.get("located"), "country": opts.get("country"),
         "city": opts.get("city"), "name": opts.get("name"),
         "text": opts.get("text"),
-        "kinds": [kinds] if kinds else list(find.PHOTOS),
+        "kinds": list(find.SHOWN) if kinds == "shown" else
+                 [kinds] if kinds else list(find.PHOTOS),
         "missing": opts.get("missing"),
     })
 
@@ -202,7 +204,8 @@ register(Task(
         Choice("kinds", "Which files", default="", choices=KINDS, tabs=True,
                group="File",
                help="Which kinds of file to search. The default searches "
-                    "photos and RAW files together."),
+                    "photos and RAW files together. Photos and videos is what "
+                    "the Photos screen shows."),
         Option("text", "Words", default="", group="File",
                help="Words to find in the file name, folder names, camera, "
                     "lens, tags or place, for example canon cape town. Every "

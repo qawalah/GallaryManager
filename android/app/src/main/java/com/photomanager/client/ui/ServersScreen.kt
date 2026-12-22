@@ -68,6 +68,8 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     var word by remember { mutableStateOf("") }
     var askingFor by remember { mutableStateOf<Found?>(null) }
 
+    val phone = rememberPhotoAccess({ model.say(it) }) { model.openPhone() }
+
     LazyColumn(modifier.fillMaxWidth(),
                contentPadding = PaddingValues(16.dp),
                verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -82,14 +84,34 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             }
         }
 
-        if (known.isEmpty()) item {
+        if (known.none { !it.local }) item {
             Text("Nothing yet. Let it look on this network, or type the address " +
                  "of the NAS or the PC.",
                  style = MaterialTheme.typography.bodyMedium,
                  color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        items(known, key = { it.id }) { s ->
+        item {
+            // One of the libraries like any other, so it sits at the top of the
+            // list of them - and it is the one that needs no address.
+            val here = known.firstOrNull { it.local }
+            Card(Modifier.fillMaxWidth().clickable(enabled = !busy) { phone() }) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (here != null && here.id == current?.id) {
+                        Icon(Icons.Filled.CheckCircle, contentDescription = "showing now",
+                             tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("This phone", style = MaterialTheme.typography.titleMedium)
+                        Line("Rate, tag and sort the photos on this phone. No server needed.")
+                    }
+                    if (busy) CircularProgressIndicator(Modifier.height(18.dp).width(18.dp), strokeWidth = 2.dp)
+                }
+            }
+        }
+
+        items(known.filterNot { it.local }, key = { it.id }) { s ->
             ServerRow(
                 server = s,
                 current = s.id == current?.id,
@@ -120,9 +142,8 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                                               strokeWidth = 2.dp)
                 }
             }
-            Text("A shout on the local network. It cannot cross a VPN or a " +
-                 "different network — over Tailscale, type the address. Typing " +
-                 "an address for a server already here adds a second way in to it.",
+            Text("Finds servers on this Wi-Fi only. Over a VPN or Tailscale, type the address. " +
+                 "An address for a server already here is added to it.",
                  style = MaterialTheme.typography.bodySmall,
                  color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -191,6 +212,11 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 Text(if (busy) "Asking…" else "Connect")
             }
         }
+
+        item {
+            Line("App ${com.photomanager.client.BuildConfig.VERSION_NAME}" +
+                 (current?.release?.takeIf { it.isNotBlank() }?.let { "  ·  server $it" } ?: ""))
+        }
     }
 }
 
@@ -207,6 +233,10 @@ private fun ServerRow(
     onDrop: (String) -> Unit,
 ) {
     var asking by remember { mutableStateOf(false) }
+    var forgetting by remember { mutableStateOf(false) }
+    if (forgetting) Sure("Forget ${server.name}?",
+        "Its addresses and password go from this app. Nothing changes on the server.", "Forget",
+        { forgetting = false }, onForget)
     var word by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var another by remember { mutableStateOf("") }
@@ -224,7 +254,7 @@ private fun ServerRow(
                 if (server.locked && server.password.isEmpty())
                     Icon(Icons.Filled.Lock, contentDescription = "needs a password",
                          tint = MaterialTheme.colorScheme.error)
-                IconButton(onClick = onForget) {
+                IconButton(onClick = { forgetting = true }) {
                     Icon(Icons.Filled.Delete, contentDescription = "Forget this one")
                 }
             }
@@ -260,8 +290,10 @@ private fun ServerRow(
                     TextButton(onClick = { adding = false; another = "" }) { Text("Cancel") }
                 }
             }
-            if (server.locked && server.password.isEmpty() && !asking) {
-                TextButton(onClick = { asking = true }) { Text("Enter its password") }
+            if (server.locked && !asking) {
+                TextButton(onClick = { asking = true }) {
+                    Text(if (server.password.isEmpty()) "Enter its password" else "Change its password")
+                }
             }
             if (asking) {
                 OutlinedTextField(

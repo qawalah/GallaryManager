@@ -20,7 +20,7 @@ from __future__ import annotations
 import os
 import shutil
 
-from app.registry import Flag, Folder, Plan, Result, Row, Task, register
+from app.registry import Flag, Folder, Folders, Plan, Result, Row, Task, register
 from core import moves
 from core import cleanup as C
 from core import settings as S
@@ -75,6 +75,13 @@ def _folders(opts) -> list:
     return out
 
 
+def _skipped(folder: str, opts) -> str:
+    """A folder on a Skip these folders list that this one is, or holds."""
+    from core import exclude
+    away = exclude.tidy(list(exclude.now()) + Folders.chosen(opts.get("skip_here")))
+    return C.holds_skipped(folder, away)
+
+
 def _count(folder: str) -> tuple:
     files = size = 0
     for top, _dirs, names in os.walk(folder):
@@ -104,6 +111,11 @@ def plan(opts) -> Plan:
         if why:
             p.errors.append(f"Not deleted - {folder}: {why}")
             continue
+        hit = _skipped(folder, opts)
+        if hit:
+            p.errors.append(f"Not deleted - {folder}: {hit} is on the Skip these "
+                            f"folders list")
+            continue
         bin_folder = C.recycle_root(folder)
         if not bin_folder:
             p.errors.append(
@@ -118,7 +130,8 @@ def plan(opts) -> Plan:
             what="folder", name=os.path.basename(folder), source=folder,
             target=to, size=size, detail=f"{files:,} files, {_size(size)}",
             cells=[f"{files:,}", _size(size)],
-            data={"from": folder, "to": to, "files": files}))
+            data={"from": folder, "to": to, "files": files,
+                  "mark": C.measure(folder).mark}))
     if not p.rows and not p.errors:
         p.blocked = "None of those folders is there."
     p.stats = [("Folders", f"{len(p.rows):,}"), ("Files in them", f"{total_files:,}"),
@@ -144,6 +157,12 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             why = refusal(src)
             if why:
                 raise PermissionError(f"refused: {why}")
+            hit = _skipped(src, plan.opts or {})
+            if hit:
+                raise PermissionError(f"{hit} is on the Skip these folders list")
+            if C.measure(src).mark != row.data["mark"]:
+                raise RuntimeError("other files are in it than when the list was "
+                                   "made. Check the list again")
             if C.RECYCLE not in row.data["to"].split(os.sep):
                 raise PermissionError("refused: not into a Recycle Bin")
             dst = moves.shift(result, src, row.data["to"])

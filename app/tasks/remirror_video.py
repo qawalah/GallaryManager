@@ -29,8 +29,9 @@ import os
 from app.registry import Choice, Flag, Folder, Number, Plan, Result, Row, Task, register
 from app.tasks.videos import (_gb, apply, companions_of, date_folder,
                               shoot_windows)
+from core import moves
 from core import shoots, video, walk
-from core.paths import relative_under, safe_target, under
+from core.paths import relative_under, under
 from core.photo import is_video
 
 CACHE = "library.json"
@@ -174,6 +175,7 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = (f"{len(p.errors)} folder(s) could not be read, so where a "
                      f"video belongs might be in one of them. Nothing will move "
                      f"until that is fixed.")
+    moves.number(p.rows)
     return p
 
 

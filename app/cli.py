@@ -271,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not plan.rows:
         print("\n  Nothing to do.\n")
-        return 0
+        return 1 if plan.errors else 0
 
     print(f"\n  Applying to {len(plan.rows)} item(s)...")
     began = time.time()
@@ -298,4 +298,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        code = main()
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # Piped into `head`, which has read all it wants. The run is not at fault.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        code = 0
+    sys.exit(code)

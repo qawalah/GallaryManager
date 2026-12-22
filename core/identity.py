@@ -61,6 +61,7 @@ CAN = [
     "boards",        # arrangements of the dashboard
     "bands",         # the brackets a chart groups by
     "cameras",       # display names for camera codes
+    "upload",        # /api/upload, /api/upload/have - a phone's backup
 ]
 
 
@@ -123,7 +124,8 @@ def trees() -> list:
     saved = S.load()
     out = []
     for key, label in (("library", "The library"), ("raw", "RAWs"),
-                       ("previews", "Previews"), ("video", "Video")):
+                       ("previews", "Previews"), ("video", "Video"),
+                       ("inbox", "Inbox")):
         path = str(saved[key] or "").strip()
         if not path:
             continue

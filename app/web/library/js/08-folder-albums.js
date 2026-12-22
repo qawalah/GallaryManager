@@ -39,7 +39,11 @@ async function keepAsAlbum(){
   });
   if (!Object.keys(ask).length)
     return toast(S.nothingNarrowed, 3500);
-  const name = await fmAsk({title: "Call this album what?", value: "",
+  /* An album looks in the whole library. In a folder that is more photos than
+     are on screen, so it is said before it is kept. */
+  const within = folderBrowsing() && WHERE && WHERE !== TREES.library;
+  const name = await fmAsk({title: within
+    ? say("albumWhole", {folder: basename(WHERE)}) : "Call this album what?", value: "",
                             yes: "Keep as an album"});
   if (!name || !name.trim()) return;
   try{

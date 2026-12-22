@@ -988,6 +988,7 @@ class Job:
         # goes through - a task cannot forget to be measured.
         from core import load as _load
         self.before = _load.snapshot()
+        self.logged = 0             # the number History gives this run
         from core import runlog as _log
         _log.began(self.id, self.task.name, self.task.loggable(self.plan.opts),
                    self.by)
@@ -1006,8 +1007,6 @@ class Job:
             self.error = traceback.format_exc(limit=4)
         finally:
             release_trees(self)
-            self.finished = True
-            self.phase = "done"
             # Whatever just ran, it may have moved or rewritten photographs -
             # that is what this app is for. The index is marked stale rather
             # than rebuilt here: a rebuild inside the run would make every task
@@ -1029,9 +1028,10 @@ class Job:
                 from core import runlog
                 self.cost = _load.since(self.before)
                 got = self.result or _Failed(self.error)
-                runlog.record(self.task.name,
-                              self.task.loggable(self.plan.opts), got,
-                              time.time() - began, by=self.by, cost=self.cost)
+                self.logged = int(runlog.record(
+                    self.task.name, self.task.loggable(self.plan.opts), got,
+                    time.time() - began, by=self.by,
+                    cost=self.cost).get("no") or 0)
                 if self.by == "automation" and (getattr(got, "done", 0)
                                                 or getattr(got, "failed", 0)):
                     note_automation_result(time.time(), self.task.name,
@@ -1040,6 +1040,10 @@ class Job:
                                            getattr(got, "failed", 0))
             except Exception:                      # noqa: BLE001
                 pass
+            # Only now: a page that hears "finished" asks for what the lines
+            # above have just written, the run's number among it.
+            self.finished = True
+            self.phase = "done"
             _log.ended(self.id)
             # And what Synology has not been told about yet. Here for the same
             # reason as the log: one place, so no task can forget - and after a
@@ -1100,8 +1104,44 @@ class Job:
                 "done": self.result.done, "failed": self.result.failed,
                 "cancelled": self.result.cancelled,
                 "stats": [list(x) for x in self.result.stats],
-                "details": self.result.lines()[:60]}
+                "details": self.result.lines()[:60],
+                # What can be done about it from the result itself: which run
+                # History knows it as, how much it moved, where the photos are.
+                "no": self.logged, "moved": len(self.result.moves or ()),
+                "photos_in": (self.result.photos_in
+                              or photos_in(self.result.moves or ())),
+                "spread": not self.result.photos_in
+                and len(photo_folders(self.result.moves or ())) > 1}
         return out
+
+
+def photo_folders(moves) -> set:
+    """The folders in the library a run moved something into.
+
+    A pile such as _Culled is not a place to go and look at photos, so what
+    went into one does not count."""
+    from core import settings as _s
+    home = str(_s.load()["library"] or "").strip()
+    if not home:
+        return set()
+    folders = set()
+    for one in moves:
+        folder = os.path.dirname(str(one[1]))
+        if folder in folders or not path_allowed(folder, [os.path.realpath(home)]):
+            continue
+        inside = os.path.relpath(folder, home).split(os.sep)
+        if not any(part.startswith(("_", "#", "@")) for part in inside):
+            folders.add(folder)
+    return folders
+
+
+def photos_in(moves) -> str:
+    """The folder in the library that holds what a run moved, or ""."""
+    folders = photo_folders(moves)
+    try:
+        return os.path.commonpath(sorted(folders)) if folders else ""
+    except ValueError:
+        return ""
 
 
 # When the automation last actually DID something.
@@ -1275,13 +1315,20 @@ def _gzipped(body: bytes) -> bytes:
 # megabyte. Anything over this is a mistake or a nuisance, and reading it would
 # only tie up a thread and the memory to hold it.
 MAX_BODY = 8 * 1024 * 1024
+UPLOAD_PATIENCE = 120.0            # seconds without a byte of an upload
 
 
 # What a request may hold under these names, whichever route it is for. A number
 # where a list belongs used to be an error from deep inside the route.
 SHAPES = {"options": dict, "ask": dict, "paths": list, "rows": list,
           "moves": list, "widgets": list, "groups": list, "folders": list,
-          "flows": list, "pinned": list}
+          "flows": list, "pinned": list, "hidden": list}
+
+
+class _Server(ThreadingHTTPServer):
+    # Waiting at the door. Five is Python's own number, and a phone's screen of
+    # thumbnails is more than that in one instant.
+    request_queue_size = 128
 
 
 class _Nowhere:
@@ -1292,6 +1339,30 @@ class _Nowhere:
 
     def flush(self):
         pass
+
+
+class _Counted:
+    """A request's body, which must not be read past its end: the socket stays
+    open after it, so asking for more waits for bytes that never come."""
+
+    # Past this a refused file is not worth hearing out to the end.
+    PATIENCE = 256 * 1024 * 1024
+
+    def __init__(self, stream, length: int):
+        self.stream, self.left = stream, length
+
+    def read(self, n: int) -> bytes:
+        got = self.stream.read(min(n, self.left)) if self.left > 0 else b""
+        self.left -= len(got)
+        return got
+
+    def drain(self) -> None:
+        try:
+            if self.left <= self.PATIENCE:
+                while self.read(1024 * 1024):
+                    pass
+        except OSError:
+            pass
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1782,8 +1853,10 @@ class Handler(BaseHTTPRequestHandler):
                     ask = _b.within_album(album, ask)
             except _find.Refused as bad:
                 return self._json({"error": str(bad)}, 400)
-            return self._json(
-                _b.timeline(_cat.shared(), ask, offset, limit, by))
+            page = _b.timeline(_cat.shared(), ask, offset, limit, by)
+            if album:
+                page["album"] = _b.album_named(album)
+            return self._json(page)
         if route == "/api/places":
             from core import browse as _b, catalogue as _cat
             q = parse_qs(urlparse(self.path).query)
@@ -1792,6 +1865,11 @@ class Handler(BaseHTTPRequestHandler):
             if (q.get("named") or [""])[0]:
                 out["named"] = _b.named_places(_cat.shared())
             return self._json(out)
+        if route == "/api/waiting":
+            # Photos in the Inbox are not in the library yet, so no screen
+            # that reads the index can count them.
+            from core import browse as _b
+            return self._json(_b.waiting())
         if route == "/api/dashboard":
             # The same numbers until the index or a setting moves, which is what
             # makes Home a screen you look at rather than one you wait for.
@@ -1895,7 +1973,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 return self._json(filesops.entries(
                     wanted, hidden=(q.get("hidden") or [""])[0] == "1",
-                    deep=(q.get("deep") or [""])[0] == "1"))
+                    deep=(q.get("deep") or [""])[0] == "1",
+                    skip=R.Folders.chosen((q.get("skip") or [""])[0])))
             except filesops.Refused as exc:
                 return self._json({"error": str(exc)}, 404)
             except OSError as exc:
@@ -1959,7 +2038,9 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 start = 0
             try:
-                return self._json(renames.listing(wanted, depth, picked, start))
+                return self._json(renames.listing(
+                    wanted, depth, picked, start,
+                    skip=R.Folders.chosen((q.get("skip") or [""])[0])))
             except renames.Refused as exc:
                 return self._json({"error": str(exc)}, 404)
         if route == "/api/folder-size":
@@ -1997,7 +2078,9 @@ class Handler(BaseHTTPRequestHandler):
                 out = QE.state(wanted)
             except QE.Refused as exc:
                 return self._json({"error": str(exc)}, 404)
-            out["vocab"] = QE.vocabulary(out["tags"])
+            from core import browse as _b, catalogue as _cat
+            cat = _cat.shared()
+            out["vocab"] = QE.vocabulary(out["tags"], _b.used_tags(cat))
             out["colours"] = QE.colours()
             # How it was exposed, on the same request that fetches the marks:
             # the viewer asks for this on every photograph it opens, and two
@@ -2031,7 +2114,8 @@ class Handler(BaseHTTPRequestHandler):
                                "catalogue": _flows.catalogue(),
                                "trees": [list(t) for t in _FLOWS.TREES],
                                "fired_by": [list(x) for x in _FLOWS.FIRED_BY],
-                               "do": [list(x) for x in _FLOWS.DO]})
+                               "do": [list(x) for x in _FLOWS.DO],
+                               "recipes": _flows.recipes()})
         if route == "/api/browse":
             q = parse_qs(urlparse(self.path).query)
             wanted = (q.get("path") or [""])[0]
@@ -2097,6 +2181,9 @@ class Handler(BaseHTTPRequestHandler):
             # body would be taken for the next request.
             self.close_connection = True
             return self._json({"error": foreign}, 403)
+        if (urlparse(self.path).path.rstrip("/")) == "/api/upload":
+            # Before the body is read as JSON: this one IS the photo.
+            return self._upload()
         refused = self._read_body()
         if refused:
             return self._json({"error": refused}, 400)
@@ -2290,6 +2377,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(exc)}, 400)
         if route == "/api/files-of":
             return self._files_of()
+        if route == "/api/upload/have":
+            from core import receive
+            body = self._body()
+            into = str(body.get("into") or "")
+            if not into.strip() or not path_allowed(into):
+                return self._json({"error": f"{into or 'No folder'} is outside "
+                                            f"the allowed folders"}, 403)
+            files = body.get("files")
+            named: dict = {}
+            have = receive.have(into, files if isinstance(files, list) else [],
+                                named)
+            return self._json({"have": have, "named": named})
         if route == "/api/patterns":
             from core import naming
             try:
@@ -2352,10 +2451,11 @@ class Handler(BaseHTTPRequestHandler):
         This serves files - it must never become a way to read /etc/passwd.
         """
         wanted = (wanted or "").strip()
+        # The fence first: a 404 outside it would say what is on the disk.
+        if wanted and not path_allowed(wanted):
+            return self._send(403, b"outside the allowed folders", "text/plain")
         if not wanted or not os.path.isfile(wanted):
             return self._send(404, b"not there", "text/plain")
-        if not path_allowed(wanted):
-            return self._send(403, b"outside the allowed folders", "text/plain")
         ext = os.path.splitext(wanted)[1].lower()
         if ext not in self.TYPES:
             return self._send(415, b"not a picture", "text/plain")
@@ -2394,10 +2494,11 @@ class Handler(BaseHTTPRequestHandler):
         allowed roots, a real file, and an extension this will admit to.
         """
         wanted = (wanted or "").strip()
+        # The fence first: a 404 outside it would say what is on the disk.
+        if wanted and not path_allowed(wanted):
+            return self._send(403, b"outside the allowed folders", "text/plain")
         if not wanted or not os.path.isfile(wanted):
             return self._send(404, b"not there", "text/plain")
-        if not path_allowed(wanted):
-            return self._send(403, b"outside the allowed folders", "text/plain")
         ext = os.path.splitext(wanted)[1].lower()
         if ext not in self.PLAYS:
             return self._send(415, b"not a clip a browser can play", "text/plain")
@@ -2460,10 +2561,11 @@ class Handler(BaseHTTPRequestHandler):
         """A small picture of one photo - the same fence as /api/file."""
         from core import thumbs
         wanted = (wanted or "").strip()
+        # The fence first: a 404 outside it would say what is on the disk.
+        if wanted and not path_allowed(wanted):
+            return self._send(403, b"outside the allowed folders", "text/plain")
         if not wanted or not os.path.isfile(wanted):
             return self._send(404, b"not there", "text/plain")
-        if not path_allowed(wanted):
-            return self._send(403, b"outside the allowed folders", "text/plain")
         if not thumbs.can_show(wanted):
             return self._send(415, b"not a picture", "text/plain")
         body = thumbs.thumb(wanted, size)
@@ -2479,10 +2581,11 @@ class Handler(BaseHTTPRequestHandler):
         through a phone browser.
         """
         wanted = (wanted or "").strip()
+        # The fence first: a 404 outside it would say what is on the disk.
+        if wanted and not path_allowed(wanted):
+            return self._send(403, b"outside the allowed folders", "text/plain")
         if not wanted or not os.path.isfile(wanted):
             return self._send(404, b"not there", "text/plain")
-        if not path_allowed(wanted):
-            return self._send(403, b"outside the allowed folders", "text/plain")
         try:
             size = os.path.getsize(wanted)
         except OSError as exc:
@@ -2588,6 +2691,55 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": str(exc)}, 409)
         except Exception as exc:                       # noqa: BLE001
             return self._json({"error": f"could not do that: {exc}"}, 500)
+
+    def _upload(self):
+        """One photo or video from the phone, as the body of the request.
+
+        Signed in FIRST, and nothing read off the wire until then. A refusal
+        after that reads the rest of the body before answering: closing on a
+        phone in the middle of sending loses the sentence that says why.
+        """
+        from core import receive
+        if not self._let_in():
+            self.close_connection = True
+            return None
+        try:
+            length = int(self.headers.get("Content-Length") or -1)
+        except ValueError:
+            length = -1
+        if length < 0:
+            self.close_connection = True
+            return self._json({"error": "The request did not say how long the "
+                                        "file is."}, 411)
+        q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items() if v}
+        into, rel = q.get("into", ""), q.get("rel", "")
+        body = _Counted(self.rfile, length)
+        # A phone that went out of range says nothing more. Without this its
+        # half of a file and this thread waited for ever.
+        self.connection.settimeout(UPLOAD_PATIENCE)
+        try:
+            when = float(q.get("mtime") or 0)
+        except ValueError:
+            when = 0.0
+        try:
+            if into.strip() and not path_allowed(into):
+                body.drain()
+                return self._json({"error": f"{into} is outside the allowed "
+                                            f"folders"}, 403)
+            return self._json(receive.take(
+                body, length, into, rel, sha=q.get("sha256", ""),
+                replaces=q.get("replaces", ""), mtime=when,
+                allowed=path_allowed))
+        except receive.Refused as exc:
+            body.drain()
+            return self._json({"error": str(exc)}, 409)
+        except TimeoutError:
+            self.close_connection = True
+            return None
+        except OSError as exc:
+            body.drain()
+            return self._json({"error": f"It could not be written here "
+                                        f"({exc.strerror or exc})."}, 500)
 
     def _rename_many(self):
         """The power rename table: check it, fill it from a pattern, or do it.
@@ -3034,6 +3186,9 @@ def index_loop(every: int = 60, glance: float = 2.0) -> None:
             INDEX_DUE.clear()
 
 
+SETUP_SAVED = threading.Event()      # read the library again, not in five minutes
+
+
 def follow_setup() -> None:
     """Setup has just been saved: let the index catch up at once."""
     from core import catalogue as _cat
@@ -3041,6 +3196,8 @@ def follow_setup() -> None:
     roots = _cat.wanted_roots()
     if roots and not cat.busy():
         cat.let_go(roots)
+    # Skip everywhere may have changed too. Reading again opens no files.
+    SETUP_SAVED.set()
     INDEX_NUDGE.set()
 
 
@@ -3082,8 +3239,9 @@ def look_at_index(due: bool) -> str:
     # stale for those, so every INDEX_REWALK it walks the library anyway. A
     # walk over an unchanged library opens no files and writes nothing.
     overdue = time.time() - float(cat.when or 0) >= INDEX_REWALK
-    if moved or cat.unread or (due and (cat.stale or not cat.files or overdue)):
+    if moved or cat.unread or SETUP_SAVED.is_set() or (due and (cat.stale or not cat.files or overdue)):
         if cat.start(roots):
+            SETUP_SAVED.clear()
             # Warmed on a thread of its own so the loop is free to notice the
             # library moving again while this pass is still reading.
             threading.Thread(target=lambda: warm_newest(cat, cat.wait()),
@@ -3172,7 +3330,7 @@ def serve(port: int = PORT) -> None:
         print("  on the network  not answering (turned off in Setup)")
 
     print("  stop with Ctrl+C")
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    _Server(("0.0.0.0", port), Handler).serve_forever()
 
 
 if __name__ == "__main__":

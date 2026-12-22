@@ -212,6 +212,26 @@ def catalogue() -> list:
     return out
 
 
+def recipes() -> list:
+    """The ready-made flows, with the folders of this library filled in."""
+    saved = S.load()
+    out = []
+    for r in F.RECIPES:
+        if any(R.get(s["task"]) is None for s in r["steps"]):
+            continue
+        out.append({
+            "key": r["key"], "name": r["name"], "line": r["line"],
+            "every": r["every"],
+            "missing": [F.TREE_NAMES.get(k, k) for k in r["needs"]
+                        if not str(saved[k] or "").strip()],
+            "steps": [{"id": "", "task": s["task"], "on": True, "do": s["do"],
+                       "watch": s.get("watch", ""),
+                       "opts": {o: str(saved[k] or "").strip()
+                                for o, k in (s.get("opts") or {}).items()}}
+                      for s in r["steps"]]})
+    return out
+
+
 def described() -> list:
     """Every flow, with each step's effective settings worked out."""
     saved = S.load()

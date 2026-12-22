@@ -23,6 +23,7 @@ reverse one. It is an ordinary feature, which is the whole point:
 
 from __future__ import annotations
 
+import contextlib
 import os
 import time
 
@@ -44,7 +45,7 @@ def _run_of(opts):
         no = 0
     if no > 0:
         got = runlog.by_no(no)
-        if got is not None:
+        if got is not None or not opts.get("run"):
             return got
     try:
         when = float(opts.get("run") or 0)
@@ -75,6 +76,9 @@ def plan(opts) -> Plan:
         p.blocked = ("Say which run to put back - its number is on the left of "
                      "every row in History, and each row that moved files has a "
                      "Put it back button that fills this in for you.")
+        if int(float(opts.get("no") or 0)) > 0:
+            p.blocked = (f"History has no run #{int(float(opts['no']))}. "
+                         f"The runs that moved files are listed below.")
         p.columns = ["Run", "Feature", "When", "What it moved"]
         for run in recent[:40]:
             when = float(run.get("when") or 0)
@@ -110,10 +114,17 @@ def plan(opts) -> Plan:
     if str(run.get("task") or "") == "filed":
         p.notes.append("The photos these came from are no longer recorded as "
                        "developed, so Send to develop offers them again.")
-    good, refused = M.can_put_back(made)
+    no = M.taken_since(made, runlog.since(run.get("when")))
+    good, refused = M.can_put_back(made, no)
+    if str(run.get("by") or "") == "automation":
+        p.notes.append("An automation made this run. It counts these files as "
+                       "seen, and takes them again when that folder changes. "
+                       "Turn the flow off in Automation to keep them here.")
+    p.data["no"] = no
     # Handed to apply exactly as the run recorded it: `put_back` is the one
     # place that knows a chain of moves has to be reversed backwards.
     p.data["moves"] = made
+    p.data["copies"] = run.get("copies") or []
     p.stats = [
         ("Putting back", _said(run)),
         ("Files it moved", f"{len(made) + more:,}"),
@@ -147,8 +158,23 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.details.append(plan.blocked)
         return result
     made = plan.data.get("moves") or []
-    out = M.put_back(made, result=result, progress=progress, cancelled=cancelled)
+    from app.tasks import automation
+    run = _run_of(plan.opts or {}) or {}
+    calm = (automation.quiet_steps(str(run.get("task") or ""))
+            if str(run.get("by") or "") == "automation" else [])
+    out = M.put_back(made, result=result, progress=progress, cancelled=cancelled,
+                     copies=plan.data.get("copies") or (),
+                     no=plan.data.get("no"))
     result.done = out["done"]
+    if (_run_of(plan.opts or {}) or {}).get("reclaim") == "aside":
+        # Not aside any more, so the total of what is has to come down.
+        back = 0
+        for _now, home in result.moves:
+            with contextlib.suppress(OSError):
+                back += sum(os.path.getsize(os.path.join(top, n))
+                            for top, _d, names in os.walk(home) for n in names) \
+                    if os.path.isdir(home) else os.path.getsize(home)
+        result.reclaimed, result.reclaim_kind = -back, "aside"
     result.cancelled = bool(out.get("stopped"))
     result.stats = [("Put back", f"{out['done']:,}"),
                     ("Could not be", f"{out['failed']:,}")]
@@ -164,13 +190,13 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     # No higher than the folders the run itself was pointed at, and never the
     # Recycle Bin a Delete put things in: undoing one empties the bin's folder,
     # and the bin is not a folder that emptied out.
-    run = _run_of(plan.opts or {}) or {}
     if str(run.get("task") or "") == "filed":
         from core import ledger
         ledger.unfile([was for was, _now in result.moves])
     P.tidy_empty_folders({os.path.dirname(str(b)) for _a, b in made
                           if isinstance(b, str)},
                          stop_at=P.roots_of(run.get("folders") or {}))
+    automation.seen_again(calm)
     return result
 
 

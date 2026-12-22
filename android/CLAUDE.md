@@ -1,22 +1,54 @@
 # Gallery Manager Android client
 
-A phone client for the Photo Manager server in this repo's root. The server
-owns the photographs; this app shows them and marks them (stars, colour
-labels, tags, delete with undo). Kotlin + Jetpack Compose (Material 3), one
+The Photo Manager app for a phone, in three modes: **View** (browse, rate,
+colour, tag, cull), **Tools** (everything the server can do, drawn from
+`/api/tasks`) and **Transfer** (receive from a camera over FTP, back up to a
+server). View and Tools work on any saved server and on "This phone", which is
+the same server from this repo's root running inside the app. Kotlin + Jetpack Compose (Material 3), one
 module `:app`. Read `HANDOVER.md` before larger changes: it holds the server
 contract and the decisions not to undo.
 
 ## Build and test (from this folder)
 
 ```
-./gradlew assembleDebug testDebugUnitTest lintDebug   # 50 tests, lint 0 errors
+./gradlew assembleDebug testDebugUnitTest lintDebug   # 82 tests, lint 0 errors
+./gradlew assembleDebug -Pemulator                    # adds x86_64, for an emulator
 PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest   # adds ScreensTest
 ```
 
-Needs `local.properties` with `sdk.dir` (not committed). `ScreensTest` drives
+Needs `local.properties` with `sdk.dir` (not committed), Python 3.13 on the
+building machine (Chaquopy compiles the server with it; found on `PATH`, in a
+GitHub runner's tool cache, or named in `PM_PYTHON`) and any `python3` for the
+tests, which start real copies of the server (`RealServer`). `ScreensTest` drives
 the screens against a live server holding the *sample* library (server:
 Setup > Sample library), never real photos. CI (`.github/workflows/android.yml`)
 leaves it off.
+
+## Where things are
+
+| | |
+|---|---|
+| `data/` | no Android screens: `Api`, `Link` (which address, and the password gate), `Tools` (forms and plans read off the server), `FtpServer`, `Backup` (scan, ledger, verified send) |
+| `phone/` | `PhoneLibrary` (the server in the app), `PhoneService` (receiving, the location track, steps as photos arrive), `BackupWorker` (WorkManager), `Storage` (paths, permissions), `TransferStore` (settings) |
+| `ToolsState`, `TransferState`, `AppViewModel` | what the screens show and press |
+| `ui/` | the screens; `Ask.kt` holds the permission steps |
+| `src/main/python/pm_phone.py` | starts `app/` and `core/` on the phone; the Gradle task `stageServer` copies them in |
+
+**Never name a tool's options in Kotlin** except in the camera inbox steps
+(`blur`, `geotag`, `pin`). A tool added to the server must appear by itself.
+
+What Back does (`AppViewModel.back`, `toolBack`), one screen each time:
+
+| On | Goes to |
+|---|---|
+| the viewer, a selection, an album, a folder | closes or clears it, or up one folder |
+| Photos, Albums, Folders, Search, Files, Tools, Transfer | Home |
+| a tool's list | its form, still filled in |
+| a tool's form or result | where it was opened from (All tools, or Camera) |
+| Runs, the server's page | Tools (the page first walks its own history) |
+| Camera, Phone backup | Transfer |
+| Servers | the page it was opened from |
+| Home | leaves the app |
 
 ## DevStore release rules (Android)
 

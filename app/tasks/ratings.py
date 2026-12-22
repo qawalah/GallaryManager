@@ -42,7 +42,7 @@ from app.grouping import sets_for
 from app.registry import Flag, Folder, Plan, Result, Row, Task, register
 from core import facts, walk
 from core import labels as L
-from core.exifwrite import rating_of, set_rating
+from core.exifwrite import rating_of, rejected, set_rating
 from core.pairs import build_index, find_partner
 from core.photo import kind
 
@@ -161,7 +161,8 @@ def plan(opts) -> Plan:
                               f"it is and taken nowhere"))
         if not stars and not colour:
             unrated += 1
-            p.skipped.append((path, "nothing on it to carry"))
+            p.skipped.append((path, "rejected, and a rejection is not carried"
+                              if rejected(path) else "nothing on it to carry"))
             continue
         if colour:
             coloured += 1
@@ -256,9 +257,10 @@ def plan(opts) -> Plan:
 
                 into = ("into the photo" if kind(target) == "jpeg"
                         else "into a .xmp beside it")
-                said_was = [f"{was} star" if was else "unrated"]
+                nothing = "rejected" if not was and rejected(target) else "unrated"
+                said_was = [f"{was} star" if was else nothing]
                 said_now = [f"{stars} star" if star_change else
-                            (f"{was} star" if was else "unrated")]
+                            (f"{was} star" if was else nothing)]
                 if colour:
                     said_was.append(L.WORD[was_colour] if was_colour
                                     else "no colour")
@@ -371,12 +373,12 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     if result.done and not result.failed and not result.cancelled \
             and not result.details:
         result.details.append(
-            "Every rating was read back afterwards. A JPEG was rated in place, with "
-            "its pixel data verified unchanged before it was replaced; a RAW got a "
-            ".xmp beside it, because this app never opens a RAW file for writing. A "
-            "colour was written in both places at once - the sidecar, which every "
-            "tool reads and which is all a RAW can carry, and inside the JPEG, which "
-            "is what Synology Photos and Explorer look at.")
+            "Every rating was read back afterwards. A JPEG was rated in place, its "
+            "pixel data unchanged. A RAW got a .xmp beside it, because this app never "
+            "opens a RAW file for writing."
+            + ("" if not colours_done else
+               " A colour was written into the sidecar and into the JPEG."
+               if in_file else " A colour was written into the sidecar only."))
     return result
 
 
@@ -386,6 +388,8 @@ register(Task(
     line="Carry stars and colours back onto the originals and their RAWs.",
     verb="Sync",
     unit="ratings",
+    undo="The ratings are written into the files, and there is no undo. This list "
+         "says what each file says now.",
     reads=('previews', 'library', 'raw'),
     title="Rating & tags",
     summary="Copies ratings and colour labels from the previews you rated "
@@ -403,7 +407,7 @@ register(Task(
                help="The top of the library. The originals here receive the "
                     "ratings. Blank skips the library."),
         Flag("mirror", "Trees from Setup", default=True,
-             help="On, the tree boxes below are ignored and the trees come "
+             help="On, the trees come "
                   "from Setup, so files land where every other tool puts "
                   "them. Off, the folders you type below are used for this "
                   "run only. Turning this off does not stop ratings being "

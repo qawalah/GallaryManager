@@ -55,6 +55,7 @@ class Tiff:
     def __init__(self, buf: bytes, base: int):
         self.buf = buf
         self.base = base
+        self.size = len(buf)
         bo = buf[base:base + 2]
         if bo == b"II":
             self.end = "<"
@@ -63,11 +64,15 @@ class Tiff:
         else:
             raise ValueError("no byte order marker")
 
+    def take(self, off: int, size: int) -> bytes:
+        """These bytes of the block. Short when it ends before they do."""
+        return self.buf[off:off + size] if off >= 0 else b""
+
     def u16(self, off: int) -> int:
-        return struct.unpack_from(self.end + "H", self.buf, off)[0]
+        return struct.unpack(self.end + "H", self.take(off, 2))[0]
 
     def u32(self, off: int) -> int:
-        return struct.unpack_from(self.end + "I", self.buf, off)[0]
+        return struct.unpack(self.end + "I", self.take(off, 4))[0]
 
     def first_ifd(self) -> int:
         return self.base + self.u32(self.base + 4)
@@ -89,25 +94,28 @@ class Tiff:
         code, unit = spec
         size = unit * count
         at = entry + 8 if size <= 4 else self.base + self.u32(entry + 8)
-        if at < 0 or at + size > len(self.buf):
+        if at < 0 or at + size > self.size:
+            return None
+        got = self.take(at, size)
+        if len(got) != size:
             return None
 
         if typ == 2:
-            return self.buf[at:at + size].split(b"\0", 1)[0].decode("ascii", "replace")
+            return got.split(b"\0", 1)[0].decode("ascii", "replace")
         if code in ("rat", "srat"):
             fmt = self.end + ("ii" if code == "srat" else "II")
             out = []
             for k in range(count):
-                num, den = struct.unpack_from(fmt, self.buf, at + k * 8)
+                num, den = struct.unpack_from(fmt, got, k * 8)
                 out.append(num / den if den else None)
             return out[0] if count == 1 else out
-        vals = list(struct.unpack_from(f"{self.end}{count}{code}", self.buf, at))
+        vals = list(struct.unpack(f"{self.end}{count}{code}", got))
         return vals[0] if count == 1 else vals
 
     def directory(self, ifd: int, wanted: set[int] | None = None) -> dict[int, Any]:
         """Every entry of one directory, as {tag: value}."""
         out: dict[int, Any] = {}
-        if ifd <= 0 or ifd + 2 > len(self.buf):
+        if ifd <= 0 or ifd + 2 > self.size:
             return out
         try:
             count = self.u16(ifd)
@@ -117,7 +125,7 @@ class Tiff:
             return out
         for e in range(count):
             entry = ifd + 2 + e * 12
-            if entry + 12 > len(self.buf):
+            if entry + 12 > self.size:
                 break
             try:
                 tag = self.u16(entry)
@@ -135,7 +143,8 @@ class Tiff:
 
 
 def exif_block(path: str, max_bytes: int = jpegseg.HEADER_BYTES) -> Tiff | None:
-    """The TIFF block of a JPEG's EXIF segment, or a HEIC's EXIF item, or None.
+    """The TIFF block of a JPEG's EXIF segment, a HEIC's EXIF item, a RAW, a TIFF,
+    a PNG or a WebP, or None.
 
     A HEIC keeps the very same TIFF block, only boxed differently - see
     `core/heif.py` - so everything that reads a JPEG's date, camera or GPS reads
@@ -155,6 +164,9 @@ def exif_block(path: str, max_bytes: int = jpegseg.HEADER_BYTES) -> Tiff | None:
             return Tiff(got[0], got[1])
         except ValueError:
             return None
+    if not jpegseg.is_jpeg(buf):
+        from . import rawexif                      # it reads with this module
+        return rawexif.block(path, buf)
     for seg in jpegseg.segments(buf):
         if seg.marker != 0xE1 or len(seg.data) < 14 or seg.data[:4] != b"Exif":
             continue

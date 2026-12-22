@@ -36,6 +36,7 @@ import os
 from app.registry import Flag, Folder, Plan, Result, Row, Task, register
 from core import sidecar as sc
 from core import walk
+from core import exif
 from core.exifwrite import packet_has_gps, strip_gps
 from core.photo import kind, read_gps
 
@@ -78,47 +79,34 @@ def plan(opts, progress=None) -> Plan:
         files.extend(got.files)
 
     p.columns = ["Photograph", "In the photo", "In the sidecar", "After"]
-    none = raw_own = image_own = 0
+    none = own = unread = 0
     total = len(files)
     for i, path in enumerate(sorted(files), 1):
         if progress:
             progress(i, total, os.path.basename(path))
         what = kind(path)
-        if what not in ("jpeg", "image", "raw"):
+        if what not in ("jpeg", "image", "raw", "video"):
             continue
-        inside = False
-        if what == "jpeg":
-            try:
+        inside = stays = False
+        try:
+            if what == "jpeg":
                 inside = _in_photo(path)
-            except Exception:                          # noqa: BLE001
-                inside = False
-        elif what == "raw":
-            try:
-                if read_gps(path).has_gps:
-                    raw_own += 1
-                    p.skipped.append((
-                        path,
-                        "the RAW carries its own position, written by the "
-                        "camera. This app never opens a RAW file for writing, "
-                        "so that one stays - only a sidecar's is taken out."))
-            except Exception:                          # noqa: BLE001
-                pass
-        else:
-            # A phone's HEIC: its position is readable now, and still only a
-            # JPEG is rewritten here - so it is said, not silently left.
-            try:
-                if read_gps(path).has_gps:
-                    image_own += 1
-                    p.skipped.append((
-                        path,
-                        "the position is inside the file, which this app only "
-                        "rewrites for a JPEG, so that one stays - only a "
-                        "sidecar's is taken out."))
-            except Exception:                          # noqa: BLE001
-                pass
+            elif what != "video" and read_gps(path).has_gps:
+                stays = True
+                own += 1
+                p.skipped.append((path, "its own location is inside the file, "
+                                        "which this app only rewrites for a JPEG, "
+                                        "so that one stays"))
+            elif what == "raw" and exif.exif_block(path) is None:
+                raise ValueError("this kind of RAW is not read here")
+        except Exception as exc:                       # noqa: BLE001
+            stays = True
+            unread += 1
+            p.skipped.append((path, f"it could not be checked, so it may still "
+                                    f"hold a location: {exc}"))
         beside = _in_sidecar(path)
         if not inside and not beside:
-            none += 1
+            none += not stays and what != "video"
             continue
         p.rows.append(Row(
             what="unlocate", name=os.path.basename(path), source=path,
@@ -134,8 +122,8 @@ def plan(opts, progress=None) -> Plan:
     p.stats = [
         ("Photos with a location", f"{len(p.rows):,}"),
         ("Already without one", f"{none:,}"),
-        ("RAWs with their own (left)", f"{raw_own:,}"),
-        ("HEICs with their own (left)", f"{image_own:,}"),
+        ("Left, inside a file that is not a JPEG", f"{own:,}"),
+        ("Could not be checked", f"{unread:,}"),
         ("Folders unreadable", f"{len(p.errors):,}"),
     ]
     p.notes.append(
@@ -146,7 +134,10 @@ def plan(opts, progress=None) -> Plan:
         "If the clock was the problem, Fix the clock next, then Geotag again - the "
         "photos will be matched to the right part of your timeline.")
     if not p.rows:
-        p.notes.append("Nothing to do: none of these photos has a location.")
+        p.notes.append("Nothing to do: none of these photos has a location."
+                       if not own and not unread else
+                       "Nothing here can be taken out. The files left alone are "
+                       "listed, with the reason.")
     return p
 
 
@@ -182,9 +173,11 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                     ("  from inside a JPEG", f"{inside:,}"),
                     ("  from a sidecar", f"{beside:,}"),
                     ("Failed", f"{result.failed:,}")]
-    if result.done and not result.failed:
+    if result.done:
+        left = len(plan.rows) - result.done
         result.details.append(
-            "Every one was read back afterwards and has no location left.")
+            f"{result.done:,} photo(s) were read back afterwards and have no "
+            f"location left." + (f" {left:,} still to do." if left else ""))
     return result
 
 

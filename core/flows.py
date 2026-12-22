@@ -200,6 +200,32 @@ def write(flows: list) -> bool:
         return False
 
 
+def moved_house(trees: dict) -> int:
+    """Setup's folders have changed: a step that names the old one follows.
+
+    `trees` is {tree: (what it was, what it is)}. A ready-made flow has the
+    folders of the day it was added written into its steps, and went on sorting
+    the old Inbox into the old library."""
+    new = {os.path.normpath(str(was)): str(now) for was, now in trees.values()
+           if str(was or "").strip() and str(now or "").strip() and was != now}
+    if not new:
+        return 0
+    flows, n = read(), 0
+    for flow in flows:
+        for step in flow.steps:
+            for name, value in (step.opts or {}).items():
+                if not isinstance(value, str) or not value.strip():
+                    continue
+                lines = [new.get(os.path.normpath(line.strip()), line)
+                         for line in value.splitlines()]
+                if lines != value.splitlines():
+                    step.opts[name] = "\n".join(lines)
+                    n += 1
+    if n:
+        write(flows)
+    return n
+
+
 def stamp() -> str:
     """Which version of the flows file this is, so two tabs cannot save over
     each other without either being told."""
@@ -294,6 +320,34 @@ FIRST = [
     # photograph somewhere you did not put it. It reports until you have watched
     # it a few times and said otherwise.
     {"task": "filed", "do": "report"},
+]
+
+
+# Flows ready to be added: what each is for in a sentence, the Setup trees it
+# needs, and its steps. `opts` names a Setup key, turned into its folder when
+# the flow is added. All arrive switched off, and are saved like any other.
+RECIPES = [
+    {"key": "inbox", "name": "Sort new photos from the Inbox", "every": 15,
+     "line": "When photos arrive in the Inbox, moves them into year and month "
+             "folders in the library.",
+     "needs": ("library", "inbox"),
+     "steps": [{"task": "bydate", "do": "run", "watch": "inbox",
+                "opts": {"folder": "inbox", "into": "library"}}]},
+    {"key": "duplicates", "name": "Look for duplicates", "every": 1440,
+     "line": "Once a day, if the library changed, says how many photos you "
+             "have twice. It moves nothing.",
+     "needs": ("library",),
+     "steps": [{"task": "duplicates", "do": "report"}]},
+    {"key": "previews", "name": "Make previews of new photos", "every": 30,
+     "line": "When photos are added to the library, makes the smaller copies "
+             "a tablet is synced with.",
+     "needs": ("library", "previews"),
+     "steps": [{"task": "previews", "do": "run"}]},
+    {"key": DEVELOPING, "name": "Developing loop", "every": 15,
+     "line": "For rating on a tablet and editing in Lightroom: brings stars "
+             "home, sends the best to be edited, files what comes back.",
+     "needs": ("library", "previews", "develop", "inbox"),
+     "steps": FIRST},
 ]
 
 

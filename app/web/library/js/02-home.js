@@ -24,6 +24,7 @@ async function drawHomeScreen(){
   }
   if (SCREEN !== "home") return;
   const o = got.overview || {};
+  askWaiting();
   const tiles = [
     ["Photos", num(o.photos || 0), say("homeVideos", {n: o.videos || 0}), "blue", "photos"],
     ["Everything weighs", bytes(o.size || 0), say("homeRaws", {n: o.raws || 0}), "", "layers"],
@@ -45,6 +46,7 @@ async function drawHomeScreen(){
       <b>No library yet</b>
       <div class="note">${esc(S.noLibrary)}</div>
       ${firstSteps()}</div>` : ""}
+    <div id="waiting"></div>
     <div class="homelatest"><div class="cardhead"><b>Latest</b>
         <span class="note">the newest thing in the library</span>
         <button type="button" class="fchip" onclick="goScreen('photos', {filter: {}, album: '', by: 'date'})"
@@ -54,9 +56,9 @@ async function drawHomeScreen(){
       `<div class="bigtile ${tone}"><span class="k">${icon(ico)}${esc(k)}</span>
         <span class="v">${esc(v)}</span><span class="n">${esc(n)}</span></div>`).join("")}</div>
     ${(got.tiles || []).length || (got.charts || []).length ? `
-      <div class="homesec"><h3>Your dashboard</h3>
-        <span class="note">arranged on the Library tab, counted from the index</span></div>
-      <div id="homecharts"></div>` : ""}
+      <details class="fold homemore" id="homemore"${homeMore() ? " open" : ""}
+        ontoggle="homeMore(this.open)"><summary>Library details</summary>
+      <div id="homecharts"></div></details>` : ""}
     <div id="homefolders"></div>
     <div id="homeruns"></div>`;
   drawIndexing();

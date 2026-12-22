@@ -70,6 +70,8 @@ class Option:
     needs_off: str = ""
     # "choice=value": shown only while that choice has that value. A box that
     # means nothing for the answer picked is a box somebody fills in anyway.
+    # "choice=one|two" is either of them, "a=1,b=2" is both at once, and a
+    # switch is "true" or "false". The run itself never looks at this.
     only_when: str = ""
     # Nothing works until this is filled in. Drawn beside the label, so a form
     # of forty boxes says which one matters. It labels; the task still checks.
@@ -165,6 +167,7 @@ class FilePath(Option):
     kind: str = "file"
     default: str = ""
     suffixes: tuple = ()          # ".zip", ".txt" - what the task can read
+    beside: str = ""              # a bare name is one inside that other box
 
     def describe(self):
         d = super().describe()
@@ -190,13 +193,25 @@ class Folders(Option):
 
     @staticmethod
     def chosen(value) -> list:
-        text = str(value or "")
         out = []
-        for line in text.replace(",", "\n").splitlines():
-            item = line.strip().strip('"')
-            if item and item not in out:
-                out.append(item)
+        for line in str(value or "").splitlines():
+            for item in _by_comma(line.strip().strip('"')):
+                if item and item not in out:
+                    out.append(item)
         return out
+
+
+def _by_comma(line: str) -> list:
+    """The folders on one line. A comma parts two of them, unless it is in the
+    name of a folder that is there: "Rome, Italy" was never skipped."""
+    parts = line.split(",")
+    out = []
+    while parts:
+        n = next((k for k in range(len(parts), 1, -1)
+                  if os.path.isdir(",".join(parts[:k]).strip().strip('"'))), 1)
+        out.append(",".join(parts[:n]).strip().strip('"'))
+        parts = parts[n:]
+    return out
 
 
 @dataclass
@@ -600,11 +615,17 @@ class Result:
     # History offer to put a run back. A copy is never in here - undoing a copy
     # means deleting something, which is a different decision.
     moves: list = field(default_factory=list)
+    # Sidecars copied because the photo that stays needs them too, as
+    # [from, to]. Apart from `moves`: putting a run back removes these again.
+    copies: list = field(default_factory=list)
     # How many more it moved than the list above holds (`core.moves.CAP`).
     moves_unlisted: int = 0
     # Which of the things its tool can do this run did, where one name covers
     # more than one: deleted for good, or into the Recycle Bin.
     action: str = ""
+    # A folder of photos worth going to see afterwards, where `moves` does not
+    # already say so: the sample library is made, not moved.
+    photos_in: str = ""
 
     def blame(self, path: str, why) -> str:
         """Record one failure and return the line to show beside its row.
@@ -746,6 +767,14 @@ class Task:
     # Which tree a flow should watch for changes, when the first folder option
     # is not it. Blank means "work it out" - see core/flows.watched_key.
     watches: str = ""
+    # Values the page's form opens with, worked out when it is opened: {option:
+    # value}. For the form alone. The command line and a flow keep the defaults
+    # they always had, so nothing that runs by itself changes under anybody. A
+    # folder this tool was last used on still wins.
+    opens_with: Callable | None = None
+    # Groups of a folded form that start open, because what is in them decides
+    # what the tool does.
+    open_groups: tuple = ()
     # Names an editor the page draws for this tab, above everything else and
     # as soon as the tab is opened rather than after a plan.
     #
@@ -883,8 +912,15 @@ class Task:
         no longer exists.
         """
         out = {}
+        kept = {o.name: self._remembered(o) for o in self.options}
+        first = {}
+        if self.opens_with is not None and not any(kept.values()):
+            try:
+                first = dict(self.opens_with() or {})
+            except Exception:                              # noqa: BLE001
+                first = {}
         for o in self.options:
-            out[o.name] = self._remembered(o) or o.saved_default()
+            out[o.name] = kept[o.name] or first.get(o.name) or o.saved_default()
         return out
 
     def _remembered(self, o) -> str:
@@ -925,6 +961,7 @@ class Task:
                "watchable": _wants_progress(self.plan),
                "editor": self.editor,
                "fold_groups": self.fold_groups,
+               "open_groups": list(self.open_groups),
                "inline": self.inline,
                "verb": self.verb, "unit": self.unit,
                "line": self.one_line(),
@@ -1227,10 +1264,21 @@ def _with_leaving(apply):
     return inner
 
 
+def shown_when(option: Option) -> list:
+    """`only_when` read apart: [(the option it waits for, the values that show it)]."""
+    return [(gate, wanted.split("|")) for gate, _eq, wanted in
+            (part.partition("=") for part in option.only_when.split(",") if part)]
+
+
 def register(task: Task) -> Task:
     if task.name in _TASKS:
         raise ValueError(f"two tools are both called {task.name!r}")
     _with_skip(task)
+    for one in task.options:
+        for gate, _wanted in shown_when(one):
+            if gate not in [o.name for o in task.options]:
+                raise ValueError(f"{task.name}: {one.name} waits for {gate!r}, "
+                                 "which is not one of its options")
     task.apply = _with_leaving(task.apply)
     if task.settings:
         for one in task.options:

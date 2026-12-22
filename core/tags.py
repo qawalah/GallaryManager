@@ -78,6 +78,7 @@ def from_xmp(text: str) -> list[str]:
     """
     if not text:
         return []
+    text = sc._bare(text)
     found: list[str] = []
     for block in _SUBJECT.findall(text):
         items = _LI.findall(block)

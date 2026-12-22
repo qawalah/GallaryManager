@@ -242,6 +242,10 @@ object Reading {
         (tasks["keys"] as? JsonObject).words("quick_tags").map { it.trim() }
             .filter { it.isNotEmpty() }.take(5)
 
+    /** What an undo had to leave where it is, each with its reason. */
+    fun left(o: JsonObject): List<String> =
+        (o["left"] as? JsonArray).elements().map { text(it) }.filter { it.isNotBlank() }
+
     /** A delete's moves, in either shape the server has used. */
     fun moves(o: JsonObject): List<Pair<String, String>> =
         (o["moves"] as? JsonArray).elements().mapNotNull { m ->

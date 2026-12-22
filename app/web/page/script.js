@@ -59,6 +59,15 @@ function commonFolder(paths){
   return parts.join(sep);
 }
 
+/* Do the answers so far leave this box anything to do? `read` gives the answer
+   of another box, as text, or null where there is no such box. */
+function inForce(o, read){
+  return !o.only_when || o.only_when.split(",").every(part => {
+    const [gate, want] = part.split("="), now = read(gate);
+    return now === null || want.split("|").includes(now);
+  });
+}
+
 /* Which tree the folder you picked belongs to, and where in it. */
 function whereIsIt(path){
   let best = null;
@@ -78,6 +87,10 @@ function mirroring(){
   return !!(box && box.checked);
 }
 
+function openFolds(el){
+  for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+}
+
 function greyDestinations(){
   if (!CURRENT) return;
   const on = mirroring();
@@ -89,7 +102,15 @@ function greyDestinations(){
     el.closest(".withbtn")?.classList.toggle("locked", on);
     const btn = el.closest(".withbtn")?.querySelector("button");
     if (btn) btn.disabled = on;
+    /* Setup says which tree it is and the line under the folder names it, so
+       the box has nothing to ask. One Setup leaves blank stays, to be filled. */
+    const row = document.getElementById("w_" + o.name);
+    // turned off to type another tree, so the box is brought out of its fold
+    if (row && !on && document.getElementById("o_mirror")) openFolds(row);
+    if (row && o.default) row.hidden = on;
+    else if (on){ el.disabled = false; if (btn) btn.disabled = false; }
   }
+  tidyGroups();
   followTrees();
 }
 
@@ -125,9 +146,15 @@ function followTrees(){
     from.value = swap;
     at = whereIsIt(swap);
   }
-  if (!at || !at.rel){ if (note) note.textContent = said; return; }
-
   const locked = mirroring();
+  if (!at || !at.rel){
+    const used = locked ? CURRENT.options.filter(o => o.tree && o.name !== "folder" && o.default)
+      .map(o => o.label) : [];
+    if (note) note.textContent = said
+      || (used.length ? say("treesUsed", {trees: used.join(", ")}) : "");
+    return;
+  }
+
   const went = [];
   for (const o of CURRENT.options){
     if (!o.tree || o.name === "folder") continue;
@@ -506,7 +533,7 @@ function showHealth(h, reachable){
       + ` waiting for the permissions job.</b> Synology Drive will not see`
       + ` ${perm.waiting === 1 ? "it" : "them"} until it runs.`
       + (perm.ever ? " It has not run for hours." : " It has never run.")
-      + ` <a href="#setup">Setup &rsaquo; Permissions</a>`;
+      + ` <button type="button" class="quiet" onclick="openFeature('permissions')">Open Permissions</button>`;
     box.hidden = false;
   } else box.hidden = true;
 }
@@ -756,6 +783,9 @@ function drawAuto(state, live){
   const busy = (live || []).filter(j => j.by === "automation");
   bar.classList.toggle("busy", busy.length > 0);
   bar.classList.toggle("on", !busy.length && !!(state && state.on));
+  /* No flow is on, here or in DSM: on a phone the pill gives its room up. */
+  bar.classList.toggle("idle", !busy.length && !!state && !state.on
+                       && !(state.by_dsm || []).length);
   let word, tip;
   if (busy.length){
     word = `<b>Running</b>${busy.length > 1 ? ` <span>${busy.length}</span>` : ""}`;
@@ -885,6 +915,7 @@ async function boot(){
   document.getElementById("reload").onclick = () => {
     /* A plain reload can still be answered from cache. Changing the address
        cannot be - and the app ignores the query, so it is the same page. */
+    try{ sessionStorage.setItem("pm-reload", "1"); }catch(e){}
     location.replace(location.pathname + "?t=" + Date.now() + location.hash);
   };
   checkHealth();
@@ -1326,7 +1357,12 @@ function formGroups(t){
      are not folded at all, which comes to the same thing. The Advanced ones
      stay under the one Advanced, folded or not. */
   const body = t.fold_groups
-    ? plain.map((g, i) => group(g, true, false, i === 0)).join("")
+    ? plain.map((g, i) => group(g, true, false,
+        i === 0 || (t.open_groups || []).indexOf(g.name) >= 0)).join("")
+    /* Setup is some thirty boxes: on a phone its groups start folded, all but
+       the trees, which are the ones that matter. */
+    : t.name === "setup" && isPhone()
+    ? plain.map(g => group(g, !!g.name, false, g.name === "Trees")).join("")
     : plain.map(g => group(g, false)).join("");
   if (!extra.length) return body;
   const n = extra.reduce((k, g) => k + g.options.length, 0);
@@ -1361,6 +1397,7 @@ function foldSettle(){
   document.querySelectorAll("#form details.gfold").forEach(d => {
     let set = 0;
     d.querySelectorAll("input,select,textarea").forEach(el => {
+      if (el.closest(".opt[hidden]")) return;      // not in force, not counted
       const o = declared[el.id];
       if (o){ if (movedFrom(el, o)) set++; }
       else if (el.type === "checkbox" || el.type === "radio"){ if (el.checked) set++; }
@@ -1549,7 +1586,8 @@ function show(name){
            : "Put this on the main list, beside Home and Photos"}"
          aria-label="Pin to the main list">${icon("pin")}</button>
        ${wanted.settings ? '<span class="tag">settings</span>'
-         : (wanted.writes || wanted.name === "files" || TAB_EDITORS[wanted.editor] ? ""
+         : (wanted.writes || wanted.name === "files"
+            || wanted.editor === "flows" || wanted.editor === "flowsummary" || TAB_EDITORS[wanted.editor] ? ""
             : '<span class="tag">only ever reports</span>')}</h2>
      ${stepStrip(wanted)}
      ${editor}
@@ -1569,8 +1607,9 @@ function show(name){
        wanted.editor === "files"
          ? `<div hidden>${formGroups(wanted)}</div>`
          : `${formGroups(wanted)}
-            <div class="act">${buttons}<span class="note" id="saidsaved"></span></div>`}
-     <div class="note" id="followed" style="margin-top:8px"></div>`;
+            <div class="note" id="followed" style="margin-top:8px"></div>
+            <div class="act">${buttons}<span class="note" id="saidsaved"></span></div>`}`;
+  pathEnds();
   for (const o of wanted.options) if (o.kind === "pattern") patCheck(o.name);
   const go = document.getElementById("go");
   if (go) go.onclick = run;
@@ -1584,6 +1623,8 @@ function show(name){
   /* A tab that IS the thing it shows: there is nothing to fill in and nothing
      to decide, so making you press "Have a look" at an empty form to see your
      own settings would be a step that exists for the machine. */
+  if (wanted.name === "history") setTimeout(() => {
+    if (CURRENT && CURRENT.name === "history") run(true); }, 0);
   if (wanted.editor === "bands")
     setTimeout(() => { const b = document.getElementById("go"); if (b) b.click(); }, 0);
   if (wanted.editor === "flows"){ FLOWS = null; loadFlows(); }
@@ -1928,7 +1969,8 @@ function viewerBuild(){
     <div class="vzoom" id="vzoom" hidden>100%</div>
     <div class="vtop">
       <button type="button" class="vbtn" id="vclose" aria-label="Close">${icon("cross")}</button>
-      <div class="vtitle"><div id="vname"></div><div class="vdim" id="vcount"></div></div>
+      <div class="vtitle"><div id="vname"></div><div class="vdim" id="vcount"></div>
+        <div class="vdim" id="vday"></div></div>
       <button type="button" class="vbtn" id="vshotb" aria-label="Exposure details"
         title="How it was exposed${KEYS.info ? ` (${KEYS.info.toUpperCase()})` : ""}"
         >${icon("info")}</button>
@@ -2209,6 +2251,7 @@ async function viewerShow(dir){
   document.getElementById("vname").textContent = basename(path);
   document.getElementById("vcount").textContent =
     VIEW.list.length > 1 ? `${VIEW.at + 1} of ${VIEW.list.length}` : "";
+  viewerDay(path);
   const many = VIEW.list.length > 1;
   document.getElementById("vprev").hidden = !many;
   document.getElementById("vnext").hidden = !many;
@@ -2573,6 +2616,12 @@ function drawMore(){
           <span class="vdim">${about ? (about.located ? "has one" : "none") : ""}</span></button>
        <button type="button" class="vopt" onclick="copyPath('${q}')" id="copyb">
          <span class="vgrow">Copy folder path</span></button>
+       <div class="vsmall"><div class="vhead">On the screen</div><button type="button" class="vopt" onclick="vmoreDo('vshotb')"
+         ><span class="vgrow">Exposure</span></button>
+       <button type="button" class="vopt" onclick="vmoreDo('vhistb')"
+         ><span class="vgrow">Histogram</span></button>
+       <button type="button" class="vopt" onclick="vmoreDo('vfullb')"
+         ><span class="vgrow">Full size</span></button></div>
        <div class="vhead">The folder it is in</div>
        <button type="button" class="vopt" onclick="viewerInFiles('${q}')"
          ><span class="vgrow">Show it in File explorer</span></button>
@@ -2766,13 +2815,21 @@ async function viewerDelete(){
       body: JSON.stringify({do: "undo", moves: moves})});
     const said = await back.json().catch(() => ({}));
     VIEW.list.splice(Math.min(at, VIEW.list.length), 0, path);
-    toast(said.restored ? "Put back" : "Could not put it back", 2500);
+    putBackSaid(said);
     gridTouched();
     if (document.getElementById("viewer")){ VIEW.at = Math.min(at, VIEW.list.length - 1); viewerShow(0); }
   });
   if (!VIEW.list.length){ viewerClose(); return; }
   VIEW.at = Math.min(at, VIEW.list.length - 1);
   viewerShow(1);
+}
+
+/* What an undo did, in the same words everywhere: how many came back, and the
+   first reason one did not. */
+function putBackSaid(got){
+  const n = (got || {}).restored || 0, left = (got || {}).left || [];
+  toast(left.length ? say("putBackLeft", {n: n, left: left.length, why: left[0]})
+    : say("putBackAll", {n: n}), left.length ? 8000 : 3000);
 }
 
 function toast(text, ms, action, fn){
@@ -3380,6 +3437,14 @@ function takeSettings(info){
     SETTINGS_STAMP = info.settings;
 }
 
+/* A heading over nothing goes with the boxes under it. */
+function tidyGroups(){
+  document.querySelectorAll("#form fieldset, #form details.fold").forEach(g => {
+    const rows = [...g.querySelectorAll(".opt")];
+    if (rows.length) g.hidden = rows.every(r => r.hidden);
+  });
+}
+
 function lockLocked(){
   /* An option that names a switch which must be OFF is greyed out while that
      switch is on. Changing the steps of a loop WHILE it is looping is a
@@ -3404,11 +3469,13 @@ function lockLocked(){
   }
   for (const o of CURRENT.options){
     if (!o.only_when) continue;
-    const [gate, want] = o.only_when.split("=");
-    const g = document.getElementById("o_" + gate);
     const row = document.getElementById("w_" + o.name);
-    if (g && row) row.hidden = g.value !== want;
+    if (row) row.hidden = !inForce(o, gate => {
+      const g = document.getElementById("o_" + gate);
+      return !g ? null : g.type === "checkbox" ? String(g.checked) : g.value;
+    });
   }
+  tidyGroups();
   const note = document.getElementById("lockednote");
   if (note){
     const gate = document.getElementById("o_auto_on");
@@ -3418,11 +3485,16 @@ function lockLocked(){
 
 /* --------------------------------------------------------------- plan + apply */
 
-async function run(){
+let LOOKING = false;           // this plan was just asked for, not redrawn
+/* `opening`: a tool that lists itself as it opens. Nobody pressed the button,
+   so it says what it always says and the page stays at the top. */
+async function run(opening){
+  opening = opening === true;
   const btn = document.getElementById("go");
   const was = btn.textContent;
   const task = CURRENT.name;
-  btn.disabled = true; btn.textContent = "Looking...";
+  btn.disabled = true;
+  if (!opening) btn.textContent = "Looking...";
   const out = document.getElementById("out");
   out.innerHTML = `<div class="card"><b>Looking...</b>
     <div class="bar"><i id="lookfill"></i></div>
@@ -3436,7 +3508,7 @@ async function run(){
       headers:{"Content-Type":"application/json"},
       body: JSON.stringify({task: task, options: values()})});
     const started = await r.json();
-    if (!started.id){ PLAN = started; render(started); return; }
+    if (!started.id){ PLAN = started; LOOKING = true; render(started); return; }
     pollJobs();
 
     const stopLook = document.getElementById("lookstop");
@@ -3453,7 +3525,9 @@ async function run(){
     const plan = await waitForPlan(started.id, task);
     if (plan === null) return;                  // the tab moved on; it is stored
     PLAN = plan;
+    LOOKING = !opening;
     if (CURRENT && CURRENT.name === task) render(plan);
+    LOOKING = false;
   }catch(e){
     out.innerHTML = `<div class="card bad">Could not reach the app: ${esc(e)}</div>`;
   }finally{
@@ -3997,6 +4071,10 @@ function render(p){
       p.notes.map(n => `<div style="margin-bottom:3px">${esc(n)}</div>`).join("") + `</div>`;
     h += `</div>`;
   }
+  /* What it would do and the button for it, before the list of every file: it
+     came after, two to four screens down, and the page looked as if nothing
+     had happened. */
+  if (p.writes && p.rows.length && p.id && !p.blocked) h += changingCard(p);
 
   /* The plan's own buttons: things you do FROM this list rather than to one row
      of it. Same machinery as a row's button - open that feature with that one
@@ -4050,7 +4128,6 @@ function render(p){
       <div class="scroll" style="margin-top:10px"><pre>` +
       p.errors.map(esc).join("\n") + `</pre></div></div>`;
   }
-  if (p.writes && p.rows.length && p.id && !p.blocked) h += changingCard(p);
   /* A plan that found nothing said so only in the arithmetic: a stats grid of
      zeroes, no table, and nothing anywhere on the screen using the word
      nothing. You pressed the button, the page changed almost not at all, and
@@ -4064,6 +4141,7 @@ function render(p){
   if (p.tree && p.tree.length) drawTree(p.tree);
   const go = document.getElementById("doit");
   if (go) go.onclick = apply;
+  if (LOOKING){ LOOKING = false; seeResult(); }
 }
 
 /* ------------------------------------------------------- a flow, as a picture */
@@ -4125,7 +4203,8 @@ async function loadSummary(){
       FLOWS = got.flows || [];
     FLOWSAT = got.at || "";
       FLOWCAT = got.catalogue || [];
-      FLOWMETA = {fired_by: got.fired_by || [], do: got.do || []};
+      FLOWMETA = {fired_by: got.fired_by || [], do: got.do || [],
+                recipes: got.recipes || []};
     }catch(e){ FLOWS = []; }
   }
   drawSummary();
@@ -4138,7 +4217,7 @@ function drawSummary(){
   const box = document.getElementById("flowsum");
   if (!box) return;
   if (!(FLOWS || []).length){ box.innerHTML = `<div class="note">No flows yet.
-    <a href="#flows">Build one on the Flows tab.</a></div>`; return; }
+    <button type="button" class="quiet" onclick="openFeature('flows')">Build one in Flows</button></div>`; return; }
   box.innerHTML = FLOWS.map(f => {
     const left = (f.exclude || []).length;
     const dsm = f.fired_by === "dsm";
@@ -4195,6 +4274,16 @@ async function flipFlow(id, box){
   drawSummary();
 }
 
+/* The question that is up, as the function that answers it with no. Back presses
+   that, rather than moving the screen under a question still waiting. */
+let ASKING = null;
+
+function askedOver(no){
+  if (ASKING) ASKING();                       // one question at a time
+  ASKING = no;
+  if (typeof overOpen === "function") overOpen();
+}
+
 function askSure(o){
   /* A small dialog of our own, not the browser's confirm(): that one freezes
      the page, cannot be styled, and on a phone looks like an error. */
@@ -4206,7 +4295,9 @@ function askSure(o){
         <div class="act"><button type="button" class="ghost" data-a="0">Cancel</button>
         <button type="button" data-a="1">${esc(o.yes || "Yes")}</button></div></div>`;
     let unhold = null;
+    const no = () => end(false);
     const end = v => {
+      if (ASKING === no) ASKING = null;
       wrap.remove(); removeEventListener("keydown", key);
       if (unhold) unhold();
       done(v);
@@ -4217,6 +4308,7 @@ function askSure(o){
       const b = e.target.closest("button[data-a]");
       if (b) end(b.dataset.a === "1");
     };
+    askedOver(no);
     addEventListener("keydown", key);
     document.body.appendChild(wrap);
     unhold = holdFocus(wrap, wrap.querySelector('button[data-a="1"]'));
@@ -4407,6 +4499,13 @@ async function startFiles(){
    newest is thrown away: it is not wrong, it is just late. */
 let FMASK = 0;
 
+/* The folders in this page's own Skip these folders, for the lists the page
+   asks for itself rather than through Check the list. */
+function skipHere(){
+  const box = document.getElementById("o_skip_here");
+  return box && box.value ? "&skip=" + encodeURIComponent(box.value) : "";
+}
+
 async function fmGo(n, path){
   const pane = FM.panes[n];
   const mine = pane.asked = ++FMASK;
@@ -4414,7 +4513,7 @@ async function fmGo(n, path){
   drawFiles();
   try{
     const url = "api/files?t=" + Date.now() + "&hidden=" + (FM.hidden ? 1 : 0)
-      + "&deep=" + (FM.deep ? 1 : 0)
+      + "&deep=" + (FM.deep ? 1 : 0) + skipHere()
       + (path ? "&path=" + encodeURIComponent(path) : "");
     const got = await (await fetch(url, {cache: "no-store"})).json();
     if (pane.asked !== mine) return;          // something newer is on its way
@@ -4474,7 +4573,7 @@ async function fmPeek(n){
   let got;
   try{
     got = await (await fetch("api/files?t=" + Date.now() + "&hidden="
-      + (FM.hidden ? 1 : 0) + "&deep=" + (FM.deep ? 1 : 0)
+      + (FM.hidden ? 1 : 0) + "&deep=" + (FM.deep ? 1 : 0) + skipHere()
       + "&path=" + encodeURIComponent(path), {cache: "no-store"})).json();
   }catch(e){ return; }
   if (got.error || got.path !== pane.path || pane.busy) return;
@@ -5718,7 +5817,7 @@ async function fmWatch(id){
           const back = await (await fetch("api/files", {method: "POST",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({do: "undo", moves: moves})})).json();
-          toast(`${back.restored || 0} put back`, 3000);
+          putBackSaid(back);
           fmRefresh();
         });
       else toast(said, 5000);
@@ -5770,7 +5869,12 @@ async function fmAsk(o){
       <button data-a="1">${esc(o.yes || "OK")}</button></div></div>`;
     const box = () => wrap.querySelector("#askbox");
     let unhold = null;
-    const end = v => { wrap.remove(); if (unhold) unhold(); done(v); };
+    const no = () => end(null);
+    const end = v => {
+      if (ASKING === no) ASKING = null;
+      wrap.remove(); if (unhold) unhold(); done(v);
+    };
+    askedOver(no);
     wrap.onclick = e => {
       if (e.target === wrap) end(null);
       const b = e.target.closest("button[data-a]");
@@ -5864,7 +5968,7 @@ async function fmDelete(){
   if (!got) return;
   toast(`${got.done} moved to the Recycle Bin`, 9000, "Undo", async () => {
     const back = await fmPost({do: "undo", moves: got.moves});
-    toast(`${(back || {}).restored || 0} put back`, 3000);
+    putBackSaid(back);
     fmRefresh();
   });
   fmRefresh();
@@ -5917,7 +6021,7 @@ function rnParams(){
   let url = "api/rename-list?depth=" + RN.depth + "&start=" + RN.start
     + "&path=" + encodeURIComponent(RN.folder);
   RN.picked.forEach(p => { url += "&picked=" + encodeURIComponent(p); });
-  return url;
+  return url + skipHere();
 }
 
 async function rnLoad(){
@@ -6101,7 +6205,7 @@ async function rnApply(){
     + (got.failed && got.failed.length ? `, ${got.failed.length} could not be` : "");
   toast(said, 12000, "Undo", async () => {
     const back = await rnPost({do: "undo", moves: got.moves});
-    toast(`${(back || {}).restored || 0} put back`, 4000);
+    putBackSaid(back);
     rnLoad();
   });
   (got.failed || []).slice(0, 4).forEach((line, n) =>
@@ -6512,6 +6616,7 @@ function searchFor(ask, where){
      Spain" and the table that opened said 60, which makes the chart look wrong
      when it was the search that had quietly widened. */
   const folders = (where && where.length) ? where.join("\n") : "";
+  const home = SCREEN === "home";
   show("search");
   setTimeout(() => {
     if (folders){
@@ -6523,7 +6628,8 @@ function searchFor(ask, where){
         if (typeof drawChips === "function") drawChips("folders");
       }
     }
-    searchFill(ask);
+    /* Home's charts count what Photos shows: photos and videos. */
+    searchFill(Object.assign(home ? {kinds: "shown"} : {}, ask));
     const go = document.getElementById("go");
     if (go) go.click();
   }, 90);
@@ -7217,7 +7323,7 @@ function searchNow(){
   return out;
 }
 
-function searchFill(ask){
+function searchFill(ask, lost){
   for (const key of SEARCHKEYS){
     const el = document.getElementById("o_" + key);
     if (!el) continue;
@@ -7231,7 +7337,9 @@ function searchFill(ask){
      a search that says "3 set" and shows you nothing is a search you cannot
      check before you run it. */
   foldSettle();
-  toast(S.filledIn, 2600);
+  /* What Search has no box for is named, not dropped without a word. */
+  if (lost && lost.length) toast(say("searchLost", {what: lost.join(", ")}), 6000);
+  else if (Object.keys(ask || {}).length) toast(S.filledIn, 2600);
 }
 
 function drawSearchBar(){
@@ -7309,7 +7417,7 @@ async function foundToFiles(paths){
    land on top of it with no number of its own - so on a big library the
    folder came back a second later, replaced the matches, and the six thousand
    you had searched for became every photograph you own. */
-async function fmShowFound(paths){
+async function fmShowFound(paths, picked){
   const pane = FM.panes[FM.at];
   const mine = pane.asked = ++FMASK;
   pane.busy = true; drawFiles();
@@ -7321,7 +7429,8 @@ async function fmShowFound(paths){
     if (pane.asked !== mine) return;          // something newer is on its way
     if (got.error){ pane.error = got.error; }
     else {
-      pane.error = ""; pane.data = got; pane.path = ""; pane.sel = [];
+      pane.error = ""; pane.data = got; pane.path = "";
+      pane.sel = picked ? (got.files || []).map(f => f.path) : [];
       pane.found = paths.slice(); pane.status = null; pane.marks = null;
       pane.shown = 0;
       pane.read = Date.now();
@@ -7359,7 +7468,8 @@ async function loadFlows(){
     FLOWS = got.flows || [];
     FLOWSAT = got.at || "";
     FLOWCAT = got.catalogue || [];
-    FLOWMETA = {fired_by: got.fired_by || [], do: got.do || []};
+    FLOWMETA = {fired_by: got.fired_by || [], do: got.do || [],
+                recipes: got.recipes || []};
   }catch(e){ FLOWS = []; }
   drawFlows();
 }
@@ -7381,8 +7491,8 @@ async function saveFlows(){
   if (got.saved){
     FLOWS = got.flows || FLOWS;
     FLOWSAT = got.at || "";
-    flowSaid("Saved.");
     drawFlows();
+    flowSaid("Saved.");           // after the redraw, which draws an empty line
     /* The Automation tab's dropdown is built from the flows, so it has to be
        re-read - otherwise a flow you just made is not there to choose. */
     await refreshTasks();
@@ -7398,6 +7508,7 @@ function drawFlows(){
   let h = FLOWS.length > 1 ? `<div class="flowfoldall">
       <button class="ghost" onclick="foldAllFlows(true)">Fold all flows</button>
       <button class="ghost" onclick="foldAllFlows(false)">Open all flows</button></div>` : "";
+  h = recipeCard() + h;
   FLOWS.forEach((f, i) => { h += flowCard(f, i); });
   h += `<div class="card"><div class="act">
       <button id="addflow" class="ghost">${icon("auto")} Add a flow</button>
@@ -7567,6 +7678,12 @@ function stepCard(f, i, s, j){
   return h;
 }
 
+function stepAnswer(s, name){
+  const has = Object.prototype.hasOwnProperty.call(s.opts || {}, name);
+  const eff = (s.effective || {})[name];
+  return has ? String(s.opts[name]) : eff ? String(eff.value) : null;
+}
+
 function stepSettings(i, s, j, lock){
   /* Every option of that feature, with the value it would use and where that
      value came from. The point is that nothing is invisible: the fault this
@@ -7579,10 +7696,14 @@ function stepSettings(i, s, j, lock){
     const eff = (s.effective || {})[o.name] || {};
     const mine = Object.prototype.hasOwnProperty.call(s.opts || {}, o.name);
     const value = mine ? s.opts[o.name] : eff.value;
+    // one set on this step is always shown, used or not
+    if (!mine && !inForce(o, gate => stepAnswer(s, gate))) return;
     const came = mine ? "set on this step"
                       : (eff.from === "setup" ? "from Setup" : "the default");
     h += `<div class="stepopt">
       <div class="lab"><label style="margin:0">${esc(o.label)}</label>
+        ${o.help ? `<button class="info" type="button" aria-label="${esc(o.label)}: help"
+           data-tip="${esc(o.help)}">i</button>` : ""}
         <span class="fromsetup">(${came})</span>
         ${mine ? `<button class="ghost" onclick="clearOpt(${i},${j},'${quoted(o.name)}')"
              >use Setup</button>` : ""}</div>`;
@@ -7601,8 +7722,9 @@ function stepSettings(i, s, j, lock){
     else
       h += `<input type="text" value="${esc(value == null ? "" : value)}"${off}
              onchange="setOpt(${i},${j},'${quoted(o.name)}',this.value)">`;
-    // the same bubble the rest of the app uses, rather than a wall of prose
-    // under every one of a step's fifteen settings
+    if (o.kind === "folder" || o.kind === "folders")
+      h += `<button type="button" class="ghost"${off}
+             onclick="browseOpt(${i},${j},'${quoted(o.name)}')">${icon("folder")} Browse</button>`;
     h += `</div>`;
   });
   h += `</div>`;
@@ -7630,6 +7752,9 @@ function setOpt(i, j, name, value){
   if (!s) return;
   s.opts = s.opts || {};
   s.opts[name] = value;
+  const cat = FLOWCAT.find(c => c.name === s.task);
+  if (cat && cat.options.some(o => (o.only_when || "").split(",")
+      .some(part => part.split("=")[0] === name))) return drawFlows();
   /* Not redrawn: the box you are typing into would lose the caret. The label
      above it is one redraw behind until something else redraws, which is a
      smaller lie than a form that fights you. */
@@ -7696,20 +7821,27 @@ function addStep(i){
   if (!pick) return;
   const cat = FLOWCAT.find(c => c.name === pick.value);
   if (!cat) return;
-  FLOWS[i].steps.push({
+  FLOWS[i].steps.push(newStep(cat));
+  drawFlows();
+}
+
+/* A step as the page holds it before it is saved. `from` is a ready-made one
+   (addRecipe), which says what it does and where. */
+function newStep(cat, from){
+  from = from || {};
+  return {
     id: "", task: cat.name, on: true,
     /* A step that WRITES starts as "just tell me". Adding a feature to a flow
        from a dropdown and having it start moving photographs on the next pass
        is not a thing anybody should be able to do by accident. */
-    do: cat.writes ? "report" : "run",
-    watch: "", opts: {}, title: cat.title,
+    do: from.do || (cat.writes ? "report" : "run"),
+    watch: from.watch || "", opts: Object.assign({}, from.opts), title: cat.title,
     watches: cat.watches, watches_label: cat.watches_label,
     watches_path: cat.watches_path, missing: false,
     /* What it would really use, as the server will say once it is saved. */
     effective: Object.fromEntries((cat.options || []).map(o => [o.name,
       {value: o.default, from: o.setting && o.default !== "" && o.default != null
-        ? "setup" : "default", label: o.label}]))});
-  drawFlows();
+        ? "setup" : "default", label: o.label}]))};
 }
 
 function dropStep(i, j){
@@ -7999,7 +8131,8 @@ function workOn(ev, path){
   ev.preventDefault();
   closeMenu();
   if (typeof closePageMenu === "function") closePageMenu();   // never two at once
-  const usable = t => t.name !== CURRENT.name && t.options.some(o => o.name === "folder");
+  const open = SCREEN === "feature" && CURRENT ? CURRENT.name : "";
+  const usable = t => t.name !== open && t.options.some(o => o.name === "folder");
   const tops = TASKS.filter(t => !t.parent);
   const menu = document.createElement("div");
   menu.className = "fmenu";
@@ -8347,10 +8480,11 @@ function finish(s){
     + r.details.map(esc).join("\n") + `</pre></div>`;
   const said = nextStep(s);
   if (said) h += `<div class="note" style="margin-top:10px">${esc(said)}</div>`;
-  h += `<div class="act" style="margin-top:12px">
+  h += `<div class="act" style="margin-top:12px">${resultActs(r)}
         <button class="ghost" id="again">${WORDS.again}</button></div>`;
   card.innerHTML = h;
   document.getElementById("again").onclick = run;
+  bindResultActs(r);
   repoint();
 }
 
@@ -8573,6 +8707,7 @@ function mapGrips(box, points, opts){
    from Welcome every time is one you stop opening. */
 let GPAGE = 0;
 function guideOpen(){
+  closeDrawer();                 // or it opened over the menu it came from
   try{ GPAGE = Math.min(GUIDE.length - 1,
                         Math.max(0, +localStorage.getItem("pm-guide") || 0)); }
   catch(e){ GPAGE = 0; }
@@ -8635,7 +8770,11 @@ function drawGuide(){
   document.getElementById("gtitle").textContent = g.title;
   document.getElementById("gbody").innerHTML =
     (g.svg ? `<div class="gart"><svg viewBox="0 0 320 130" aria-hidden="true">${g.svg}</svg></div>` : "")
-    + g.body.map(b => `<p>${esc(b)}</p>`).join("");
+    + g.body.map(b => `<p>${esc(b)}</p>`).join("")
+    /* The menu does not offer Keys to a finger, so the tour does. */
+    + (g.spot === "#rail" && matchMedia("(hover: none)").matches
+       ? `<button type="button" class="glink" onclick="guideClose(); shortcutCard()">${
+           esc(S.keysTouch)}</button>` : "");
   document.getElementById("gdots").innerHTML = GUIDE.map((_, i) =>
     `<button type="button" class="gdot${i === GPAGE ? " on" : ""}"
        aria-label="Page ${i + 1}" onclick="guideGo(${i})"></button>`).join("");

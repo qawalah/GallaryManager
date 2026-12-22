@@ -93,7 +93,7 @@ register(Task(
     name="import-timeline",
     line="Read your phone's Timeline export into the app, once.",
     verb="Import",
-    unit="days",
+    unit="files",
     title="Import Google Timeline",
     summary="Reads a Google Timeline export once into the app's own store.",
     icon="download",

@@ -70,8 +70,9 @@ def next_no() -> int:
     counted from the log, because the log is trimmed from the top and a number
     worked out by counting would start again at one the first time it was.
     """
-    with _NUMBERING:
-        here = store_path(COUNT)
+    here = store_path(COUNT)
+    # The command line is another program, and gave two runs one number.
+    with _NUMBERING, store.locked(here):
         got = 0
         try:
             with open(here, "r", encoding="utf-8") as fh:
@@ -82,8 +83,7 @@ def next_no() -> int:
             got = max([int(r.get("no") or 0) for r in read_lines()] or [0])
         got += 1
         try:
-            with open(here, "w", encoding="utf-8") as fh:
-                fh.write(str(got))
+            store.write_text(here, str(got))
         except OSError:
             pass
         return got
@@ -193,6 +193,11 @@ def record(task: str, opts: dict, result, seconds: float = 0.0,
         # not this app, which is most of what a record is for.
         "moves": [list(m) for m in (getattr(result, "moves", []) or [])][:MOVES],
     }
+    if getattr(result, "reclaimed", 0) > 0:
+        entry["reclaim"] = str(getattr(result, "reclaim_kind", "") or "")
+    copies = [list(c) for c in (getattr(result, "copies", []) or [])][:MOVES]
+    if copies:
+        entry["copies"] = copies
     more = (int(getattr(result, "moves_unlisted", 0) or 0)
             + max(0, len(getattr(result, "moves", []) or []) - MOVES))
     if more:
@@ -261,6 +266,12 @@ def one(when: float):
     return None
 
 
+def since(when: float) -> list:
+    """The runs that finished after this one, oldest first."""
+    return [g for g in read_lines()
+            if round(float(g.get("when") or 0), 3) > round(float(when or 0), 3)]
+
+
 def by_no(no: int):
     """One run, by the number on it. None when there is no such run."""
     try:
@@ -273,6 +284,19 @@ def by_no(no: int):
         if int(got.get("no") or 0) == want:
             return got
     return None
+
+
+def followed(path: str) -> str:
+    """Where a file that was at `path` has been moved to since, or "".
+
+    A chain of runs is followed to its end: sorted into a month, then renamed.
+    Only a place to look: the caller checks that the file there is the one."""
+    at = path
+    for entry in read_lines():                         # oldest first
+        for move in entry.get("moves") or ():
+            if len(move) >= 2 and move[0] == at:
+                at = str(move[1])
+    return at if at != path else ""
 
 
 def forget(task: str = "", days: float = 0.0) -> dict:

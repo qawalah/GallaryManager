@@ -3,13 +3,14 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.chaquopy)
 }
 
 // One place for the version: it goes in the APK's name
-// (PhotoManager-1.3.1-debug.apk) and in defaultConfig below. DevStore releases
+// (PhotoManager-2.0.0-debug.apk) and in defaultConfig below. DevStore releases
 // a new APK when versionCode goes up.
-val appVersionName = "1.3.1"
-val appVersionCode = 131
+val appVersionName = "2.0.0"
+val appVersionCode = 200
 base.archivesName.set("PhotoManager-$appVersionName")
 
 android {
@@ -22,6 +23,13 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
+        // Every phone this can run on that still gets updates. A Python build
+        // is about 15 MB for each kind of processor.
+        ndk {
+            abiFilters += "arm64-v8a"
+            // The emulator on a PC: ./gradlew installDebug -Pemulator
+            if (project.hasProperty("emulator")) abiFilters += "x86_64"
+        }
     }
 
     buildTypes {
@@ -53,7 +61,55 @@ android {
     }
 }
 
+// ---------------------------------------------------------------- the server
+//
+// "This phone" is the same Photo Manager server the NAS runs, started inside
+// the app. Its source is the repo's own `app` and `core`, copied in here at
+// build time, so the phone and the NAS can never have different rules about
+// what a tool does. See src/main/python/pm_phone.py.
+
+val stageServer by tasks.registering(Sync::class) {
+    from(rootProject.file("..")) {
+        include("app/**", "core/**")
+        exclude("**/__pycache__/**")
+    }
+    into(layout.buildDirectory.dir("server-python"))
+}
+
+/**
+ * Python 3.13 on the machine doing the build. Chaquopy needs the same version
+ * as the one in the app (for Pillow), and on GitHub's runners it is installed
+ * but not on the PATH.
+ */
+fun python313(): String {
+    System.getenv("PM_PYTHON")?.takeIf { it.isNotBlank() }?.let { return it }
+    val onPath = (System.getenv("PATH") ?: "").split(File.pathSeparator)
+        .flatMap { listOf(File(it, "python3.13"), File(it, "python3.13.exe")) }
+    val runner = File(System.getenv("RUNNER_TOOL_CACHE") ?: "/opt/hostedtoolcache", "Python")
+        .listFiles { f -> f.name.startsWith("3.13.") }.orEmpty().sortedDescending()
+        .map { File(it, "x64/bin/python3.13") }
+    return (onPath + runner).firstOrNull { it.canExecute() }?.path ?: "python3.13"
+}
+
+chaquopy {
+    defaultConfig {
+        version = "3.13"
+        buildPython(python313())
+        pip { install("pillow==11.0.0") }
+        // Read as files at run time: the page's pieces, and the tools' own
+        // source (the Wording screen).
+        extractPackages("app", "core")
+    }
+    sourceSets.getByName("main") {
+        srcDir(layout.buildDirectory.dir("server-python"))
+    }
+}
+tasks.configureEach {
+    if (name.endsWith("PythonSources")) dependsOn(stageServer)
+}
+
 dependencies {
+    implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

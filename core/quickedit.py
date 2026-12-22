@@ -15,12 +15,9 @@ offer Undo. Nothing is ever removed for good here.
 
 from __future__ import annotations
 
-import functools
 import json
 import os
 import shutil
-import threading
-import zlib
 
 from . import cleanup as C
 from . import facts
@@ -31,6 +28,7 @@ from . import tagwrite
 from .exifwrite import rating_of, rejected, set_rating, write_rating_sidecar
 from .paths import companions, ensure_folder, under
 from .photo import kind
+from .replace import one_at_a_time
 from .sidecar import beside
 from .store import store_path
 
@@ -170,26 +168,7 @@ def shot(path: str) -> dict:
     return out
 
 
-# One edit to a shot at a time. Stars, a colour and a tag sent close together
-# each read the file, changed their own part and put it back, and the last one
-# won: 4 in 18 lost something. By name, because the copies of a shot share it.
-_LOCKS = [threading.RLock() for _ in range(64)]
-
-
-def _lock(path: str):
-    stem = os.path.splitext(os.path.basename(str(path or "")))[0].lower()
-    return _LOCKS[zlib.crc32(stem.encode("utf-8", "replace")) % len(_LOCKS)]
-
-
-def _one_at_a_time(work):
-    @functools.wraps(work)
-    def inner(path, *args, **kw):
-        with _lock(path):
-            return work(path, *args, **kw)
-    return inner
-
-
-@_one_at_a_time
+@one_at_a_time
 def _each(path: str, write) -> dict:
     """Write to every copy; the one on screen must work, the others try."""
     path = _check(path)
@@ -269,7 +248,7 @@ def remove_tag(path: str, word: str) -> dict:
     return out
 
 
-@_one_at_a_time
+@one_at_a_time
 def unlocate(path: str) -> dict:
     """Take the location off this shot - out of every copy of it.
 
@@ -358,7 +337,7 @@ def about(path: str) -> dict:
     return out
 
 
-@_one_at_a_time
+@one_at_a_time
 def delete(path: str) -> dict:
     """Every copy and its sidecars into the Recycle Bin. Returns the moves.
 
@@ -419,23 +398,14 @@ def _gone(moves) -> None:
 
 def undo(moves) -> dict:
     """Put deleted files back - only out of a Recycle Bin, only where empty."""
-    put: list = []
-    asked, moves = moves or [], []
-    for pair in asked:
-        try:
-            src_was, now = str(pair[0]), str(pair[1])
-        except (TypeError, IndexError):
-            continue
-        if C.RECYCLE not in now.split(os.sep) or not os.path.isfile(now):
-            continue
-        if os.path.exists(src_was):
-            continue
-        ensure_folder(os.path.dirname(src_was))
-        shutil.move(now, src_was)
-        put.append(src_was)
-        moves.append([now, src_was])
-    _forget(put)
-    return {"restored": len(put), "moves": moves}
+    from . import moves as M
+    asked = [m for m in moves or [] if isinstance(m, (list, tuple)) and len(m) == 2
+             and C.RECYCLE in str(m[1]).split(os.sep) and os.path.isfile(str(m[1]))]
+    book = _Book()
+    out = M.put_back(asked, result=book)
+    _forget([back for _now, back in book.moves])
+    return {"restored": out["done"], "moves": book.moves,
+            "left": [f"{os.path.basename(t)}: {why}" for t, why in out["refused"]]}
 
 
 # ------------------------------------------------------------ recent tags
@@ -461,10 +431,11 @@ def remember(word: str) -> None:
         pass
 
 
-def vocabulary(extra=()) -> list:
-    """Tags to offer: recent ones first, then the colours' words, then these."""
+def vocabulary(extra=(), used=()) -> list:
+    """Tags to offer: recent ones first, then the library's own as `used` has
+    them (most used first), then the colours' words, then these."""
     out = []
-    words = list(recent())
+    words = list(recent()) + list(used)
     for d in L.defined():
         words += [d.name] + list(d.keywords)
     words += list(extra)

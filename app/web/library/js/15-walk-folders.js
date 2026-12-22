@@ -26,7 +26,8 @@ async function loadInside(reset){
   if (reset) gridReset();
   const tiles = document.getElementById("tiles");
   if (tiles && reset && !LANDAT) tiles.innerHTML = reading();
-  const bits = [`offset=${OFFSET}`, `limit=${gridPage()}`,
+  const from = gridNext();
+  const bits = [`offset=${from}`, `limit=${gridPage()}`,
                 `deep=${DEEPER ? 1 : 0}`,
                 WHERE ? "path=" + encodeURIComponent(WHERE) : ""];
   for (const [k, v] of Object.entries(FILTER))
@@ -53,8 +54,7 @@ async function loadInside(reset){
   HIDDEN = got.hidden || [];
   drawHideChip();
   TOTAL = got.total || 0;
-  SHOTS = reset ? (got.items || []) : SHOTS.concat(got.items || []);
-  OFFSET = BASE + SHOTS.length;
+  gridMore(got.items || [], from);
   MORE = OFFSET < TOTAL;
   LOADING = false;
   /* The month rail belongs to the timeline. Standing in a folder, the months

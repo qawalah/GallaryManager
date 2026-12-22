@@ -29,7 +29,9 @@ AREAS = {"ND": "First use, desktop", "NP": "First use, phone",
          "OD": "Organize and Develop", "MD": "Metadata",
          "RM": "Review and Maintain", "PL": "Server and settings"}
 
-_ID = re.compile(r"^(?:#+ |- |\| )?(?:\*\*)?((?:%s)\d+)\b(.*)$" % "|".join(AREAS))
+# A second audit of the same areas puts its number in the middle: L2B4 is LB.
+_ID = re.compile(r"^(?:#+ |- |\| )?(?:\*\*)?((?:%s)\d+)\b(.*)$"
+                 % "|".join(f"{a[0]}\\d?{a[1]}" for a in AREAS))
 _SEVERITY = re.compile(r"^\W*(critical|high|medium|low)\b(?: \([^)]*\)| on a NAS)?\W*", re.I)
 
 
@@ -66,7 +68,7 @@ def findings_in(text: str) -> list:
             cells = [c.strip() for c in rest.strip("| ").split("|")]
             rest = ": ".join(cells[:2])
         seen.add(name)
-        out.append({"id": name, "area": name[:2], "severity": severity,
+        out.append({"id": name, "area": re.sub(r"\d", "", name), "severity": severity,
                     "title": _short(rest)})
     return out
 

@@ -31,19 +31,32 @@ import com.photomanager.client.data.list
 import com.photomanager.client.data.long
 import com.photomanager.client.data.str
 import com.photomanager.client.data.words
+import com.photomanager.client.phone.PhoneLibrary
+import com.photomanager.client.phone.PhoneService
+import com.photomanager.client.phone.Storage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
-/** The four library seats on the bar, then More and what lives under it. */
-enum class Where { HOME, PHOTOS, ALBUMS, FOLDERS, MORE, SEARCH, FILES, RUNS, SERVERS }
+/** The three things the app is for, one seat each on the bar. */
+enum class Mode { VIEW, TOOLS, TRANSFER }
+
+/** Every page, and which of the three it belongs to. Servers belongs to none of them. */
+enum class Where(val mode: Mode?) {
+    HOME(Mode.VIEW), PHOTOS(Mode.VIEW), ALBUMS(Mode.VIEW), FOLDERS(Mode.VIEW),
+    SEARCH(Mode.VIEW), FILES(Mode.VIEW),
+    TOOLS(Mode.TOOLS), RUNS(Mode.TOOLS), PAGE(Mode.TOOLS),
+    TRANSFER(Mode.TRANSFER), CAMERA(Mode.TRANSFER), BACKUP(Mode.TRANSFER),
+    SERVERS(null),
+}
 
 /** Which list the viewer is paging through. The viewer is not married to a folder. */
-enum class Source { PHOTOS, FOLDERS, FILES }
+enum class Source { PHOTOS, FOLDERS, FILES, SEARCH }
 
 /** The second pass over a library sees only what is still undecided. A drop-down, not chips. */
 enum class Show(val words: String, val ask: Map<String, String>) {
@@ -102,9 +115,13 @@ data class FolderView(
     val error: String = "",
 )
 
-data class Home(val board: Dashboard? = null, val loading: Boolean = false, val error: String = "")
+data class Home(val board: Dashboard? = null, val loading: Boolean = false, val error: String = "",
+                /** Photos in the server's Inbox, outside its library, and which folder that is. */
+                val waiting: Int = 0, val inbox: String = "", val library: String = "")
 
-data class Hit(val name: String, val path: String, val cells: List<String>)
+data class Hit(val name: String, val path: String, val cells: List<String>) {
+    fun asPic() = Pic(path = path, name = name, kind = com.photomanager.client.data.Backup.kindOf(name))
+}
 
 data class Job(val title: String, val note: String, val id: String, val running: Boolean)
 
@@ -176,7 +193,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _choices = MutableStateFlow<Map<String, List<Choice>>>(emptyMap())
     val choices: StateFlow<Map<String, List<Choice>>> = _choices.asStateFlow()
 
-    // files (the explorer under More)
+    // files (the explorer under View)
     private val _folder = MutableStateFlow(Folder())
     val folder: StateFlow<Folder> = _folder.asStateFlow()
     private val _status = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -220,11 +237,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var netJob: kotlinx.coroutines.Job? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
 
+    val tools = ToolsState(app, viewModelScope, { api() }, { _server.value }, { say(it) }) { stale() }
+    val transfer = TransferState(app, viewModelScope, { say(it) }) { if (_server.value?.local == true) stale() }
+    /** The page each mode was left on, so its seat goes back there. */
+    private val left = HashMap<Mode, Where>()
+    /** The page Servers was opened from. */
+    private var before = Where.HOME
+    /** Which of the server's own screens the full page opens on. */
+    private val _page = MutableStateFlow("")
+    val page: StateFlow<String> = _page.asStateFlow()
+
+    private val _starting = MutableStateFlow(false)
+    /** The phone's own library is on its way up, and there is nothing to show yet. */
+    val starting: StateFlow<Boolean> = _starting.asStateFlow()
+
+    // Below everything it uses: a collector can run before the constructor ends.
     init {
+        transfer.ready()
         viewModelScope.launch { servers.all.collect { _known.value = it } }
         viewModelScope.launch {
             servers.current.collect { picked ->
-                val changed = picked?.id != _server.value?.id
+                if (picked != null && picked.local) {
+                    // The saved row is from last time: an address and a password
+                    // that are both gone. Start it, and the row that comes back
+                    // is the one to use.
+                    val on = PhoneLibrary.state.value as? PhoneLibrary.State.On
+                    if (on?.server?.url != picked.url) {
+                        if (_server.value == null) _starting.value = true
+                        openPhone(andShow = false)
+                        return@collect
+                    }
+                }
+                _starting.value = false
+                val changed = picked?.id != _server.value?.id || picked?.url != _server.value?.url && picked?.local == true
                 val passwordChanged = !changed && picked?.password != _server.value?.password
                 _server.value = picked
                 link.follow(picked)
@@ -236,16 +281,105 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         watchNetwork()
     }
 
+    /** Start "This phone", and show it. The screen that asks for permission comes first. */
+    fun openPhone(andShow: Boolean = true) = viewModelScope.launch {
+        _busy.value = true
+        val s = PhoneLibrary.start(getApplication())
+        _busy.value = false
+        _starting.value = false
+        if (s != null) servers.rememberPhone(s, andShow)
+        else {
+            (PhoneLibrary.state.value as? PhoneLibrary.State.Failed)?.let { say(it.why) }
+            _where.value = Where.SERVERS
+        }
+    }
+
+    /** A mode's seat on the bar: where it was left, or its first page. */
+    fun go(mode: Mode) {
+        val first = when (mode) { Mode.VIEW -> Where.HOME; Mode.TOOLS -> Where.TOOLS; Mode.TRANSFER -> Where.TRANSFER }
+        // Pressed again while there: back to the start of it.
+        go(if (_where.value.mode == mode) first else left[mode] ?: first)
+    }
+
+    /** Something changed the photos: what is on screen is asked for again, the rest when it is opened. */
+    private fun stale() {
+        _home.value = Home(); _albums.value = emptyList()
+        loadPhotos(true); loadHome(); loadChoices()
+        if (_inside.value.inside != null) openInside(_inside.value.path)
+    }
+
+    /** Show the phone's inbox in Folders. */
+    fun seeInbox() = viewModelScope.launch {
+        val s = PhoneLibrary.start(getApplication()) ?: run { openPhone(); return@launch }
+        servers.rememberPhone(s, andShow = true)
+        _server.first { it?.url == s.url }
+        openInside(Storage.inbox.path)
+        go(Where.FOLDERS)
+    }
+
+    /** A folder of the library showing, from the result of a tool. */
+    fun seeFolder(path: String) { tools.close(); openInside(path); go(Where.FOLDERS) }
+
+    /** Sort into folders, on the photos waiting in the server's Inbox. */
+    fun sortInbox() = viewModelScope.launch {
+        tools.open("bydate", mapOf("folder" to _home.value.inbox, "into" to _home.value.library), from = Where.HOME).join()
+        go(Where.TOOLS)
+    }
+
+    /** One of the tools, on the phone's inbox, straight to its list. */
+    fun onInbox(tool: String, filled: Map<String, String>) = viewModelScope.launch {
+        val s = PhoneLibrary.start(getApplication()) ?: run { openPhone(); return@launch }
+        servers.rememberPhone(s, andShow = true)
+        _server.first { it?.url == s.url }
+        PhoneLibrary.takeTrack(PhoneService.track(getApplication()))
+        tools.open(tool, mapOf("folder" to Storage.inbox.path) + filled, look = true, from = Where.CAMERA).join()
+        go(Where.TOOLS)
+    }
+
+    /** One screen back. The first page of the app is where it ends. */
+    fun back() {
+        val at = _where.value
+        go(when {
+            at == Where.SERVERS -> before.takeIf { it != Where.SERVERS } ?: Where.HOME
+            at == Where.TOOLS || at == Where.TRANSFER || at.mode == Mode.VIEW -> Where.HOME
+            at.mode == Mode.TOOLS -> Where.TOOLS
+            else -> Where.TRANSFER
+        })
+    }
+
+    /** Some tools are an editor of their own, which only the server's page can draw. */
+    fun openTool(t: com.photomanager.client.data.Tool) {
+        if (t.editor.isNotBlank()) fullPage(t.name) else tools.open(t.name)
+    }
+
+    /** Back inside a tool: to its form, then to wherever it was opened from. */
+    fun toolBack() {
+        val from = tools.run.value?.from ?: return
+        tools.back()
+        if (tools.run.value == null && from != Where.TOOLS) go(from)
+    }
+
+    fun fullPage(at: String) { _page.value = at; go(Where.PAGE) }
+
+    /** The server's own page, signed in: the address and the cookie, or null with a reason said. */
+    suspend fun signIn(): Triple<String, String, String>? = try {
+        api()?.signIn()
+    } catch (e: Exception) { say(e.message ?: "The page did not open."); null }
+
     fun api(): Api? = _server.value?.let { Api(it, http, link) }
 
     fun go(to: Where) {
+        if (to == Where.SERVERS && _where.value != to) before = _where.value
         _where.value = to
+        to.mode?.let { left[it] = to }
         when (to) {
             Where.HOME -> if (_home.value.board == null) loadHome()
             Where.PHOTOS -> if (_grid.value.items.isEmpty() && !_grid.value.loading) loadPhotos(true)
             Where.ALBUMS -> if (_albums.value.isEmpty()) loadAlbums()
             Where.FOLDERS -> if (_inside.value.inside == null) openInside(_inside.value.path)
             Where.FILES -> if (_folder.value.path.isEmpty()) openFolder("")
+            Where.TOOLS -> if (tools.list.value.families.isEmpty()) tools.load()
+            Where.TRANSFER, Where.CAMERA, Where.BACKUP -> transfer.recount()
             else -> {}
         }
     }
@@ -262,7 +396,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _inside.value = FolderView(); _folder.value = Folder(); _choices.value = emptyMap()
         _marks.value = emptyMap(); _selected.value = emptySet(); _viewer.value = null
         _quick.value = emptyList(); _fresh.value = emptyList()
-        if (_where.value == Where.SERVERS || _where.value == Where.MORE) _where.value = Where.HOME
+        tools.forget()
+        left.remove(Mode.VIEW); left.remove(Mode.TOOLS)
+        if (_where.value == Where.SERVERS || _where.value == Where.PAGE) _where.value = Where.HOME
+        else if (_where.value == Where.TOOLS) tools.load()
         lookAgain()
         everything()
     }
@@ -270,7 +407,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun lookAgain() {
         val s = _server.value ?: return
         val got = link.again() ?: return
-        servers.noteSeen(s.id, got.said.str("name"), got.said.bool("locked"),
+        // The phone calls itself by its model; here it is "This phone".
+        servers.noteSeen(s.id, if (s.local) PhoneLibrary.NAME else got.said.str("name"), got.said.bool("locked"),
                          got.said.str("release"), got.said.words("can").toSet(),
                          got.said.str("platform"))
     }
@@ -415,7 +553,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshAll() = viewModelScope.launch {
         lookAgain()
         for (s in _known.value) {
-            if (s.id == _server.value?.id) continue
+            if (s.id == _server.value?.id || s.local) continue
             for (way in s.ways) {
                 val said = Link.whoIsAt(http, way) ?: continue
                 if (said.str("id") == s.id) {
@@ -435,6 +573,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _home.update { it.copy(loading = true, error = "") }
         try {
             _home.value = Home(Reading.dashboard(api.dashboard()))
+            // Older servers do not know the question.
+            val w = try { api.waiting() } catch (e: Exception) { return@launch }
+            _home.update { it.copy(waiting = w.int("photos"), inbox = w.str("folder"),
+                                      library = w.str("library")) }
         } catch (e: Exception) {
             _home.update { it.copy(loading = false, error = e.message ?: "Home did not load.") }
         }
@@ -606,7 +748,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return counted + (vocab + _fresh.value).map { it to 0 }
     }
 
-    // ------------------------------------------------------------- the explorer (More > Files)
+    // ------------------------------------------------------------- the explorer (View > Files)
 
     fun openFolder(path: String) = viewModelScope.launch {
         val api = api() ?: return@launch
@@ -665,7 +807,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Source.PHOTOS -> _grid.value.items
         Source.FOLDERS -> _inside.value.inside?.items.orEmpty()
         Source.FILES -> _folder.value.pictures.map { it.asPic() }
+        Source.SEARCH -> hitPics()
     }
+
+    /** What the last search found, as something to page through. */
+    fun hitPics(): List<Pic> = _hits.value.map { it.asPic() }
 
     /** Marks are fetched once the pager has come to rest, keyed by path - never "the current one". */
     fun loadMarks(path: String, force: Boolean = false) {
@@ -740,6 +886,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             f.copy(inside = i.copy(items = i.items.filterNot { it.path == path }))
         }
         _folder.update { f -> f.copy(files = f.files.filterNot { it.path == path }) }
+        _hits.update { h -> h.filterNot { it.path == path } }
         _marks.update { it - path }
     }
 
@@ -758,11 +905,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun undoMoves(moves: List<Pair<String, String>>) = viewModelScope.launch {
         val api = api() ?: return@launch
         try {
-            api.undo(moves)
+            val left = Reading.left(api.undo(moves))
             loadPhotos(true)
             if (_inside.value.inside != null) openInside(_inside.value.path)
             if (_folder.value.path.isNotEmpty()) openFolder(_folder.value.path)
-            say("Put back.")
+            say(if (left.isEmpty()) "Put back." else "${left.size} could not be put back. ${left.first()}")
         } catch (e: Exception) {
             say(e.message ?: "That could not be put back.")
         }
@@ -889,12 +1036,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------- search
 
-    fun search(options: Map<String, String>) = viewModelScope.launch {
+    /** `here` is the folder to look in, or blank for the whole library. */
+    fun search(options: Map<String, String>, here: String = "") = viewModelScope.launch {
         val api = api() ?: return@launch
         _busy.value = true
         _hits.value = emptyList()
         try {
-            val here = _folder.value.path
             val got = api.search(options.filterValues { it.isNotBlank() },
                                  if (here.isNotBlank()) listOf(here) else emptyList())
             val blocked = got.str("blocked")
@@ -913,8 +1060,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun valuesFor(dim: String): List<Pair<String, Int>> =
         try {
-            val here = _folder.value.path
-            api()?.values(dim, if (here.isNotBlank()) listOf(here) else emptyList()) ?: emptyList()
+            api()?.values(dim) ?: emptyList()
         } catch (e: Exception) {
             emptyList()
         }

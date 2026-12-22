@@ -32,7 +32,7 @@ from . import jpegseg
 from . import perms
 from . import sidecar as sc
 from .photo import kind, read_capture, sane_coordinate
-from .replace import write_over
+from .replace import one_at_a_time, write_over
 
 # GPS directory tags
 G_VERSION = 0x0000
@@ -215,6 +215,7 @@ def _splice(buf: bytes, payload: bytes) -> bytes:
     return buf[:insert_at] + head + body + buf[insert_at:]
 
 
+@one_at_a_time
 def write_gps(path: str, lat: float, lon: float, altitude: float | None = None,
               backup_folder: str = "") -> bool:
     """Write a location into a JPEG, or refuse and leave it untouched."""
@@ -238,7 +239,8 @@ def write_gps(path: str, lat: float, lon: float, altitude: float | None = None,
     # A position in the photo's XMP packet as well would go on saying the old one.
     packet = jpegseg.packet_to_edit(original)
     if "exif:GPSLatitude" in sc.values_in(packet):
-        rewritten = _with_packet(rewritten, sc.merge(packet, _gps_values(lat, lon)))
+        rewritten = _with_packet(
+            rewritten, sc.sound(packet, sc.merge(packet, _gps_values(lat, lon))))
 
     ok, why = jpegseg.picture_unchanged(original, rewritten)
     if not ok:
@@ -363,6 +365,7 @@ def block_without_gps(tiff: bytes) -> bytes | None:
     return bytes(out)
 
 
+@one_at_a_time
 def strip_gps(path: str) -> bool:
     """Take the location out of a JPEG. True when it had one and it is gone.
 
@@ -409,6 +412,7 @@ def _rating_percent(block: bytearray, t: E.Tiff, stars: int) -> None:
                                        inline=_u16(t.end, _PERCENT[stars]))
 
 
+@one_at_a_time
 def write_rating(path: str, stars: int) -> bool:
     """The star rating, in IFD0 where Windows Explorer looks for it.
 
@@ -467,7 +471,8 @@ def write_rating(path: str, stars: int) -> bool:
     packet = jpegseg.packet_to_edit(rewritten)
     if packet.strip():
         rewritten = _with_packet(
-            rewritten, sc.merge(packet, {"xmp:Rating": str(int(stars))}))
+            rewritten, sc.sound(packet, sc.merge(
+                packet, {"xmp:Rating": str(int(stars))})))
 
     ok, why = jpegseg.picture_unchanged(original, rewritten)
     if not ok:
@@ -572,16 +577,18 @@ def _said_at(block: bytes, where: int):
 # computer that edited it had its own clock.
 XMP_DATES = ("exif:DateTimeOriginal", "exif:DateTimeDigitized",
              "photoshop:DateCreated", "xmp:CreateDate")
-_XMP_DATE = _re.compile(r"(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(?::\d\d)?)")
+# darktable writes them the way EXIF does, with colons in the day.
+_XMP_DATE = _re.compile(r"(\d{4})([-:])(\d\d)\2(\d\d)([T ])(\d\d:\d\d(?::\d\d)?)")
 
 
 def _moved_dates(text: str, by) -> str:
     """This XMP with every capture date in it moved by the same amount."""
     def moved(m):
-        long = len(m.group(2)) > 5
-        form = "%Y-%m-%dT%H:%M" + (":%S" if long else "")
+        dash, gap = m.group(2), m.group(5)
+        form = f"%Y{dash}%m{dash}%d{gap}%H:%M" + (
+            ":%S" if len(m.group(6)) > 5 else "")
         try:
-            now = _dt.datetime.strptime(f"{m.group(1)}T{m.group(2)}", form) + by
+            now = _dt.datetime.strptime(m.group(0), form) + by
         except (ValueError, OverflowError):
             return m.group(0)
         return now.strftime(form)
@@ -590,6 +597,7 @@ def _moved_dates(text: str, by) -> str:
     return sc.merge(text, values) if values else text
 
 
+@one_at_a_time
 def write_datetime(path: str, when) -> int:
     """Move the capture time to `when`, and every other date of the picture by
     as much. A scan taken in 1987 and digitised in 2015 is still both.
@@ -623,7 +631,7 @@ def write_datetime(path: str, when) -> int:
     rewritten = _splice(original, bytes(block))
     packet = jpegseg.packet_to_edit(original)
     if packet and by is not None:
-        moved = _moved_dates(packet, by)
+        moved = sc.sound(packet, _moved_dates(packet, by))
         if moved != packet:
             rewritten = _with_packet(rewritten, moved)
 
@@ -737,6 +745,7 @@ def rating_of(path: str) -> int | None:
         return None
 
 
+@one_at_a_time
 def set_rating(path: str, stars: int) -> str:
     """Rate anything. Returns "photo" or "sidecar" - which one was written.
 
@@ -761,6 +770,7 @@ def set_rating(path: str, stars: int) -> str:
     return "sidecar"
 
 
+@one_at_a_time
 def set_datetime(path: str, when) -> str:
     """Correct the capture time of anything. Returns "photo" or "sidecar"."""
     was, side, moved = read_capture(path).taken, sc.beside(path), {}
@@ -774,6 +784,10 @@ def set_datetime(path: str, when) -> str:
                  if v != said.get(k)}
     where = "photo" if kind(path) == "jpeg" and write_datetime(path, when) else "sidecar"
     if moved:
+        # With the capture time itself, so that the RAW sharing this sidecar
+        # finds it corrected and does not move these dates a second time.
+        moved.setdefault("exif:DateTimeOriginal",
+                         when.strftime("%Y-%m-%dT%H:%M:%S"))
         sc.write(path, **moved)
     if where == "sidecar":
         write_datetime_sidecar(path, when)

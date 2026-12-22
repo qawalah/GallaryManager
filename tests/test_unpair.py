@@ -64,6 +64,19 @@ class Unpair(unittest.TestCase):
         self.assertEqual(result.moves, [])
         self.assertTrue(os.path.isfile(os.path.join(self.shoot, "a.RW2")))
 
+    def test_a_copy_says_copy_before_it_is_made(self):
+        t = R.get("unpair")
+        p = t.make_plan({"folder": self.lib, "raw": self.raw, "copy": True})
+        self.assertEqual("Copy", R.impact_of(t, p)["verb"])
+
+    def test_the_sidecar_the_photo_keeps_is_said_to_be_copied(self):
+        with open(os.path.join(self.shoot, "a.xmp"), "w") as fh:
+            fh.write("<x:xmpmeta xmlns:x='adobe:ns:meta/'/>")
+        p = R.get("unpair").make_plan({"folder": self.lib, "raw": self.raw})
+        said = {r.name: r.detail for r in p.rows}
+        self.assertIn("copied", said["a.xmp"])
+        self.assertNotIn("copied", said["a.RW2"])
+
 
 if __name__ == "__main__":
     unittest.main()

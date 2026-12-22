@@ -46,6 +46,7 @@ from app.registry import Choice, Flag, Number, Plan, Result, Row, Task, register
 from core import automation as A
 from core import exclude as X
 from core import flows as F
+from core import receive
 from core import settings as S
 
 DO = F.DO
@@ -146,6 +147,30 @@ def _linked(job, cancelled) -> None:
     job.progress = progress
 
 
+def quiet_steps(task: str) -> list:
+    """The flow steps of this tool with nothing new to look at just now."""
+    saved, state, out = S.load(), A.read(), []
+    for flow in F.read():
+        for step in flow.steps:
+            if step.task != task or not (flow.on and step.on):
+                continue
+            folders, _name = F.watched(R.get(task), step, saved)
+            with X.using(flow.exclude):
+                if folders and not A.changed(
+                        step.key(), A.look_at(folders, deep=bool(flow.deep)), state):
+                    out.append((flow, step, folders))
+    return out
+
+
+def seen_again(steps) -> None:
+    """After an Undo: what came back is not news to the flow that moved it, or
+    it moved it again at the next look."""
+    for flow, step, folders in steps:
+        with X.using(flow.exclude):
+            A.remember(step.key(), A.look_at(folders, deep=bool(flow.deep)),
+                       "a run was put back")
+
+
 def _steps(flow, live, saved, deep, state, allow_writes, progress, force, out,
            cancelled=None):
     """The pass itself, inside the flow's exclusions.
@@ -182,6 +207,13 @@ def _steps(flow, live, saved, deep, state, allow_writes, progress, force, out,
         report["files"] = look.files
         if not look.there:
             report["said"] = _why_not(folders, tree_name)
+            out.append(report)
+            continue
+
+        if key != force and any(receive.arriving(f) for f in folders):
+            # Not remembered, so the next pass looks again. A shot's photo and
+            # its RAW arrive one after the other.
+            report["said"] = "a phone is still sending photos there"
             out.append(report)
             continue
 

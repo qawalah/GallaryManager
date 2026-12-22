@@ -35,13 +35,40 @@ from core import moves
 from core import duplicates as D
 from core import walk
 from core.paths import (DUPLICATES, companions, ensure_folder, relative_under,
-                        safe_target, tidy_empty_folders, roots_of, under)
+                        tidy_empty_folders, roots_of, under)
 
 
 def _aside(path: str, tree_root: str) -> str:
     """Where a copy goes: _Duplicates, at the position it had."""
     rel = relative_under(path, tree_root)
-    return safe_target(os.path.join(tree_root, DUPLICATES, rel))
+    return os.path.join(tree_root, DUPLICATES, rel)
+
+
+def _mark(path: str) -> list:
+    """What this file, and what is said about it, looked like: its size, its
+    date, and its sidecars'."""
+    out = []
+    for f in [path] + companions(path):
+        try:
+            st = os.stat(f)
+            out.append([os.path.basename(f), st.st_size, st.st_mtime_ns])
+        except OSError:
+            out.append([os.path.basename(f), 0, 0])
+    return out
+
+
+def _still_a_copy(row) -> str:
+    """Why this copy is not moved after all, or "". Two lists made one after the
+    other can each keep what the other moves, and then nothing is kept."""
+    kept = row.data.get("kept")
+    if not kept:
+        return ""                             # a sidecar, going with its photo
+    if not os.path.isfile(kept):
+        return f"the one being kept, {kept}, is no longer there"
+    if any(_mark(f) != [list(m) for m in was]
+           for f, was in (row.data.get("marks") or {}).items()):
+        return "it, or the one being kept, has changed since the list was made"
+    return ""
 
 
 def _short(folder: str, root: str) -> str:
@@ -216,14 +243,17 @@ def plan(opts, progress=None) -> Plan:
                 detail=f"{why}; keeping {keep.path} - {group.because}{says}",
                 cells=[why, os.path.basename(keep.path), group.because + says],
                 group=key,
-                data={"from": copy.path, "to": aside}))
+                data={"from": copy.path, "to": aside, "photo": copy.path,
+                      "kept": keep.path,
+                      "marks": {f: _mark(f) for f in (keep.path, copy.path)}}))
             moved += 1
             for side in companions(copy.path):
                 p.rows.append(Row(
                     what="sidecar", name=os.path.basename(side), source=side,
                     target=_aside(side, pile), size=0,
                     detail="travels with its file", group=key,
-                    data={"from": side, "to": _aside(side, pile)}))
+                    data={"from": side, "to": _aside(side, pile),
+                          "photo": copy.path}))
 
     # Copies, as the button's unit says. Their sidecars are rows too, and
     # counting those made one copy with an .xmp read as two.
@@ -336,6 +366,7 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = (f"{len(p.errors)} file(s) or folder(s) could not be read. "
                      f"\"These are the duplicates\" is a claim about the whole tree; "
                      f"part of it was invisible, so nothing will be moved.")
+    moves.number(p.rows)
     return p
 
 
@@ -347,20 +378,26 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
     touched: set = set()
     freed = 0
+    shots = moves.Shots(plan.rows)
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if shots.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
         src, dst = row.data["from"], row.data["to"]
         status = "OK"
         try:
+            shots.check(row)
             if not os.path.exists(src):
                 raise FileNotFoundError("it is no longer there")
-            dst = moves.shift(result, src, dst)
+            why = _still_a_copy(row)
+            if why:
+                raise RuntimeError(f"{why}. Check the list again")
+            dst = moves.shift(result, src, shots.to(row))
             touched.add(os.path.dirname(src))
             freed += row.size
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
+            shots.stayed(row)
             status = result.blame(src, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)

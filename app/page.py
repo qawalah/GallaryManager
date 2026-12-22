@@ -460,8 +460,8 @@ GUIDE = [
      "body": ["Sample library, under Settings, builds one of its own: real "
               "dates and cameras, RAWs, duplicates, a bracketed set, a clock "
               "two hours fast.",
-              "Point Setup at it and every tool works on that instead of "
-              "your photos. Remove it and your own folders come back."],
+              "While it is shown, every tool works on that instead of your "
+              "photos. Remove it and your own folders come back."],
      "open": "demo"},
     {"title": "RAW, preview, sidecar", "art": "plan",
      "body": ["A RAW file is the camera's own file beside the JPEG: bigger, "
@@ -475,6 +475,13 @@ GUIDE = [
               "by a database.",
               "The index is this app's own list of what is in your library, "
               "so a screen opens without reading every file first."],
+     "open": ""},
+    {"title": "Words used here", "art": "plan",
+     "body": ["A tree is a top folder and everything in it. A pile is where "
+              "this app moves things aside. To cull is to move low-rated "
+              "photos to one.",
+              "A bracket is one scene taken at several exposures. Companion "
+              "files go with a photo: its RAW file, preview and sidecar."],
      "open": ""},
     {"title": "Look first, then apply", "art": "plan", "spot": "#go",
      "body": ["Check the list reads and decides, and writes nothing. Apply "

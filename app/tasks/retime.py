@@ -39,7 +39,7 @@ from core.exifwrite import set_datetime
 from core.pairs import build_index, find_partner
 from core.paths import BEFORE_RETIME, ensure_folder, safe_target, under
 from core.photo import is_picture, is_video, kind, read_capture
-from core.store import store_path, write_text
+from core.store import locked, store_path, write_text
 
 BACKUP = BEFORE_RETIME
 
@@ -123,12 +123,33 @@ def _near(a, b) -> bool:
 
 
 def _unfinished() -> dict:
+    """{folder: the rows its correction was going to write}, for every folder
+    left half done. One note for all of them was lost at the next correction."""
     try:
         with open(store_path(UNFINISHED), encoding="utf-8") as fh:
             got = json.load(fh)
-        return got if isinstance(got, dict) else {}
-    except (OSError, ValueError):
+        if isinstance(got.get("folder"), str):            # as 4.0.6 wrote it
+            got = {"folders": {got["folder"]: got.get("rows")}}
+        return {str(home): [r for r in rows if isinstance(r, dict)]
+                for home, rows in got["folders"].items()
+                if home and isinstance(rows, list)}
+    except (OSError, ValueError, AttributeError, KeyError, TypeError):
         return {}
+
+
+def _note(folder: str, rows) -> None:
+    """Write down what is still to do here; with no rows, that nothing is."""
+    where = store_path(UNFINISHED)
+    with contextlib.suppress(OSError):
+        with locked(where):
+            left = {home: some for home, some in _unfinished().items()
+                    if not (under(folder, home) or under(home, folder))}
+            if rows:
+                left[folder] = rows
+            if left:
+                write_text(where, json.dumps({"folders": left}))
+            elif os.path.exists(where):
+                os.remove(where)
 
 
 def _still_to_do(folder: str) -> list:
@@ -137,12 +158,10 @@ def _still_to_do(folder: str) -> list:
     Only files that still say what they said then. One already corrected, or
     changed since by something else, is not touched again.
     """
-    note = _unfinished()
-    home = str(note.get("folder") or "")
-    if not home or not (under(folder, home) or under(home, folder)):
-        return []
+    rows = [row for home, some in _unfinished().items()
+            if under(folder, home) or under(home, folder) for row in some]
     out = []
-    for row in note.get("rows") or []:
+    for row in rows:
         try:
             when = dt.datetime.fromisoformat(row["when"])
             was = dt.datetime.fromisoformat(row["was"]) if row.get("was") else None
@@ -259,7 +278,17 @@ def plan(opts) -> Plan:
             p.errors.append(f"could not read {path}: {why}")
         raw_index = build_index(raw_walk.files, want=("raw",))
 
-    raws, listed = 0, set()
+    # The previews carry the same clock, and it is how their stars find the way
+    # back to the photo they were made from.
+    pv_index = None
+    pv_root = str(opts.get("previews") or "").strip()
+    if pv_root and os.path.isdir(pv_root):
+        pv_walk = walk.walk(pv_root)
+        for path, why in pv_walk.errors:
+            p.errors.append(f"could not read {path}: {why}")
+        pv_index = build_index(pv_walk.files, want=("jpeg", "image"))
+
+    raws, pvs, listed = 0, 0, {os.path.realpath(f) for f, _c in pictures}
 
     def follow(path, says, after, why):
         listed.add(os.path.realpath(path))
@@ -290,6 +319,18 @@ def plan(opts) -> Plan:
             elif m.candidates > 1:
                 p.skipped.append((path,
                                   f"its RAW is ambiguous - {m.how}, so it was left"))
+        if pv_index is not None:
+            m = find_partner(path, cap, pv_index)
+            if m.jpeg and m.confident and os.path.realpath(m.jpeg) not in listed:
+                pvs += 1
+                says = pv_index.captures[m.jpeg].taken
+                listed.add(os.path.realpath(m.jpeg))
+                p.rows.append(Row(
+                    what="preview", name=os.path.basename(m.jpeg), source=m.jpeg,
+                    target=f"{after:%Y-%m-%d %H:%M:%S}",
+                    detail=f"the preview of {os.path.basename(path)}",
+                    data={"path": m.jpeg, "when": after.isoformat(),
+                          "was": says.isoformat() if says else ""}))
 
     # The RAWs in the folder itself. They came off the same camera, so they are out
     # by the same amount, whether or not there is a JPEG of them.
@@ -308,6 +349,7 @@ def plan(opts) -> Plan:
     p.stats = [
         ("Photos to correct", f"{len(pictures):,}"),
         ("RAWs following them", f"{raws:,}"),
+        ("Previews following them", f"{pvs:,}"),
         ("The shift", say_offset(delta)),
         ("No capture time", f"{no_time:,}"),
         ("Folders unreadable", f"{len(found.errors):,}"),
@@ -340,10 +382,8 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     photos = sidecars = 0
     # Before the first file, not when Stop is pressed: a restart half way leaves
     # the shoot in two times just the same.
-    with contextlib.suppress(OSError):
-        write_text(store_path(UNFINISHED), json.dumps(
-            {"folder": plan.opts.get("folder") or "",
-             "rows": [r.data for r in plan.rows]}))
+    folder = str(plan.opts.get("folder") or "")
+    _note(folder, [r.data for r in plan.rows])
 
     for i, row in enumerate(plan.rows, 1):
         if cancelled and cancelled():
@@ -376,8 +416,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     # Failures are kept for the next run as well. Only a run that stopped or
     # failed leaves the note; a file that fails every time has failed on its own.
     if not result.cancelled and (not result.failed or not result.done):
-        with contextlib.suppress(OSError):
-            os.remove(store_path(UNFINISHED))
+        _note(folder, [])
 
     # Into the record of the run: with the amount written down, the opposite one
     # puts every time back.
@@ -410,13 +449,14 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 register(Task(
     name="retime",
     fold_groups=True,
+    open_groups=("Correction", "Fixed amount"),
     line="Correct the time a camera recorded, for a whole shoot at once.",
     verb="Fix the time on",
     unit="photos",
     risk="medium",
     undo="The new time is written into the file. History records what "
          "the shift was, and the opposite shift puts it back.",
-    reads=('library', 'raw'),
+    reads=('library', 'raw', 'previews'),
     title="Fix the clock",
     summary="Corrects the capture time of a whole shoot, from one photo "
             "whose real time you know.",
@@ -433,7 +473,7 @@ register(Task(
                     "library."),
         Flag("mirror", "Trees from Setup", default=True,
              group="Folders",
-             help="On, the tree boxes below are ignored and the trees come "
+             help="On, the trees come "
                   "from Setup, so files land where every other tool puts "
                   "them. Off, the folders you type below are used for this "
                   "run only. Turning this off does not stop RAW files being "
@@ -445,40 +485,52 @@ register(Task(
                     "recommended: RAW files are paired to JPEGs by capture "
                     "time, so correcting JPEGs alone breaks every pair. "
                     "Blank leaves RAW files alone."),
+        Folder("previews", "Previews tree", tree=True, default="",
+               must_exist=False, setting="previews", group="Folders",
+               help="The top of the previews tree, so the previews of these "
+                    "photos are corrected too. The stars you give a preview find "
+                    "its photo by capture time. Blank leaves previews alone."),
         Choice("mode", "Correction method", default="photo",
                choices=MODES, group="Correction",
              help="How the correction is worked out: from one photo whose "
                   "real time you know, or by an amount you type. Every photo "
                   "in the folder moves by the same difference either way."),
-        FilePath("reference", "Reference photo", default="",
+        FilePath("reference", "Reference photo", default="", beside="folder",
                group="Correction",
+               only_when="mode=photo",
                help="The photo whose real time you know. Blank uses the "
-                    "earliest photo in the folder. Only used by the first "
+                    "earliest photo in the folder. A file name alone is "
+                    "looked for in the folder. Only used by the first "
                     "method."),
         Option("correct_time", "Real capture time", default="",
                group="Correction",
+               only_when="mode=photo",
                help="The real time the reference photo was taken, for "
                     "example 2024-05-01 09:00:00. Every photo in the folder "
                     "moves by the difference between this and the recorded "
                     "time. Only used by the first method."),
         Number("days", "Shift by (days)", default=0, minimum=-3650, maximum=3650,
-               group="Fixed amount", advanced=True,
+               group="Fixed amount",
+               only_when="mode=amount",
                help="Days to add to every capture time, for the fixed-amount "
                     "method. -3650 to 3650, default 0. A negative number "
                     "moves time backwards. Added to the hours, minutes and "
                     "seconds below."),
         Number("hours", "Shift by (hours)", default=0, minimum=-48, maximum=48,
-               group="Fixed amount", advanced=True,
+               group="Fixed amount",
+               only_when="mode=amount",
                help="Hours to add to every capture time, for the "
                     "fixed-amount method. -48 to 48, default 0. A negative "
                     "number moves time backwards."),
         Number("minutes", "Shift by (minutes)", default=0, minimum=-1440, maximum=1440,
-               group="Fixed amount", advanced=True,
+               group="Fixed amount",
+               only_when="mode=amount",
                help="Minutes to add to every capture time, for the "
                     "fixed-amount method. -1440 to 1440, default 0. A "
                     "negative number moves time backwards."),
         Number("seconds", "Shift by (seconds)", default=0, minimum=-3600, maximum=3600,
-               group="Fixed amount", advanced=True,
+               group="Fixed amount",
+               only_when="mode=amount",
                help="Seconds to add to every capture time, for the "
                     "fixed-amount method. -3600 to 3600, default 0. A "
                     "negative number moves time backwards. The total of "

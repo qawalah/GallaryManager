@@ -2,18 +2,29 @@
 
 ## What it is
 
-An Android phone client for **Photo Manager**, Abu's photo-library server that
-runs in Docker on his Synology NAS (and as a copy on his Windows PC). The server
-owns the photographs; this app shows them and marks them: stars, the five colour
-labels, tags, delete with undo.
+An Android app for **Photo Manager**, Abu's photo-library server that runs in
+Docker on his Synology NAS (and as a copy on his Windows PC). Since 2.0.0 it has
+the three modes he asked for on 2026-12-22, one seat each on the bottom bar:
 
-Main features (1.3.0):
+1. **View**: look, rate, colour, tag, cull, delete with undo.
+2. **Tools**: every tool the library has, as native forms: set up, check the
+   list, apply, what happened. Tools that are an editor (flows, rename...) and
+   charts open on the server's own page inside the app, signed in.
+3. **Transfer**: an FTP server a camera sends to, with an inbox
+   (`DCIM/Inbox`) that can be geotagged, checked for blur, rated and sent to a
+   server; and a backup of the phone's own folders, by hand or hourly.
 
-- **Home / Photos / Albums / Folders** on the bottom bar, answered from the
+View and Tools work on the library chosen at the top: a saved server, or **This
+phone**, which is the same Python server running inside the app
+(Chaquopy) on 127.0.0.1 with a new random password at every start.
+
+View in detail:
+
+- **Home / Photos / Albums / Folders / Search / Files** as tabs, answered from the
   server's index: dashboard tiles, meters and bar charts (tap a bar → the grid
   asks that question), a paged timeline grid with month or folder headings,
-  albums, and a folder wall. **More** holds Search, Files (raw explorer), Runs
-  (what the server is doing) and Servers.
+  albums, and a folder wall. Files is the raw explorer. Runs (what the server is
+  doing) is under Tools, and Servers is in the library menu at the top.
 - **Filter sheet**: camera, lens, tag, colour, kind, year, country, town, stars,
   plus "Not rated yet" / "2 stars and below", each offered from what the library
   actually holds, as drop-downs.
@@ -42,9 +53,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `131` |
-| `versionName` | `1.3.1` |
-| APK name | `PhotoManager-1.3.1-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-1.3.1.apk` |
+| `versionCode` | `200` |
+| `versionName` | `2.0.0` |
+| APK name | `PhotoManager-2.0.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-2.0.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -54,12 +65,16 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **50 unit tests, 0 failures; lint 0 errors**.
+  **82 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
-- No manual steps. To install: sideload the APK.
+- **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
+  `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
+  adds x86_64); a 32-bit phone keeps servers but has no "This phone".
+- To install: sideload the APK.
 - Optional screen tests: `PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest`
   runs `ScreensTest` (Robolectric + Compose UI test against a live server with
-  the sample library). **Written, never run** — see Known issues.
+  the sample library).
+  10 tests, run and passing on 2026-12-22 against 4.1.0.
 - `tools/fixtures.sh <server> <photo path> <library root>` regenerates the
   contract fixtures from a running server holding the **sample** library
   (server: Setup ▸ Sample library ▸ Point Setup at it). Needs a `#recycle`
@@ -71,12 +86,24 @@ NAS) and is **not** in this repo.
   `servers.v1` — a JSON blob of saved servers (id, name, addresses, username,
   password, release, capabilities) plus the current one and the last folder.
   Backups are off (`allowBackup=false`, data-extraction rules exclude it).
+- The same DataStore holds `transfer.v1` (backup and camera settings, the FTP
+  password among them). `filesDir/sent.jsonl` is the record of what each server
+  confirmed (a line with `gone` is a photo removed from the phone since), `filesDir/track.tsv` the positions written down while receiving,
+  `filesDir/library/` the settings and index of "This phone".
+- In shared storage: `DCIM/Inbox` (from the camera) and `#recycle` (photos
+  deleted on the phone; emptied from the Transfer page).
 - Thumbnails are cached by Coil (memory + disk, app cache dir).
 - **Network**: the Photo Manager server over HTTP(S), usually port **8842**
   (NAS) — whatever address is saved. Discovery: UDP broadcast of
   `photo-manager?` to port **8845**. Cleartext HTTP is allowed (LAN addresses);
   user CA certificates are trusted (Tailscale / DSM certificates).
-- Permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `CHANGE_WIFI_MULTICAST_STATE`.
+- **The FTP server** listens on 2121 (changeable) only while receiving is on.
+  Plain FTP, because that is what cameras speak; only addresses of the local
+  network, one user and password, nothing can be downloaded through it.
+- Permissions: All files access and media location (asked together, on first
+  use of "This phone", backup or receiving), notifications and location (asked
+  when receiving starts, both may be refused), foreground services. All files
+  access is fine for an APK from DevStore; Google Play would want a reason.
 
 ## Secrets
 
@@ -87,14 +114,26 @@ NAS) and is **not** in this repo.
 
 ## The server contract
 
-Against server **3.7.0**, contract `api: 1`. Endpoints used: `/api/client`
+Against server **4.1.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them). Endpoints used: `/api/client`
 (open, the probe), `/api/dashboard`, `/api/timeline`, `/api/albums`,
 `/api/inside`, `/api/choices`, `/api/item`, `/api/photo` (GET and POST:
 stars/colour/tag/untag/delete/undo), `/api/thumb`, `/api/file`, `/api/video`,
 `/api/files`, `/api/folder-status`, `/api/values`, `/api/plan` (search),
-`/api/jobs`, `/api/cancel`, `/api/tasks` (only `keys.quick_tags`). Answers are
+`/api/jobs`, `/api/cancel`, `/api/tasks`, `/api/progress`, `/api/apply`,
+`/api/save`, `/api/browse`, `/api/login` (the page inside the app), and since
+4.1.0 `/api/upload` and `/api/upload/have` (`upload` in `can`). Answers are
 read as loose JSON (`data/Reading.kt`) — never strict classes — so a server
 that grows a field does not break the app. Ask `can`, never parse `release`.
+
+Backing up (`data/Backup.kt`): `/api/upload/have` answers `have` (`{rel: sha}`) and
+`named` (`{rel: {sha: rel it has there}}`, a copy that had to take a number).
+`/api/upload` answers `status` (`saved`, `same`, `replaced`, `joined`: marks from
+both sides), `sha256` and `rel`. **Send the next files of that shot under the stem
+of `rel`**, photo first, or a RAW ends up beside another photo. The camera's inbox
+goes to the `trees` entry with `key: "inbox"` when the server has one, so its own
+Sort into folders finds it. `/api/waiting` counts what waits there. Undo answers
+`left`, what it could not put back and why. A task option may carry `only_when` and
+`tree` (`ToolOption.shown`).
 
 A server that is not set up yet (no library chosen) is not an empty library:
 signed in, its `/api/client` answer has no entry with `key: "library"` in
@@ -111,22 +150,33 @@ network** by that name, so renaming that button means changing `startFind` in
   feel of the rating drag (`Marking.DEADZONE` = 28 px, five stars at
   `Marking.REACH` = 0.45 of the height) is the most likely thing to need
   tuning — both one line.
-- `ScreensTest` has never run: Robolectric's Android image could not be
-  downloaded here (Maven Central rate-limited the sandbox). Run it once with a
-  sample server before trusting it.
+- **2.0.0 has not been on a real phone or met a real camera.** It was driven by
+  hand on an Android 8 emulator: "This phone" starting, receiving over FTP with
+  the screen off, a location written into the inbox, sending, sending again
+  after a change, removing what was sent. Not seen anywhere yet: Android 11 and
+  later (All files access, the newer background rules), the server's page inside
+  the app (that emulator has no WebView; its sign-in is unit tested), the hourly
+  backup, real cameras' FTP habits, a hotspot.
+- **On Android's shared storage a rewritten photo gets a new file date.** Older
+  Androids refuse to set the old one (`pm_phone._forgive_stamps`). The date
+  taken, inside the photo, is untouched.
+- Tools on "This phone" that need ffmpeg (video times) do without, as on a PC
+  that lacks it.
 - **Server bug, not fixed here** (client-only work): a delete through
   `/api/photo` does not tell the index (`quickedit.delete` vs `filesops._tell`),
   so deleted photographs keep being counted until a re-index. The client
   guards against the symptom (pages are de-duplicated, paging counts what was
   asked). Also `POST /api/index` in 3.7.0 throws (`body` used before assigned).
-- Not built yet: background notification when a run ends (deliberately left
-  out — battery), copy/move/rename screens, the phone's own local library (see
-  the plan: Chaquopy + the real server with All-files access is the
-  recommended route, awaiting Abu's answers), iOS (no Mac).
-- Camera-roll backup is **parked by Abu's choice** — do not build it until he
-  asks.
+- Not built yet: a notification when a run on a server ends (left out for the
+  battery), native copy/move/rename screens (use Tools, or the server's page),
+  iOS (no Mac).
 
 ## Important decisions — do not undo
+
+0. **A copy counts as sent only when the server answers with the fingerprint of
+   what it wrote**, and "Remove sent photos" removes only files that still match
+   it. Nothing else in the app deletes a photo it backed up. Receiving never
+   starts by itself, and the FTP server never offers a file for download.
 
 1. **A server is stored by its `id`, never by its address.** Same id at a new
    address = same server; new id at a known address = a different server, say

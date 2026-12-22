@@ -36,6 +36,7 @@ without a single file being at risk.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import time
 from dataclasses import dataclass
@@ -133,6 +134,7 @@ class Pile:
     added: float = 0.0        # when something was last put in it
     folders: int = 0
     unreadable: int = 0
+    mark: str = ""            # what is in it, by name, size and date
 
     @property
     def age_days(self) -> float:
@@ -151,6 +153,7 @@ class Pile:
 def measure(folder: str) -> Pile:
     """Everything under this folder, counted, sized and dated. Nothing opened."""
     pile = Pile(path=folder)
+    seen = []
     # Everything, @eaDir included: the whole folder goes, so the whole of it
     # is what it costs.
     for here, dirs, names in os.walk(folder, onerror=lambda e: None):
@@ -167,10 +170,14 @@ def measure(folder: str) -> Pile:
                 continue
             pile.files += 1
             pile.bytes += st.st_size
+            seen.append(f"{os.path.relpath(os.path.join(here, name), folder)}|"
+                        f"{st.st_size}|{st.st_mtime_ns}")
             pile.oldest = (st.st_mtime if not pile.oldest
                            else min(pile.oldest, st.st_mtime))
             pile.newest = max(pile.newest, st.st_mtime)
             pile.added = max(pile.added, st.st_mtime)
+    pile.mark = hashlib.sha256("\n".join(sorted(seen)).encode(
+        "utf-8", "surrogateescape")).hexdigest()[:16]
     return pile
 
 
@@ -207,6 +214,16 @@ def piles_under(root: str, wanted, links=None) -> list:
             # not into it: everything below is part of THIS pile
         dirs[:] = keep
     return out
+
+
+def holds_other(pile: str, wanted) -> str:
+    """A pile of a kind that was NOT asked for, inside this one, or ""."""
+    names = {name.lower() for key, name in PILES.items() if key not in (wanted or [])}
+    for here, dirs, _files in os.walk(pile, onerror=lambda e: None):
+        for name in dirs:
+            if name.strip().lower() in names and _files_under(os.path.join(here, name)):
+                return os.path.relpath(os.path.join(here, name), pile)
+    return ""
 
 
 def leftovers_under(root: str) -> list:

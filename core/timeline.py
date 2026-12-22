@@ -23,6 +23,7 @@ you were standing in at that moment, which is exactly what a camera never record
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import os
@@ -30,6 +31,7 @@ import re
 from dataclasses import dataclass, field
 
 from .photo import sane_coordinate
+from .replace import replace_file
 
 STORE_HEADER = "#photo-manager location index v1"
 _TIME_KEYS = ("startTime", "endTime")
@@ -98,7 +100,7 @@ def parse_time(text) -> tuple[dt.datetime, int] | None:
     except ValueError:
         return None
     if when.tzinfo is None:
-        return (when, 0)
+        return (when, None)         # which zone is not said, and not guessed
     offset = int(when.utcoffset().total_seconds() // 60)
     return (when.replace(tzinfo=None), offset)
 
@@ -106,8 +108,9 @@ def parse_time(text) -> tuple[dt.datetime, int] | None:
 def _fix(point, when, kind, accuracy=None) -> Fix | None:
     if not point or not when:
         return None
-    return Fix(local=when[0], offset_minutes=when[1], lat=point[0], lon=point[1],
-               kind=kind, accuracy_m=accuracy)
+    return Fix(local=when[0], offset_minutes=when[1] or 0, lat=point[0],
+               lon=point[1], kind=kind, accuracy_m=accuracy,
+               offset_known=when[1] is not None)
 
 
 def _spot(where) -> tuple[float, float] | None:
@@ -138,6 +141,11 @@ def read_export(path: str, progress=None, odd: list | None = None) -> list[Fix]:
         raise ValueError(f"{os.path.basename(path)} is not a text file, so it is "
                          f"not a Timeline export.") from exc
     except ValueError as exc:
+        with open(path, encoding="utf-8-sig") as fh:
+            if fh.read(200).lstrip().startswith("<"):
+                raise ValueError(f"{os.path.basename(path)} is an XML file, such "
+                                 f"as GPX or KML. Only the Timeline.json from "
+                                 f"your phone can be read.") from exc
         raise ValueError(f"{os.path.basename(path)} is not a complete Timeline "
                          f"export: it stops making sense at line {exc.lineno}. "
                          f"It may have been cut short, so copy it from the phone "
@@ -146,7 +154,7 @@ def read_export(path: str, progress=None, odd: list | None = None) -> list[Fix]:
         # The iPhone's: the same segments, with no name over them.
         doc = {"semanticSegments": doc}
     if not isinstance(doc, dict):
-        raise ValueError("that file is not a Timeline export")
+        raise ValueError("That file is not a Timeline export.")
     if "semanticSegments" not in doc:
         old = ("Records.json" if isinstance(doc.get("locations"), list) else
                "Semantic Location History" if isinstance(doc.get("timelineObjects"), list)
@@ -206,6 +214,8 @@ def _segment(seg: dict, odd: list) -> list[Fix]:
                  parse_time(p.get("time")) or _minutes_after(start, p), "path")
         if f:
             out.append(f)
+        else:
+            odd.append(p)
 
     visit = seg.get("visit")
     if isinstance(visit, dict):
@@ -240,10 +250,10 @@ def write_store(path: str, fixes: list[Fix], source: str = "") -> str:
     rows that were never going to be used. Text rather than something binary so
     it can be opened and looked at when a result seems wrong.
     """
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+    # Reading stops at the first row past the dates asked for, so a store out of
+    # order answered "nothing near" about positions it held.
+    fixes = sorted(fixes, key=lambda f: f.local)
+    with _whole(path, "\n") as fh:
         fh.write(STORE_HEADER + "\n")
         fh.write(f"#source={source}\n")
         fh.write(f"#imported={dt.datetime.now():%Y-%m-%d %H:%M:%S}\n")
@@ -260,6 +270,24 @@ def write_store(path: str, fixes: list[Fix], source: str = "") -> str:
                      f"{1 if f.offset_known else 0}\t"
                      f"{f.until.strftime('%Y-%m-%dT%H:%M:%S') if f.until else ''}\n")
     return path
+
+
+@contextlib.contextmanager
+def _whole(path: str, newline=""):
+    """A file written beside the old one and swapped in when it is complete. A
+    full disk used to leave a piece of the new and none of the old."""
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    tmp = path + ".part"
+    try:
+        with open(tmp, "w", encoding="utf-8", newline=newline) as fh:
+            yield fh
+        replace_file(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
 
 
 @dataclass
@@ -293,9 +321,8 @@ def store_info(path: str) -> StoreInfo:
                     continue
                 else:
                     stamp = line.split("\t", 1)[0]
-                    if not info.first:
-                        info.first = stamp
-                    info.last = stamp
+                    info.first = min(info.first or stamp, stamp)
+                    info.last = max(info.last, stamp)
             return info
     except (OSError, ValueError):
         return StoreInfo()
@@ -327,7 +354,7 @@ def read_store(path: str, since: dt.datetime | None = None,
             if lo and parts[0] < lo and not (len(parts) > 8 and parts[8] >= lo):
                 continue                # a stay that began before and runs into it
             if hi and parts[0] > hi:
-                break               # sorted, so there is nothing further to find
+                continue            # not the end: older stores were not in order
             try:
                 local = dt.datetime.strptime(parts[0], "%Y-%m-%dT%H:%M:%S")
                 got = Fix(local=local, offset_minutes=int(parts[1]),
@@ -344,6 +371,7 @@ def read_store(path: str, since: dt.datetime | None = None,
                 out.append(got)
             except ValueError:
                 continue
+    out.sort(key=lambda f: f.local)
     return out
 
 
@@ -388,6 +416,11 @@ def import_export(export_path: str, store_path: str, progress=None) -> StoreInfo
 TRACK_GAP_MINUTES = 30
 
 
+def _near(a, b, metres: int = 100) -> bool:
+    from .geo import distance_m
+    return distance_m(a.lat, a.lon, b.lat, b.lon) <= metres
+
+
 def merge(*lots, apart_seconds: int = 0, repeats: bool = False) -> list:
     """Every fix from every source, in time order, without the same one twice.
 
@@ -412,7 +445,10 @@ def merge(*lots, apart_seconds: int = 0, repeats: bool = False) -> list:
         if apart_seconds and kept:
             last = kept[-1]
             gap = abs((f.local - last.local).total_seconds())
-            if gap <= apart_seconds and f.kind != last.kind:
+            # Another record of the same place. Two places seconds apart are a
+            # drive, and one source's own fixes are never repeats of each other.
+            if gap <= apart_seconds and (f.kind == "photo") != (last.kind == "photo") \
+                    and _near(f, last):
                 # Keep whichever says more about itself: a fix with an accuracy
                 # is a measurement, one without is a note.
                 if f.accuracy_m is not None and last.accuracy_m is None:
@@ -524,11 +560,8 @@ def as_csv_rows(fixes, gap_minutes: int = TRACK_GAP_MINUTES):
 
 def write_csv(path: str, fixes, gap_minutes: int = TRACK_GAP_MINUTES) -> int:
     import csv
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
     rows = 0
-    with open(path, "w", encoding="utf-8", newline="") as fh:
+    with _whole(path) as fh:
         out = csv.writer(fh)
         for row in as_csv_rows(fixes, gap_minutes):
             out.writerow(row)
@@ -538,11 +571,8 @@ def write_csv(path: str, fixes, gap_minutes: int = TRACK_GAP_MINUTES) -> int:
 
 def write_geojson(path: str, fixes, gap_minutes: int = TRACK_GAP_MINUTES,
                   with_tracks: bool = True, name: str = "") -> int:
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
     body = as_geojson(fixes, gap_minutes, with_tracks, name)
-    with open(path, "w", encoding="utf-8") as fh:
+    with _whole(path) as fh:
         json.dump(body, fh)
     return len(body["features"])
 

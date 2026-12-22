@@ -248,7 +248,7 @@ function drawRail(){
     + `<div id="railfoot">${indexLine()}
          <div class="railhelp">
            <button type="button" class="quiet" onclick="guideOpen()">${icon("info")}Show me how</button>
-           <button type="button" class="quiet" onclick="shortcutCard()"
+           <button type="button" class="quiet deskkeys" onclick="shortcutCard()"
              title="Every key this app answers to">${icon("type")}Keys</button>
          </div>
          <label class="fmcheck railnotice"><input type="checkbox" id="noticeon"
@@ -289,7 +289,7 @@ function rereadButton(style){
 function firstSteps(){
   return `<div class="firststeps">
     <button type="button" class="fchip" onclick="goScreen('start')">Get started</button>
-    <button type="button" class="fchip" onclick="openFeature('demo')">Build a sample library</button>
+    <button type="button" class="fchip" onclick="trySample()">Build a sample library</button>
   </div>`;
 }
 

@@ -58,9 +58,12 @@ _END = r"(?=$|[&#/?,\s])"
 RULES = [
     ("the place the link points at",
      re.compile(r"!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)")),
+    ("the end of the directions",
+     re.compile(r"/dir/(?:[^/?]*/)*?" + _N + r"\s*,\s*" + _N
+                + r"(?=/(?:@|data=)|/?$|/?\?)")),
     ("the point after ?q= or &query=",
      re.compile(r"[?&](?:q|query|daddr|saddr|destination)=(?:loc:)?" + _N
-                + r"\s*,\s*" + _N + _END)),
+                + r"\s*,\s*" + _N + r"(?=$|[&#/?,(\s])")),
     ("the marker on the map",
      re.compile(r"[?&]mlat=" + _N + r"&mlon=" + _N + _END)),
     ("the point after ?ll= or &center=",
@@ -84,6 +87,11 @@ RULES = [
 _HALF = (r"(\d{1,3}(?:\.\d+)?)\s*\u00b0\s*(?:(\d{1,2}(?:\.\d+)?)\s*['\u2032\u2019]\s*)?"
          r"(?:(\d{1,2}(?:\.\d+)?)\s*(?:[\"\u2033\u201d]|'')\s*)?")
 _DEGREES = re.compile(rf"^\s*{_HALF}([NS])\s*[,;]?\s*{_HALF}([EW])\s*$", re.I)
+
+
+_LETTERED = re.compile(r"^([NS])\s*(\d{1,2}(?:\.\d+)?)\s*[,;]?\s*"
+                       r"([EW])\s*(\d{1,3}(?:\.\d+)?)$", re.I)
+_COMMAS = re.compile(r"^([+-]?\d{1,2}),(\d{2,})\s*[;\s]\s*([+-]?\d{1,3}),(\d{2,})$")
 
 
 def _in_degrees(text: str) -> Pin | None:
@@ -114,6 +122,24 @@ def read(text: str) -> Pin:
     if plain:
         return plain
     bare = text.replace("\u00b0", " ") if "/" not in text else text
+    if "/" not in bare and ":" not in bare:
+        # (24.467, 39.611), N24.467 E39.611, and a comma where a dot belongs.
+        bare = bare.strip("()[] ")
+        m = _LETTERED.match(bare)
+        if m:
+            south, lat, west, lon = m.groups()
+            return _pair(("-" if south in "sS" else "") + lat,
+                         ("-" if west in "wW" else "") + lon,
+                         "latitude and longitude") or Pin(why="No such place.")
+        m = _COMMAS.match(bare)
+        if m:
+            bare = f"{m[1]}.{m[2]}, {m[3]}.{m[4]}"
+    if re.search(r"//[^/]*yandex\.", bare):
+        # Yandex writes longitude first.
+        m = re.search(r"[?&](?:ll|pt)=" + _N + r"\s*,\s*" + _N, bare)
+        if m:
+            return _pair(m.group(2), m.group(1), "the point on Yandex Maps") or \
+                Pin(why="No such place.")
     for how, pattern in RULES:
         m = pattern.search(bare)
         if m:

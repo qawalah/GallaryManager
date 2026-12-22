@@ -290,7 +290,11 @@ class SeeingThePhoto(Served):
         self.assertEqual(self.fetch(photo)[0], 403)
 
     def test_a_file_that_is_not_there_is_a_404_not_a_traceback(self):
-        self.assertEqual(self.fetch("/no/such/photo.jpg")[0], 404)
+        self.assertEqual(self.fetch(os.path.join(self.lib, "none.jpg"))[0], 404)
+        # Outside the folders, there or not, the answer is the same: a 404 for
+        # one and a 403 for the other would say what is on the disk.
+        self.assertEqual(self.fetch("/no/such/photo.jpg")[0], 403)
+        self.assertEqual(self.fetch("/etc/hostname")[0], 403)
 
 
 class AskingForAPassword(Served):
