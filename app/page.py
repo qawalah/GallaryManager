@@ -443,7 +443,7 @@ ART = {
 # renamed last month is worse than no guide.
 GUIDE = [
     {"title": "Welcome", "art": "welcome",
-     "body": ["Photo Manager looks after your photo library, wherever it is "
+     "body": ["Gallery Manager looks after your photo library, wherever it is "
               "kept. It sorts, geotags, makes previews for a tablet, carries "
               "ratings and sends the best ones to be edited.",
               "Nothing happens until you say so. Every tool shows you exactly "

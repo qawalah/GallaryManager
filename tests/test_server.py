@@ -121,7 +121,7 @@ class ThePageLoads(Served):
     def test_the_html_is_served(self):
         with urllib.request.urlopen(self.base) as f:
             body = f.read().decode()
-        self.assertIn("Photo Manager", body)
+        self.assertIn("Gallery Manager", body)
 
     def test_every_task_is_offered_with_a_form(self):
         info = self.get("api/tasks")

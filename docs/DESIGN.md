@@ -1,4 +1,4 @@
-# Photo Manager - NAS edition: design notes
+# Gallery Manager - NAS edition: design notes
 
 This was the project README, written by the app's original author. It is kept
 as the record of why things are the way they are. For how the code is laid out

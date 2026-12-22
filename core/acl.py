@@ -281,7 +281,7 @@ def script_text(trees=(), every: str = "5 minutes", uid=None, gid=None) -> str:
     """
     out = [
         "#!/bin/sh",
-        "# Photo Manager - give new folders the access list DSM would have",
+        "# Gallery Manager - give new folders the access list DSM would have",
         "# given them. Set it up once, as root, and forget it:",
         "#",
         "#   DSM > Control Panel > Task Scheduler > Create > Scheduled Task",

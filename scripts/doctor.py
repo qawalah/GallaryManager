@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 def main() -> int:
     ok = True
-    print("Photo Manager - environment check")
+    print("Gallery Manager - environment check")
     print("-" * 52)
     print(f"  Python        {platform.python_version()}  ({sys.executable})")
     if sys.version_info < (3, 10):

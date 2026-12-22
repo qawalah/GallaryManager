@@ -1,4 +1,4 @@
-"""Start Photo Manager on Windows as a program rather than as a command.
+"""Start Gallery Manager on Windows as a program rather than as a command.
 
 Double-clicked, or started by the shortcut the installer puts in Startup. The
 `.pyw` extension is the whole trick: Windows runs it with `pythonw.exe`, which
@@ -146,7 +146,7 @@ def main(argv=None) -> int:
         except BaseException:                              # noqa: BLE001
             print("\n--- the server stopped with an error")
             traceback.print_exc()
-            tray.message("Photo Manager stopped with an error. What went "
+            tray.message("Gallery Manager stopped with an error. What went "
                          f"wrong is at the end of\n\n{log}", error=True)
             desktop.quit(1)
 
@@ -196,7 +196,7 @@ def run_tray(tray, desktop, server, port: int, log: str, where: str,
             want = not desktop.starts_with_windows()
             if not desktop.set_start_with_windows(
                     want, sys.executable, os.path.abspath(__file__), ICON):
-                tray.message("Windows would not let Photo Manager change its "
+                tray.message("Windows would not let Gallery Manager change its "
                              "Startup shortcut. Install.bat makes it, and "
                              "Uninstall.bat takes it away.", error=True)
         elif what == "log":
@@ -214,7 +214,7 @@ def run_tray(tray, desktop, server, port: int, log: str, where: str,
         desktop.on_quit(_icon.remove)
         prefs = desktop.prefs()
         if not prefs["told_about_tray"]:
-            _icon.notify("Photo Manager is running",
+            _icon.notify("Gallery Manager is running",
                          "It keeps going in the background, here by the "
                          "clock. Right-click this icon for settings, or to "
                          "quit.")

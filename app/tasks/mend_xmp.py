@@ -1,4 +1,4 @@
-"""Repair the .xmp files this app wrote wrongly up to release 4.0.1.
+"""Repair the .xmp files this app wrote wrongly up to release 4.0.2.
 
 Every new sidecar it made held its rating, colour, place and time just outside
 the tag they belong in. This app read them, so nothing looked wrong; Lightroom,
@@ -103,7 +103,7 @@ register(Task(
     undo="There is no undo, and none is needed: every value stays the same.",
     reads=("library", "raw"),
     title="Repair sidecars",
-    summary="Repairs .xmp files made by 4.0.1 or older, whose ratings, colours and "
+    summary="Repairs .xmp files made by 4.0.2 or older, whose ratings, colours and "
             "places other programs could not read.",
     icon="tag",
     order=61,

@@ -1,4 +1,4 @@
-# Photo Manager on Windows
+# Gallery Manager on Windows
 
 The same app the NAS runs, started as a program instead of as a container. Use
 it to keep a library on the PC, or to run the server on the PC and reach it from
@@ -15,7 +15,7 @@ your phone.
 | Optional | The phone app | the page, on first open |
 | Optional | Everything else in Setup | later, or never |
 
-1. **Install Photo Manager from DevStore.** Nothing else is needed: Python and
+1. **Install Gallery Manager from DevStore.** Nothing else is needed: Python and
    everything it uses come with it, and DevStore keeps it up to date.
 2. It opens on **Get started**. Press the folder it suggests, or **Browse** to
    yours. That is the whole setup.
@@ -27,7 +27,7 @@ your phone.
 Install Python 3.11 or newer from python.org, then double-click
 **Install.bat**. It finds Python whether or not "Add python.exe to PATH" was
 ticked, installs Pillow and pi-heif from `wheels\` with no internet needed, puts
-"Photo Manager" in the Start menu, on the desktop and in Startup, then starts it
+"Gallery Manager" in the Start menu, on the desktop and in Startup, then starts it
 and opens the page. Only a Python other than 3.11 to 3.14, 64-bit, makes it
 download those two instead. (Pillow draws previews and thumbnails, pi-heif lets
 it open an iPhone's HEIC files. Dates and places are read without either.)
@@ -37,22 +37,22 @@ again and leaves your settings alone.
 
 ## The icon by the clock
 
-Photo Manager has no window of its own to close, so it lives in the
+Gallery Manager has no window of its own to close, so it lives in the
 notification area, by the clock. Windows 11 tucks new icons under the **^**
 arrow; drag it out onto the taskbar to keep it in sight.
 
-- **Click** it to open Photo Manager.
+- **Click** it to open Gallery Manager.
 - **Right-click** it for the quick settings:
 
 | | |
 |---|---|
-| Open Photo Manager | the page, in its own window or the browser |
+| Open Gallery Manager | the page, in its own window or the browser |
 | Copy the address for your phone | `http://<this PC>:8080`, ready to paste |
 | Open in its own window | ticked: a plain window with no address bar (Microsoft Edge's app mode). Unticked: your usual browser |
 | Start with Windows | adds or removes the Startup shortcut. Started with Windows it goes straight into the tray without opening the page |
 | Show the log | `desktop.log`, for when something is wrong |
 | Open the settings folder | `%LOCALAPPDATA%\PhotoManager` |
-| Quit Photo Manager | stops it. If a task is still running it asks first |
+| Quit Gallery Manager | stops it. If a task is still running it asks first |
 
 Resting the mouse on the icon says the address, or how many tasks are running.
 
@@ -77,7 +77,7 @@ runs them.
 
 ## Stopping it
 
-**Quit Photo Manager** on the icon by the clock, or the **Quit** button in the
+**Quit Gallery Manager** on the icon by the clock, or the **Quit** button in the
 app's own top bar - which only appears on a copy started like this, the NAS
 never shows it. **Stop.bat** is for when it is not answering; it ends the one
 process it wrote down, not every Python on the account.

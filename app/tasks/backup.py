@@ -97,7 +97,7 @@ def make_backup(label: str = "") -> tuple:
                 z.write(src, file)
                 count += 1
         z.writestr("README.txt",
-                   "A backup of Photo Manager's own state, made "
+                   "A backup of Gallery Manager's own state, made "
                    + time.strftime("%d %b %Y %H:%M") + ".\n"
                    "Restore it from Setup > Backup. The password is not in "
                    "here, on purpose.\n")

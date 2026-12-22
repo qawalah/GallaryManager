@@ -74,7 +74,7 @@ class TheTrayMenu(unittest.TestCase):
             self.assertNotEqual(menu[-1].get("enabled"), False)
 
     def test_quit_says_when_something_is_still_running(self):
-        self.assertEqual(DK.tray_menu({})[-1]["label"], "Quit Photo Manager")
+        self.assertEqual(DK.tray_menu({})[-1]["label"], "Quit Gallery Manager")
         self.assertIn("2 running", DK.tray_menu({"busy": 2})[-1]["label"])
 
     def test_the_quick_settings_show_how_things_are_now(self):
@@ -214,17 +214,29 @@ class TheShortcuts(unittest.TestCase):
 
     def test_removing_takes_only_its_own_shortcuts(self):
         gone = DK.remove_shortcuts_script()
-        self.assertEqual(gone.count("Remove-Item"), 3)
+        self.assertEqual(gone.count("Remove-Item"), 6)
+        self.assertEqual(gone.count("'Gallery Manager.lnk'"), 3)
         self.assertEqual(gone.count("'Photo Manager.lnk'"), 3)
         self.assertNotIn("-Recurse", gone)
         only = DK.remove_shortcuts_script(places=("Startup",))
-        self.assertEqual(only.count("Remove-Item"), 1)
+        self.assertEqual(only.count("Remove-Item"), 2)
         self.assertIn("'Startup'", only)
+
+    def test_the_old_name_is_replaced_not_left_beside_the_new_one(self):
+        """It was called Photo Manager until 4.0.2. Two shortcuts would start
+        it twice, and an old one still means it starts with Windows."""
+        made = DK.shortcuts_script(self.PYW, self.LAUNCHER, self.ICON,
+                                   places=("Startup",))
+        self.assertLess(made.index("$s.Save()"), made.index("Remove-Item"))
+        self.assertIn("'Photo Manager.lnk'", made)
+        env = {"APPDATA": r"C:\Users\Ali\AppData\Roaming"}
+        old = DK.startup_link(env, DK.OLD_NAME)
+        self.assertTrue(DK.starts_with_windows(env, exists=lambda p: p == old))
 
     def test_whether_it_starts_with_windows_is_whether_the_shortcut_is_there(self):
         env = {"APPDATA": r"C:\Users\Ali\AppData\Roaming"}
         link = DK.startup_link(env)
-        self.assertTrue(link.endswith("Photo Manager.lnk"))
+        self.assertTrue(link.endswith("Gallery Manager.lnk"))
         self.assertIn("Startup", link)
         self.assertTrue(DK.starts_with_windows(env, exists=lambda p: p == link))
         self.assertFalse(DK.starts_with_windows(env, exists=lambda p: False))
@@ -684,7 +696,7 @@ class TheWindowsFolder(unittest.TestCase):
 
     def test_updating_pillow_from_the_app_is_on_the_roadmap(self):
         roadmap = _read(os.path.join(HERE, "docs", "ROADMAP.md"))
-        self.assertIn("Update Pillow from inside Photo Manager", roadmap)
+        self.assertIn("Update Pillow from inside Gallery Manager", roadmap)
 
     def test_password_storage_and_https_are_on_the_roadmap(self):
         roadmap = _read(os.path.join(HERE, "docs", "ROADMAP.md"))

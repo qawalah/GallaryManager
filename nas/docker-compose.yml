@@ -1,4 +1,4 @@
-# Photo Manager on the Synology, run from a copied code folder.
+# Gallery Manager on the Synology, run from a copied code folder.
 #
 # For a new install use ../docker-compose.yml instead: one line to edit, and
 # the phone app can find it. With the port mapping below it cannot ("Find on
