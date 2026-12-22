@@ -569,6 +569,7 @@ GUIDE = [
      "body": ["The trees, the folders to skip everywhere, what each colour "
               "means, and the password. On a Synology, Reindex refreshes its own "
               "photo index and Permissions checks the share.",
+              "Get started, at the top of Setup, is the short version. "
               "Checklist says what is missing. Backup keeps the app's own "
               "state, but never the password."],
      "open": "setup", "covers": ["checklist", "backup"]},

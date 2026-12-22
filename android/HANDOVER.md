@@ -95,6 +95,12 @@ stars/colour/tag/untag/delete/undo), `/api/thumb`, `/api/file`, `/api/video`,
 read as loose JSON (`data/Reading.kt`) — never strict classes — so a server
 that grows a field does not break the app. Ask `can`, never parse `release`.
 
+A server that is not set up yet (no library chosen) is not an empty library:
+signed in, its `/api/client` answer has no entry with `key: "library"` in
+`trees`. The server's Get started screen tells people to press **Find on this
+network** by that name, so renaming that button means changing `startFind` in
+`app/web/page/strings.json` as well.
+
 ## Known bugs, unfinished work, next ideas
 
 - **No screen has been seen on a phone, and no gesture made with a finger.**

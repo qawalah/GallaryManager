@@ -59,13 +59,12 @@ async function shellStart(){
      deciding it knew better. */
   const task = ARRIVED && typeof byName === "function" && byName(ARRIVED);
   /* A new install has no library, and nothing works until it does - so it
-     opens on the Checklist, which says exactly that and what else is missing.
-     The same test boot() makes; without it here the shell put Home over the
-     top of the Checklist boot() had just opened. */
-  const fresh = !ARRIVED && typeof TREES !== "undefined" && !TREES.library
-    && typeof byName === "function" && byName("checklist");
+     opens on Get started, which asks for that one thing and says what can
+     wait. */
+  const fresh = ARRIVED === "start"
+    || (!ARRIVED && typeof TREES !== "undefined" && !TREES.library);
   if (task) goScreen("feature");
-  else if (fresh) openFeature("checklist");
+  else if (fresh) goScreen("start");
   else goScreen(remembered());
   // Where the app opens is not a place you have been, so there is nothing
   // behind it. The trail starts recording from your first move.
@@ -121,7 +120,8 @@ async function tickIndex(){
 
 function goScreen(name, how){
   how = how || {};
-  if (name !== "feature"){
+  /* Get started is where you are sent, never where you were. */
+  if (name !== "feature" && name !== "start"){
     try{ localStorage.setItem("pm-screen", name); }catch(e){}
   }
   SCREEN = name;
@@ -140,6 +140,7 @@ function goScreen(name, how){
     catch(e){}
   }
   if (name === "feature") return;
+  if (name === "start") return drawStart();
   if (name === "home") return drawHomeScreen();
   if (name === "photos") return drawPhotos();
   if (name === "people") return drawPeople();
@@ -263,7 +264,7 @@ function rereadButton(style){
    rather than a sentence about Setup. */
 function firstSteps(){
   return `<div class="firststeps">
-    <button type="button" class="fchip" onclick="openFeature('setup')">Open Setup</button>
+    <button type="button" class="fchip" onclick="goScreen('start')">Get started</button>
     <button type="button" class="fchip" onclick="openFeature('demo')">Build a sample library</button>
   </div>`;
 }

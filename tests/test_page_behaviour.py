@@ -5947,27 +5947,41 @@ class AFreshInstall(unittest.TestCase):
             os.environ["PM_DATA"] = cls._was
         shutil.rmtree(cls.dir, ignore_errors=True)
 
-    def test_it_opens_on_the_checklist(self):
+    def test_it_opens_on_get_started_and_says_what_is_required(self):
         def work(pg):
-            pg.wait_for_timeout(500)
-            self.assertEqual(pg.evaluate("() => SCREEN"), "feature")
-            self.assertEqual(pg.evaluate("() => CURRENT && CURRENT.name"),
-                             "checklist")
+            pg.wait_for_selector("#start-library", timeout=10000)
+            self.assertEqual(pg.evaluate("() => SCREEN"), "start")
+            need = lambda key: pg.eval_on_selector(
+                f"#start-{key} .need", "e => e.innerText.trim()")
+            self.assertEqual(need("library"), "Required")
+            self.assertEqual(need("password"), "Recommended")
+            self.assertEqual(need("phone"), "Optional")
         self.page(work)
 
-    def test_home_with_no_library_offers_setup_and_a_sample(self):
+    def test_setup_marks_only_the_library_as_required(self):
+        def work(pg):
+            pg.evaluate("() => openFeature('setup')")
+            pg.wait_for_selector("#setuponly", timeout=10000)
+            self.assertEqual(pg.eval_on_selector_all(
+                "#form .need", "all => all.map(e => e.closest('.opt').id)"),
+                ["w_library"])
+            pg.click("#setuponly button")
+            pg.wait_for_selector("#start-library", timeout=10000)
+        self.page(work)
+
+    def test_home_with_no_library_offers_get_started_and_a_sample(self):
         def work(pg):
             pg.evaluate("() => goScreen('home')")
             pg.wait_for_selector("#homefirst", timeout=10000)
             said = pg.eval_on_selector("#homefirst", "e => e.innerText")
-            self.assertIn("Open Setup", said)
+            self.assertIn("Get started", said)
             self.assertIn("Build a sample library", said)
             foot = pg.eval_on_selector("#railfoot", "e => e.innerText")
-            self.assertIn("Open Setup", foot)
+            self.assertIn("Get started", foot)
             self.assertIn("Build a sample library", foot)
-            pg.click("#homefirst button:has-text('Open Setup')")
-            pg.wait_for_timeout(300)
-            self.assertEqual(pg.evaluate("() => CURRENT.name"), "setup")
+            pg.click("#homefirst button:has-text('Get started')")
+            pg.wait_for_selector("#start-library", timeout=10000)
+            self.assertEqual(pg.evaluate("() => SCREEN"), "start")
         self.page(work)
 
 

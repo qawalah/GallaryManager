@@ -3,6 +3,34 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## Unreleased
+
+First-time setup, on Windows and on the NAS.
+
+### Added
+
+- **Get started**, the screen a new install opens on: choose the photo folder
+  (required), set a password (recommended), connect a phone (optional), and a
+  list of what can wait. It suggests a folder that looks like a photo library.
+- Setup marks **Library** as required and says that nothing else is.
+
+### Changed
+
+- **Checklist** calls a part that was never set up "Optional", not "Worth a
+  look", so what is left as a warning is one.
+- **The NAS compose file has one line to edit**, down from two that had to
+  match, and one port number, down from two. A path that does not exist now
+  stops the project and is named.
+- **Install.bat** finds Python when it is not on the PATH, and says so when the
+  Python it finds is too old.
+
+### Fixed
+
+- **The phone app can find the NAS.** "Find on this network" never reached a
+  container with a mapped port; the compose file now uses the NAS's own network.
+  An installed NAS needs the new compose file for this.
+- A container no longer introduces itself to a phone by its Docker id.
+
 ## 4.0.0 - 2026-10-21
 
 A new look: the page is printed like an exhibition catalogue, with the
