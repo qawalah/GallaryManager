@@ -21,9 +21,10 @@ removing the sample puts them back. Without that, "have a go with the sample"
 would end with five paths to retype from memory.
 
 It never overwrites. A file already there is left alone and counted as left
-alone, so pressing Build twice costs nothing. And it will only DELETE a folder
-carrying the marker it wrote itself - pointing Remove at the real library does
-nothing at all, and says why.
+alone, so pressing Build twice costs nothing. It will not build in a folder that
+holds anything else. And it will only DELETE files it wrote itself, in a folder
+carrying its marker - pointing Remove at the real library does nothing at all,
+and says why.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ import json
 import os
 
 from app.registry import Choice, Flag, Folder, Plan, Result, Row, Task, register
-from core import demo, settings as S
+from core import demo, demoart, settings as S
 
 # Which Setup boxes the sample borrows, and what it puts in each.
 TREES = [("library", demo.LIBRARY), ("raw", demo.RAWTREE),
@@ -42,6 +43,10 @@ TREES = [("library", demo.LIBRARY), ("raw", demo.RAWTREE),
 
 def _root(opts) -> str:
     return str(opts.get("folder") or "").strip()
+
+
+def _size(opts) -> str:
+    return "small" if str(opts.get("size") or "") == "small" else "full"
 
 
 def _stashed() -> dict:
@@ -56,7 +61,8 @@ def plan(opts) -> Plan:
     p = Plan(task="demo", opts=dict(opts))
     root = _root(opts)
     doing = str(opts.get("doing") or "build")
-    recipe = demo.recipe()
+    size = _size(opts)
+    recipe = demo.recipe(size)
     # Two of them; the page adds "Where" itself, and a row with a `target` would
     # make it add "From" and "To" as well and slide every value one column over.
     p.columns = ["Folder", "What goes in it"]
@@ -74,14 +80,24 @@ def plan(opts) -> Plan:
         if why:
             p.blocked = why
             return p
+        what = demo.sort_out(root)
+        ours, theirs = len(what["ours"]), what["theirs"]
+        p.stats.append(("Left alone", f"{len(theirs):,}"))
         p.impact = {"verb": "Remove", "unit": "files", "risk": "high",
                     # The rows are folders; the number worth confirming is files.
-                    "count": here["files"],
-                    "undo": "The sample library is deleted outright - it is not "
-                            "put in a pile and it does not go to a recycle bin. "
-                            "Nothing of yours is in it, and Build makes another."}
-        p.rows = [Row(what="remove", name="The whole sample library",
-                      cells=[f"{here['files']:,} files", root])]
+                    "count": ours,
+                    "undo": "The sample's own files are deleted outright. They "
+                            "do not go to a recycle bin, and Build makes "
+                            "another. A file the sample did not make is left."}
+        p.rows = [Row(what="remove", name="The sample's own files",
+                      cells=[f"{ours:,} files", root])]
+        for path in theirs:
+            p.skipped.append((os.path.relpath(path, root),
+                              "not made by the sample, so it stays"))
+        if theirs:
+            p.notes.append(f"{len(theirs):,} files in there were not made by "
+                           f"the sample. They stay where they are, and so do "
+                           f"the folders holding them.")
         if _stashed():
             p.notes.append("Your own folders go back into Setup when this is "
                            "removed - they were written down when the sample "
@@ -94,29 +110,31 @@ def plan(opts) -> Plan:
                      "one tool that cannot.")
         return p
 
+    why = demo.buildable(root)
+    if why:
+        p.blocked = why
+        return p
+
     p.stats = [("Folder", root),
                ("Photos", f"{recipe['pictures']:,}"),
-               ("Negatives", f"{recipe['negatives']:,}"),
-               ("Clips", f"{recipe['clips']:,}")]
+               ("RAW files", f"{recipe['negatives']:,}"),
+               ("Videos", f"{recipe['clips']:,}")]
     p.notes = list(recipe["notes"])
     p.impact = {"verb": "Build", "unit": "files",
                 # One row is a folder. What is being written is files, and that
                 # is the number the button should say.
                 "count": recipe["files"],
-                "undo": "Nothing of yours is touched. Remove it deletes the "
-                        "whole sample folder again whenever you like."}
+                "undo": "Nothing of yours is touched. Remove deletes the files "
+                        "the sample made, and only those."}
     if here["there"] and here["files"]:
         p.notes.append(f"There is already something in that folder "
                        f"({here['files']:,} files). Nothing in it is "
                        f"overwritten - anything missing is added.")
     for folder in recipe["folders"]:
-        n = len([s for s in demo.SHOTS if os.path.dirname(s[0]) == folder])
-        raws = len([s for s in demo.SHOTS
-                    if s[7].get("raw") and demo._raw_home(s) == folder])
-        clips = len([c for c in demo.CLIPS if os.path.dirname(c[0]) == folder])
-        what = ", ".join(x for x in [f"{n} photographs" if n else "",
-                                     f"{raws} negatives" if raws else "",
-                                     f"{clips} clips" if clips else ""] if x)
+        n, raws, clips = recipe["in"][folder]
+        what = ", ".join(x for x in [f"{n} photos" if n else "",
+                                     f"{raws} RAW files" if raws else "",
+                                     f"{clips} videos" if clips else ""] if x)
         p.rows.append(Row(what="build", name=folder, cells=[what, root]))
     if opts.get("point"):
         p.notes.append("Setup will be pointed at the sample while you practise. "
@@ -125,11 +143,18 @@ def plan(opts) -> Plan:
     return p
 
 
-def _point_at(root: str) -> None:
+def _point_at(root: str, size: str = "full") -> None:
     """Borrow the Setup boxes, remembering what was in them."""
     saved = S.load()
-    was = {key: str(saved[key] or "") for key, _rel in TREES}
+    # Pointed at the sample already: what is in the boxes is the sample's, and
+    # writing that down would lose the real folders for good.
+    lib, old = str(saved["library"] or ""), str(saved["demo_folder"] or "")
+    borrowed = old and lib == os.path.join(old, demo.LIBRARY)
+    was = (borrowed and _stashed()) or {key: str(saved[key] or "")
+                         for key in [k for k, _rel in TREES] + ["people_tags"]}
+    people = ", ".join(demoart.WHO) if size == "full" else ""
     S.save({"demo_folder": root, "demo_stash": json.dumps(was),
+            "people_tags": people or was.get("people_tags", ""),
             **{key: os.path.join(root, *rel.split("/")) for key, rel in TREES}})
 
 
@@ -140,6 +165,7 @@ def _hand_back() -> list:
         S.save({"demo_folder": "", "demo_stash": ""})
         return []
     S.save({"demo_folder": "", "demo_stash": "",
+            "people_tags": was.get("people_tags", str(S.load()["people_tags"] or "")),
             **{key: was.get(key, "") for key, _rel in TREES}})
     return [key for key, _rel in TREES if was.get(key)]
 
@@ -157,16 +183,27 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         if out["why"]:
             result.blame(root, out["why"])
             return result
-        result.done = 1
-        result.stats = [("Files deleted", f"{out['gone']:,}")]
+        result.done = out["gone"]
+        for line in out["failed"]:
+            result.blame(line.split(":")[0], line)
+        result.stats = [("Files deleted", f"{out['gone']:,}"),
+                        ("Left alone", f"{len(out['left']):,}")]
         back = _hand_back()
         if back:
             result.stats.append(("Your folders put back", ", ".join(back)))
-        result.details.append("The sample library is gone. Nothing of yours was "
-                              "in it.")
+        if out["failed"]:
+            result.details.append("Some of the sample could not be deleted. Run "
+                                  "Remove again to finish it.")
+        elif out["left"]:
+            result.details.append(
+                f"The sample's own files are gone. {len(out['left']):,} files it "
+                f"did not make are still in {root}.")
+        else:
+            result.details.append("The sample library is gone. Every file in it "
+                                  "was one the sample made.")
         return result
 
-    out = demo.build(root, progress=progress)
+    out = demo.build(root, progress=progress, size=_size(plan.opts or {}))
     result.done = len(out["made"])
     for line in out["failed"]:
         result.blame(line.split(":")[0], line)
@@ -174,7 +211,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                     ("Already there", f"{len(out['kept']):,}"),
                     ("Built in", root)]
     if (plan.opts or {}).get("point"):
-        _point_at(root)
+        _point_at(root, _size(plan.opts or {}))
         result.stats.append(("Setup now points at", root))
         result.details.append(
             "Every tool opens on the sample now. Remove it when you are "
@@ -189,7 +226,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
 register(Task(
     name="demo",
-    line="A small library with real EXIF, to practise every tool on.",
+    line="A library of drawn photos with real EXIF, to practise every tool on.",
     verb="Build",
     unit="files",
     title="Sample library",
@@ -197,24 +234,30 @@ register(Task(
     parent="setup",
     icon="play",
     order=99,
-    summary="Builds a small sample library to try every tool on, without "
+    summary="Builds a sample library to try every tool on, without "
             "touching your own photos.",
     options=[
         Folder("folder", "Sample folder", default="", must_exist=False,
                setting="demo_folder",
-               help="A folder of your own, outside the library. It does not "
+               help="A new or empty folder, outside the library. It does not "
                     "need to exist yet. Everything the sample needs is made "
-                    "inside it, and Remove deletes only this folder."),
+                    "inside it. Remove deletes only the files the sample made."),
         Choice("doing", "Build or remove", default="build",
                choices=[("build", "Build the sample"),
                         ("remove", "Remove the sample")],
                help="Build makes the sample. Remove deletes a sample this "
                     "app built. It checks for the marker file the build "
                     "left, and does nothing in any other folder."),
-        Flag("point", "Point Setup at it", default=False,
+        Choice("size", "Sample size", default="full",
+               choices=[("full", "Full"), ("small", "Small")],
+               help="Full is several hundred photos of things you can tell "
+                    "apart, over seven years of trips. Small is 32 photos, "
+                    "with one or two of each kind of problem."),
+        Flag("point", "Point Setup at it", default=True,
              help="Writes the sample's folders into Setup, so every tool "
                   "opens on the sample. Your own folders are saved first and "
-                  "put back when you remove the sample."),
+                  "put back when you remove the sample. With it off, Photos "
+                  "and Home do not show the sample."),
     ],
     plan=plan,
     apply=apply,

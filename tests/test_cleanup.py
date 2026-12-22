@@ -55,7 +55,9 @@ class Tree(unittest.TestCase):
         target = os.path.join(folder, name)
         shutil.copy(os.path.join(FIX, fixture + ".jpg"), target)
         if age is not None:
+            # The folder too: its date is when the pile was last added to.
             os.utime(target, (age, age))
+            os.utime(folder, (age, age))
         return target
 
     def bin(self):

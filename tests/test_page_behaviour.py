@@ -2855,7 +2855,14 @@ class InABrowser(unittest.TestCase):
             said = pg.text_content("#out")
             self.assertIn("Nothing to do", said)
             self.assertIn("Nothing was written", said)
-        self.page(work)
+        # It is not one of Setup's folders, so it is let in the way a person would.
+        from core import settings as _s
+        was = _s.load()["also_allowed"]
+        _s.save({"also_allowed": self.empty})
+        try:
+            self.page(work)
+        finally:
+            _s.save({"also_allowed": was})
 
     def test_the_irreversible_ones_ask_a_second_time_and_say_what_for(self):
         """Not "Are you sure?" - that asks you to confirm a question you have

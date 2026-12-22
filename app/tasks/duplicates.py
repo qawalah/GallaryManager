@@ -245,6 +245,7 @@ def plan(opts, progress=None) -> Plan:
     # already say, file by file, what is moving and which copy is being kept.
     # A "left alone" list that also repeats the things being acted on trains you
     # to skim it, and this is the one list worth reading properly.
+    p.skipped.extend(got.skipped[:200])
     for group in got.groups[:200]:
         if group.certain or bool(opts.get("resaved")):
             continue

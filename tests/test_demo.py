@@ -24,20 +24,48 @@ except Exception:                           # noqa: BLE001
     HAVE_PIL = False
 
 
+def setUpModule():
+    """Settings of its own: some of these save, and must not depend on what
+    another module left PM_DATA pointing at."""
+    global _WAS, _DATA
+    _WAS, _DATA = os.environ.get("PM_DATA"), tempfile.mkdtemp(prefix="demo-data-")
+    os.environ["PM_DATA"] = _DATA
+
+
+def tearDownModule():
+    os.environ.pop("PM_DATA", None)
+    if _WAS is not None:
+        os.environ["PM_DATA"] = _WAS
+    shutil.rmtree(_DATA, ignore_errors=True)
+
+
 class WhatItSaysItWillMake(unittest.TestCase):
     """The recipe is readable without building anything, which is what lets the
     plan say exactly what it would write."""
 
     def test_the_recipe_counts_what_the_table_holds(self):
-        r = demo.recipe()
-        self.assertEqual(r["pictures"], len(demo.SHOTS))
-        self.assertEqual(r["clips"], len(demo.CLIPS))
-        self.assertEqual(r["negatives"],
-                         len([s for s in demo.SHOTS if s[7].get("raw")]))
+        for size in ("small", "full"):
+            with self.subTest(size=size):
+                r, rows = demo.recipe(size), demo.shots(size)
+                self.assertEqual(r["pictures"], len(rows))
+                self.assertEqual(r["clips"], len(demo.clips(size)))
+                self.assertEqual(r["negatives"],
+                                 len([s for s in rows if s[7].get("raw")]))
+        self.assertEqual(demo.recipe("small")["pictures"], len(demo.SHOTS))
 
     def test_it_is_small_enough_to_build_while_you_wait(self):
         """A sample library that takes a minute is one nobody builds twice."""
-        self.assertLess(demo.recipe()["files"], 120)
+        self.assertLess(demo.recipe("small")["files"], 120)
+        # Full is big on purpose, and still seconds rather than minutes: the
+        # pictures are drawn in a handful of calls each (core/demoart.py).
+        self.assertLess(demo.recipe("full")["files"], 1000)
+
+    def test_full_is_big_and_holds_everything_small_does(self):
+        full = [s[0] for s in demo.shots("full")]
+        self.assertGreater(len(full), 300)
+        self.assertEqual(full[:len(demo.SHOTS)], [s[0] for s in demo.SHOTS])
+        self.assertEqual(len({p.lower() for p in full}), len(full),
+                         "two photos share one path, so one is never written")
 
     def test_the_negatives_go_beside_the_jpeg_and_into_the_tree(self):
         homes = {demo._raw_home(s) for s in demo.SHOTS if s[7].get("raw")}
@@ -205,8 +233,71 @@ class ItWillNotDeleteSomebodyElsesFolder(unittest.TestCase):
         self.assertTrue(demo.removable(root))
         open(os.path.join(root, demo.MARK), "w").close()
         self.assertEqual(demo.removable(root), "")
-        self.assertEqual(demo.remove(root)["gone"], 2)
-        self.assertFalse(os.path.isdir(root))
+        # Willing to look, and still only deletes what the build wrote
+        out = demo.remove(root)
+        self.assertEqual(out["gone"], 1)
+        self.assertEqual(os.listdir(root), ["a.jpg"])
+
+    def test_it_will_not_build_in_a_folder_that_holds_something(self):
+        mine = os.path.join(self.home, "My Pictures")
+        os.makedirs(mine)
+        with open(os.path.join(mine, "wedding.jpg"), "w") as fh:
+            fh.write("the only copy")
+        p = R.get("demo").make_plan({"folder": mine, "doing": "build"})
+        self.assertIn("already has something in it", p.blocked)
+        self.assertTrue(demo.build(mine, size="small")["failed"])
+        self.assertEqual(os.listdir(mine), ["wedding.jpg"])
+
+    @unittest.skipUnless(HAVE_PIL, "building pictures needs Pillow")
+    def test_photos_of_yours_in_the_sample_outlive_it(self):
+        """What used to happen: a folder deleted whole, under a message saying
+        nothing of yours was in it."""
+        root = os.path.join(self.home, "Sample")
+        demo.build(root, size="small")
+        inbox = os.path.join(root, demo.INBOX)
+        # A name the sample uses too, and a sidecar beside it
+        mine = os.path.join(root, "Mine")
+        os.makedirs(mine)
+        for name in ("P1010431.JPG", "P1010431.xmp", "notes.txt"):
+            with open(os.path.join(mine, name), "w") as fh:
+                fh.write("mine")
+        # And the sample's own files, used the way a sample is for
+        from core import exifwrite, tagwrite
+        exifwrite.set_rating(os.path.join(inbox, "P1010431.JPG"), 5)
+        tagwrite.add(os.path.join(inbox, "P1010431.JPG"), ["beach"])
+        exifwrite.write_gps(os.path.join(inbox, "P1010431.JPG"), 25.3, 51.5)
+        os.rename(os.path.join(inbox, "DSC01184.JPG"), os.path.join(mine, "new name.JPG"))
+        p = R.get("demo").make_plan({"folder": root, "doing": "remove"})
+        self.assertEqual({name for name, _why in p.skipped},
+                         {os.path.join("Mine", n) for n in
+                          ("P1010431.JPG", "P1010431.xmp", "notes.txt")})
+        out = demo.remove(root)
+        self.assertEqual(out["failed"], [])
+        self.assertEqual(sorted(os.listdir(mine)),
+                         ["P1010431.JPG", "P1010431.xmp", "notes.txt"])
+        self.assertEqual(os.listdir(root), ["Mine"])
+
+    @unittest.skipUnless(HAVE_PIL, "building pictures needs Pillow")
+    def test_with_nothing_else_in_it_the_whole_folder_goes(self):
+        from core import settings as S
+        kept = dict(S.load().values)
+        self.addCleanup(S.save, kept)
+        S.save({"demo_folder": "", "demo_stash": "", "library": ""})
+        root = os.path.join(self.home, "Sample")
+        task = R.get("demo")
+        # As the form opens: Point Setup at it is on, so the app shows it
+        task.apply(task.make_plan({"folder": root, "size": "small"}))
+        self.assertEqual(S.load()["library"], os.path.join(root, demo.LIBRARY))
+        # Previews are made by the app, from the sample: they go as well
+        previews = os.path.join(root, "Previews")
+        t = R.get("previews")
+        t.apply(t.make_plan({"folder": os.path.join(root, demo.LIBRARY),
+                             "previews": previews}))
+        self.assertTrue(os.path.isdir(previews))
+        done = task.apply(task.make_plan({"folder": root, "doing": "remove"}))
+        self.assertEqual(done.failed, 0)
+        self.assertFalse(os.path.exists(root))
+        self.assertEqual(S.load()["library"], "")
 
 
 class TheTab(unittest.TestCase):
@@ -244,6 +335,114 @@ class TheTab(unittest.TestCase):
         task = R.get("demo")
         p = task.make_plan({"folder": root, "doing": "remove"})
         self.assertEqual(R.impact_of(task, p)["risk"], "high")
+
+
+@unittest.skipUnless(HAVE_PIL, "building pictures needs Pillow")
+class YouCanTellThemApart(unittest.TestCase):
+    """The reason the pictures are of things: somebody looking at the grid
+    after a filter has to be able to see whether it is right."""
+
+    def test_every_photo_is_of_something_with_a_name(self):
+        from core import demoart
+        for shot in demo.shots():
+            subject = demo.subject_of(shot)
+            self.assertTrue(subject in demoart.SCENES
+                            or set(subject.split("+")) <= set(demoart.WHO),
+                            f"{shot[0]} is of {subject!r}, which nothing draws")
+        self.assertEqual({demo.subject_of(s) for s in demo.shots()}
+                         & set(demoart.SCENES), set(demoart.SCENES))
+
+    def test_the_same_photo_is_drawn_the_same_twice(self):
+        shot = demo.shots()[40]
+        self.assertEqual(demo._pixels(shot).tobytes(), demo._pixels(shot).tobytes())
+
+
+@unittest.skipUnless(HAVE_PIL, "building pictures needs Pillow")
+class TheFullLibrary(unittest.TestCase):
+    """Built once, and then the tools are asked what they find in it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.home = tempfile.mkdtemp()
+        cls.root = os.path.join(cls.home, "Sample")
+        cls.out = demo.build(cls.root)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.home, ignore_errors=True)
+
+    def at(self, shot):
+        return os.path.join(self.root, *shot[0].split("/"))
+
+    def test_the_recipe_is_what_was_written(self):
+        self.assertEqual(self.out["failed"], [])
+        self.assertEqual(len(self.out["made"]), demo.recipe()["files"])
+
+    def test_the_only_identical_photos_are_the_planted_ones(self):
+        seen = {}
+        for shot in demo.shots():
+            with open(self.at(shot), "rb") as fh:
+                seen.setdefault(fh.read(), []).append(shot)
+        groups = [g for g in seen.values() if len(g) > 1]
+        self.assertEqual(len(groups), 6)
+        for group in groups:
+            self.assertTrue(any(s[7].get("twin") or s[7].get("pixels") for s in group),
+                            [s[0] for s in group])
+
+    def test_tags_stars_and_colours_read_back(self):
+        from core import exifwrite, labels, tags
+        for key in ("tags", "stars", "label"):
+            shot = next(s for s in demo.shots() if s[7].get(key))
+            want, path = shot[7][key], self.at(shot)
+            if key == "tags":
+                self.assertEqual(sorted(tags.tags_of(path)), sorted(want))
+            elif key == "stars":
+                self.assertEqual(exifwrite.rating_of(path), want)
+            else:
+                self.assertEqual(labels.colour_of(path), want.lower())
+
+    def _found(self, task, folder):
+        plan = R.get(task).make_plan({"folder": os.path.join(self.root, folder)})
+        self.assertFalse(plan.blocked)
+        return {r.name for r in plan.rows if r.what != "skip"}
+
+    def _planted(self, key):
+        return {os.path.basename(s[0]) for s in demo.shots() if s[7].get(key)}
+
+    def test_find_blurry_finds_the_blurry_ones_and_no_others(self):
+        self.assertEqual(self._found("blur", demo.INBOX), self._planted("blur"))
+        self.assertEqual(self._found("blur", demo.LIBRARY), set())
+
+    def test_check_exposure_finds_the_badly_exposed_ones(self):
+        found = self._found("exposure", demo.INBOX)
+        self.assertLessEqual(self._planted("expose"), found)
+        # The two-stops-over frame of a bracket is fairly called bright too
+        self.assertLessEqual(found - self._planted("expose"), self._planted("ev"))
+        self.assertEqual(self._found("exposure", demo.LIBRARY), set())
+
+
+class PointingSetupAtItTwice(unittest.TestCase):
+    """The folders written down must be the person's own, not the sample's."""
+
+    def test_the_second_time_does_not_forget_the_first(self):
+        from app.tasks import demo as tab
+        from core import settings as S
+        home = tempfile.mkdtemp()
+        kept = {k: S.load()[k] for k in [k for k, _ in tab.TREES]
+                + ["people_tags", "demo_folder", "demo_stash"]}
+        try:
+            mine, root = os.path.join(home, "Mine"), os.path.join(home, "Sample")
+            S.save({"library": mine, "people_tags": "Hana", "demo_stash": "",
+                    "demo_folder": ""})
+            tab._point_at(root)
+            self.assertIn("Sara", S.load()["people_tags"])
+            tab._point_at(root)
+            tab._hand_back()
+            self.assertEqual(S.load()["library"], mine)
+            self.assertEqual(S.load()["people_tags"], "Hana")
+        finally:
+            S.save(kept)
+            shutil.rmtree(home, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -135,7 +135,7 @@ def values_in(text: str) -> dict:
             m = re.search(rf"<{re.escape(name)}>([^<]*)</{re.escape(name)}>",
                           text or "")
         if m:
-            out[name] = m.group(1).strip()
+            out[name] = _plain(m.group(1).strip())
     return out
 
 
@@ -166,14 +166,40 @@ TEMPLATE = """<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>
   <rdf:Description rdf:about=""
     xmlns:exif="http://ns.adobe.com/exif/1.0/"
     xmlns:xmp="http://ns.adobe.com/xap/1.0/"
-    xmlns:dc="http://purl.org/dc/elements/1.1/">
-{body}  </rdf:Description>
+    xmlns:dc="http://purl.org/dc/elements/1.1/"{body}>
+  </rdf:Description>
  </rdf:RDF>
 </x:xmpmeta>
 <?xpacket end="w"?>
 """
 
 _DESCRIPTION = re.compile(r"<rdf:Description\b[^>]*?(/?)>", re.S)
+
+# WHAT THIS APP USED TO WRITE. The template closed its tag before the values, so
+# a new sidecar held them as loose text after it. This app read them back happily,
+# because it looks for `name="value"` anywhere; every program that reads XML saw
+# an unrated photograph. `mend` moves them into the tag.
+_LOOSE = re.compile(
+    r'(<rdf:Description\b[^>]*?)>((?:[ \t]*[\r\n]+[ \t]*(?:exif|xmp):\w+="[^"\n]*"'
+    r'[ \t]*)+)(?=\s*<)', re.S)
+
+
+def mend(text: str) -> str:
+    """This sidecar with any values left outside the tag put inside it.
+
+    Only the one shape this app wrote is touched; any other text comes back as
+    it was. A value already inside the tag wins: it can only be the later one.
+    """
+    def inside(m):
+        head = m.group(1)
+        added = ""
+        for name, value in re.findall(r'((?:exif|xmp):\w+)="([^"\n]*)"', m.group(2)):
+            if not re.search(rf"\s{re.escape(name)}\s*=", head):
+                # It was written unescaped, so R&B is on file as it was typed.
+                value = re.sub(r"&(?!(?:amp|lt|gt|quot|apos|#\w+);)", "&amp;", value)
+                added += f'\n    {name}="{value.replace("<", "&lt;")}"'
+        return head + added + ">"
+    return _LOOSE.sub(inside, text or "")
 
 
 def write(image_path: str, **attrs) -> str:
@@ -194,7 +220,7 @@ def write(image_path: str, **attrs) -> str:
     wanted = {k: v for k, v in attrs.items() if v is not None}
     path = beside(image_path)
     if not path:
-        body = "".join(f'    {k}="{v}"\n' for k, v in sorted(wanted.items()))
+        body = "".join(f'\n    {k}="{_escape(v)}"' for k, v in sorted(wanted.items()))
         text = TEMPLATE.format(body=body)
         path = sidecar_path(image_path)
     else:
@@ -203,7 +229,7 @@ def write(image_path: str, **attrs) -> str:
                 text = fh.read()
         except OSError:
             text = TEMPLATE.format(body="")
-        text = merge(text, wanted)
+        text = merge(mend(text), wanted)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
     # The folder listing above is keyed on the folder's own date, and a sidecar
@@ -238,6 +264,7 @@ def drop(image_path: str, prefix: str) -> int:
             text = fh.read()
     except OSError:
         return 0
+    text = mend(text)
     name = re.escape(prefix) + r"[\w.:-]*"
     attr = re.compile(r"\s+" + name + r'\s*=\s*"[^"]*"')
     elem = re.compile(r"\s*<(" + name + r")\b[^>]*>.*?</\1>", re.S)
@@ -288,6 +315,12 @@ def merge(text: str, values: dict) -> str:
     return text[:m.start()] + head[:-len(closing)] + added + closing + text[m.end():]
 
 
+def _plain(text: str) -> str:
+    """The value as it was typed: the five XML escapes undone, nothing else."""
+    return (text.replace("&quot;", '"').replace("&apos;", "'").replace("&lt;", "<")
+            .replace("&gt;", ">").replace("&amp;", "&"))
+
+
 def _escape(value) -> str:
     text = str(value).replace("&", "&amp;").replace("<", "&lt;")
     return text.replace(">", "&gt;").replace('"', "&quot;")
@@ -322,6 +355,7 @@ def set_keywords(image_path: str, keywords) -> str:
         except OSError:
             text = TEMPLATE.format(body="")
 
+    text = mend(text)
     if _BAG.search(text):
         text = _BAG.sub(lambda _m: block, text, count=1)
     else:

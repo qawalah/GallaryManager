@@ -384,6 +384,59 @@ def safe_target(path: str) -> str:
     return f"{stem}_{n}{ext}"
 
 
+def number_together(pairs, claimed=None, leaving=()) -> list:
+    """Free targets for all the files of ONE shot, sharing one number.
+
+    `safe_target` numbers each file alone. Two photos called x.JPG meeting in a
+    folder then became x.JPG and x_1.JPG, while the only sidecar kept the name
+    x.xmp: one photo's stars, now read as the other's. So when any file of a
+    shot needs a number, every file of it takes the same one.
+
+    `pairs` is [(source, target)]. `claimed` holds the names already given out
+    to other shots and is added to; `leaving` the files that will have moved
+    away by then.
+    """
+    claimed = set() if claimed is None else claimed
+    pairs = [(s, t) for s, t in pairs]
+    if not pairs:
+        return []
+
+    def key(path):
+        return os.path.normcase(os.path.abspath(path))
+
+    first = os.path.basename(pairs[0][1])
+    base = first if os.path.isdir(pairs[0][0]) else os.path.splitext(first)[0]
+
+    def numbered(target, n):
+        if not n:
+            return target
+        folder, name = os.path.split(target)
+        rest = name[len(base):]
+        if name.lower().startswith(base.lower()) and not rest[:1].isalnum():
+            return os.path.join(folder, f"{name[:len(base)]}_{n}{rest}")
+        stem, ext = os.path.splitext(name)
+        return os.path.join(folder, f"{stem}_{n}{ext}")
+
+    def free(path):
+        return key(path) not in claimed and (
+            not os.path.exists(path) or key(path) in leaving)
+
+    n = 0
+    while not all(free(numbered(t, n)) for _s, t in pairs):
+        n += 1
+    out = []
+    for _source, target in pairs:
+        landed = numbered(target, n)
+        extra = 0
+        while key(landed) in claimed:        # two of its own files, one name
+            extra += 1
+            stem, ext = os.path.splitext(numbered(target, n))
+            landed = f"{stem}_{extra}{ext}"
+        claimed.add(key(landed))
+        out.append(landed)
+    return out
+
+
 def ensure_folder(path: str) -> None:
     """Make a folder, and every level of it, looking like the one above it.
 

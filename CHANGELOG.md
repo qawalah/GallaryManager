@@ -3,6 +3,63 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.0.3 - 2026-12-22
+
+No more ways to lose something, a sample library worth learning on, and a limit
+on which folders the app may touch.
+
+### Changed
+
+- **The sample library is big enough to learn on, and its photos are of
+  things.** About 400 photos over seven years of trips, each one a drawing you
+  can name (a lighthouse, a camel, a birthday cake) with tags, stars, colour
+  labels, places and three people. It was 32 coloured gradients. The old size
+  is still there: Sample size, Small.
+
+### Fixed
+
+- **Removing the sample library deleted everything in its folder**, your own
+  photos included, while saying nothing of yours was in it. It now deletes only
+  the files the sample made and lists what it leaves. It is also only built in
+  a new or empty folder.
+- The sample shows up once it is built: Point Setup at it starts on. It has a
+  Recycle Bin of its own, so deleting can be practised too.
+- Building the sample a second time with Point Setup at it on no longer
+  forgets where your own folders were.
+
+Ways to lose something, found by the audit in `docs/AUDIT.md`:
+
+- **Clean up** deleted photos culled a minute ago when an age was set, because it
+  read each photo's own date. It also went into skipped folders, and deleted
+  files that arrived after the list was made.
+- **Send to develop** deleted anything in the develop tree it did not expect:
+  finished edits, notes, the last copy of a photo. It now removes only an
+  unchanged copy it sent, whose original is still there.
+- **Make previews** wiped ratings made on a preview when it was remade.
+- **Sort into folders and File explorer** could give one photo's rating and RAW
+  file to another photo of the same name. A shot now takes one number.
+- **Find duplicates** put a real photo aside and kept a link to it.
+- **New .xmp files could not be read by other programs.** Ratings, colours,
+  places and dates are now where Lightroom and others look. A value with & or
+  quotes in it reads back as typed.
+- **The command line** read `--recycle Y` as no and `--older_than 30d` as no
+  limit. A value or word it cannot read now stops it, and `setup --apply` saves.
+- **Settings** saved twice at the same moment could be lost whole. A damaged
+  settings or flows file is now kept and mentioned, not replaced in silence.
+- The **Also allowed** box on Setup was never saved.
+
+### Added
+
+- **Repair sidecars**, under Maintain: repairs .xmp files made before this
+  release, so other programs can read them. Run it once.
+
+### Changed: which folders the app may touch
+
+- Without `ALLOWED_ROOTS`, every copy is now limited to the folders in Setup and
+  Also allowed, not only on a PC. The command line and flows obey the same limit.
+  A scheduled command that uses another folder needs it added once:
+  `setup --also_allowed <folder> --apply`. `ALLOWED_ROOTS=/` allows everything.
+
 ## 4.0.2 - 2026-12-22
 
 ### Changed

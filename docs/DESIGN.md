@@ -241,10 +241,19 @@ decide whether it is broken.
 
 Every other tab in here moves somebody's real photographs, which makes this a bad
 app to learn by trying. **Setup, Sample library** builds one of its own
-(`core/demo.py`): forty-odd files with real EXIF written by Pillow - capture
-times across two years, two cameras and three lenses, ISO, aperture, shutter,
-focal length, stars, positions - plus the faults a real library has, because a
-feature with nothing to find teaches nothing:
+(`core/demo.py`): about four hundred photos over seven years of trips, with real EXIF written by
+Pillow - capture times, cameras and lenses, ISO, aperture, shutter, focal
+length, stars, tags, colour labels, positions - plus the faults a real library
+has, because a feature with nothing to find teaches nothing.
+
+Every picture is of something with a name: a lighthouse, a camel, a bicycle, or
+one of three drawn people whose names are their tags (`core/demoart.py`). They
+were coloured gradients once, and nobody could look at a filtered grid of those
+and say whether the filter was right. Drawn rather than bundled, so there is no
+licence to carry and no real person's face in it.
+
+**Small** (Sample size) is the hand-written table it began as, 32 photos. Full
+holds all of it, adds the trips, and has more of each fault. In both:
 
     an unsorted heap, three shoots and two years deep
     negatives beside their JPEGs, and in a mirrored RAW tree - some, not all
@@ -933,18 +942,25 @@ if it cannot write there, rather than failing on the first save.
 
 `ALLOWED_ROOTS` (paths separated by `:`) is a hard boundary when set - a task
 refuses a folder outside it, and symlinks cannot sneak by because every path is
-resolved first. Unset on the NAS means no restriction: the container's mounts
-are the real boundary there. Unset on a PC it used to mean the same, and a PC
-has no mounts - the whole disk, a browser profile, this app's own ticket
-secret, was a download away for anything on the Wi-Fi. So a PC program with no
-`ALLOWED_ROOTS` is fenced to the folders chosen in Setup and those listed under
-Also allowed (`app.server.fence`), and before any are chosen to nothing at all.
+resolved first. Unset, the boundary is the folders chosen in Setup and those
+listed under Also allowed (`app/fence.py`), and before any are chosen, nothing
+at all. It used to mean the whole machine outside a PC, on the grounds that a
+container's mounts are the real boundary; the December 2026 audit then had File
+explorer move `/etc/hostname`. Somebody who wants the whole machine writes
+`ALLOWED_ROOTS=/`.
+
+The page, the command line and each step of a flow ask the same question. Only
+the page used to, so a scheduled command or a flow went wherever it was pointed.
+A command that needs another folder is let in once: `setup --also_allowed
+<folder> --apply`.
+
 Two consequences, both deliberate. Setup's folder boxes and the sample library
 answer to `ALLOWED_ROOTS` alone, or the library could never move anywhere new;
-but only from the PC itself or once a password is on, or anything on the
+but only from the machine itself or once a password is on, or anything on the
 Wi-Fi could point the library at `C:\` and then download through the fence it
-had just moved. And the Also allowed box is drawn only on a PC, where it means
-something.
+had just moved. A server nobody sits at takes its very first choice from any
+device, or it could never be set up. And the Also allowed box is drawn only
+where `ALLOWED_ROOTS` is not set, because only there does it mean something.
 
 Every box is checked the way its task reads it: a `Folders` box split on
 commas as well as lines, a `FilePath` box like a folder. A check that split a
@@ -1175,3 +1191,27 @@ Kept here because they were real, and each one looked like working code:
 
 The https address a phone needs for the shell and the notice is in
 `nas/README.md` under **On a phone**.
+
+## What the December 2026 audit changed about losing things
+
+Ten ways to lose photos, edits or settings, and the rule each one left behind.
+The tests are in `tests/test_data_loss.py`; the ids are in `docs/AUDIT.md`.
+
+- **A shot is numbered as one** (`paths.number_together`). Numbering each file
+  alone gave one photo's sidecar to another photo with the same name.
+- **A copy is taken back only while it is still that copy** (`core/sent.py`).
+  Being inside the develop tree proves nothing: people work in there.
+- **A pile's age is its folders' date, not its files'.** A moved file keeps its
+  own date, so a photo from 2020 culled a minute ago looked six years old.
+- **Clean up deletes what the list counted.** A pile that has grown since, or
+  holds a skipped folder, is refused.
+- **A link is not a copy.** Find duplicates leaves links and second names of one
+  file alone.
+- **A value that means nothing is refused**, never read as off or as nought.
+- **A new sidecar is parsed by a test with an XML parser.** This app reads XMP
+  by looking for `name="value"`, which hid for months that nothing else could.
+  Older ones are repaired on their next write, or all at once by Repair sidecars.
+- **A remade preview keeps the rating made on the old one**, and one marked
+  differently from a newer photo is left for a person to settle.
+- **Settings are saved under a lock** (`store.locked`), and a file that cannot
+  be read is kept under another name, never written over.

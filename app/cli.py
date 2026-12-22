@@ -11,6 +11,7 @@ that refuses to run says why rather than doing half a job.
 from __future__ import annotations
 
 import difflib
+import math
 import os
 import sys
 import time
@@ -27,7 +28,7 @@ def _usage(code: int = 1) -> int:
     print("  run --list                          every tool\n")
     print("Tasks:")
     for t in R.all_tasks():
-        mark = "" if t.writes else "   (only ever reports)"
+        mark = "" if t.writes or t.settings else "   (only ever reports)"
         print(f"  {t.name:<12} {t.summary}{mark}")
     return code
 
@@ -37,7 +38,7 @@ def _task_help(t: R.Task) -> int:
     # reads the same here as it does in the browser.
     said = t.describe()
     print(f"{said['title']} - {said['summary']}\n")
-    if not t.writes:
+    if not t.writes and not t.settings:
         print("  This tool only reports. It never writes.\n")
     print("Options:")
     for o, d in zip(t.options, said["options"]):
@@ -52,6 +53,12 @@ def _task_help(t: R.Task) -> int:
     return 0
 
 
+# Where a word that belongs to no option is kept, so it can be refused: `cull
+# /photos/spain` used to run on Setup's whole library, and `--folder /my photos`
+# on a folder called /my.
+STRAY = " stray"
+
+
 def parse_args(argv: list[str]) -> dict:
     """--name value, --name=value, or --flag on its own."""
     opts: dict = {}
@@ -59,6 +66,7 @@ def parse_args(argv: list[str]) -> dict:
     while i < len(argv):
         a = argv[i]
         if not a.startswith("--"):
+            opts.setdefault(STRAY, []).append(a)
             i += 1
             continue
         name = a[2:]
@@ -78,6 +86,30 @@ def parse_args(argv: list[str]) -> dict:
 COMMON = {"apply", "help"}
 
 
+def _unread(option: R.Option, value) -> str:
+    """Why this value means nothing to this option, or "".
+
+    It used to be read as something anyway: `--recycle Y` as off, so the pile
+    was deleted outright, and `--older_than 30d` as no limit at all.
+    """
+    if isinstance(option, R.Flag):
+        return ("" if value is True or R.Flag.meaning(value) is not None
+                else "is not yes or no")
+    if not isinstance(option, R.Number) or value == "":
+        return ""
+    try:
+        n = math.nan if value is True else float(value)
+    except (TypeError, ValueError):
+        n = math.nan
+    if not math.isfinite(n):
+        return "is not a number"
+    if option.minimum is not None and n < option.minimum:
+        return f"is below the lowest allowed, {option.minimum:g}"
+    if option.maximum is not None and n > option.maximum:
+        return f"is above the highest allowed, {option.maximum:g}"
+    return ""
+
+
 def problems(task: R.Task, raw: dict) -> list[str]:
     """What is wrong with the options as typed, before anything is planned.
 
@@ -85,10 +117,18 @@ def problems(task: R.Task, raw: dict) -> list[str]:
     on Setup's whole library; an unknown `--which` ran the FIRST flow. With
     --apply on a schedule, nobody is watching to notice either.
     """
-    out = []
+    out = [f"{word!r} belongs to no option. A path with a space in it needs "
+           f"quotes" for word in raw.get(STRAY, [])]
     names = {o.name for o in task.options}
+    for o in task.options:
+        if o.name in raw:
+            why = _unread(o, raw[o.name])
+            if why:
+                out.append(f"--{o.name} {raw[o.name]!r} {why}")
+    if "apply" in raw and R.Flag.meaning(raw["apply"]) is None:
+        out.append(f"--apply {raw['apply']!r} takes no value")
     for given in raw:
-        if given in names or given in COMMON:
+        if given == STRAY or given in names or given in COMMON:
             continue
         near = difflib.get_close_matches(given.replace("-", "_"),
                                          sorted(names), n=1)
@@ -197,7 +237,18 @@ def main(argv: list[str] | None = None) -> int:
               f"`{task.name} --help` lists what it accepts.")
         return 2
 
-    do_it = bool(raw.pop("apply", False))
+    # Whoever types here has the machine, so Setup's own boxes may name a new
+    # folder. Everything else keeps to the same folders the page does.
+    from app import fence
+    outside = fence.check_paths(task, task.settle_trees(task.coerce(raw)),
+                                choosing=True)
+    if outside:
+        print(f"Cannot run: {outside}")
+        print("\nNothing was planned and nothing was written. To allow a folder: "
+              "setup --also_allowed <folder> --apply")
+        return 2
+
+    do_it = R.Flag.meaning(raw.pop("apply", False)) is True
 
     print(f"\n{task.title}")
     print("-" * 60)
@@ -213,7 +264,9 @@ def main(argv: list[str] | None = None) -> int:
     if not do_it:
         print("\n  Nothing was written. Add --apply to apply it.\n")
         return 0
-    if not task.writes:
+    # A settings tab reports to the page and saves with its own button; here
+    # --apply is that button.
+    if not task.writes and not task.settings:
         print("\n  This tool only reports, so there is nothing to apply.\n")
         return 0
     if not plan.rows:

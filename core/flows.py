@@ -46,6 +46,7 @@ import time
 import uuid
 from dataclasses import dataclass, field, asdict
 
+from . import store
 from .store import store_path
 
 FILE = "flows.json"
@@ -153,17 +154,32 @@ def read() -> list:
     return [_as_flow(f) for f in stored if isinstance(f, dict)]
 
 
+def damaged() -> bool:
+    """Is there a flows file this version cannot read? A newer one counts."""
+    where = _path()
+    if not where or not os.path.isfile(where):
+        return False
+    try:
+        with open(where, "r", encoding="utf-8") as fh:
+            got = json.load(fh)
+        return not (isinstance(got, dict) and got.get("v") == VERSION
+                    and isinstance(got.get("flows"), list))
+    except (OSError, ValueError):
+        return True
+
+
 def write(flows: list) -> bool:
     """Best effort. A flow that cannot be written is not a reason to lose a run."""
     where = _path()
     if not where:
         return False
     try:
-        tmp = where + ".part"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"v": VERSION, "at": time.time(),
-                       "flows": [asdict(f) for f in flows]}, fh, indent=1)
-        os.replace(tmp, where)
+        with store.locked(where):
+            if damaged():
+                store.put_aside(where)       # not ours to write over
+            store.write_text(where, json.dumps(
+                {"v": VERSION, "at": time.time(),
+                 "flows": [asdict(f) for f in flows]}, indent=1))
         return True
     except OSError:
         return False

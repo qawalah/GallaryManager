@@ -10,6 +10,12 @@ So the app can build its own library to practise on. Not a few blank files: a
 library with the faults a real one has, because a feature with nothing to find
 teaches nothing.
 
+It comes in two sizes. **Full** is several hundred photos over seven years, big
+enough that filters, places, albums and people have something to narrow, and
+every picture is of a thing you can name (`core/demoart.py`). **Small** is the
+hand-written table below, quick to build and quick to read through. Full holds
+everything in small, and the list that follows is true of both.
+
     an unsorted heap            with years and shoots mixed together
     RAWs lying beside JPEGs     some of them, not all - that is the realistic case
     a bracketed set             three frames, one second, EV -1 0 +1
@@ -31,20 +37,33 @@ read EXIF out of a RW2 either, so a demo negative behaves exactly like a real
 one - it is matched to its JPEG by name and position, not by what is inside it -
 while still drawing a thumbnail rather than a broken image.
 
-**It will only remove a folder it made.** `MARK` is written at the top when the
+**It will only remove files it made.** `MARK` is written at the top when the
 library is built and checked before anything is deleted, so "Remove the sample
-library" pointed at the wrong folder does nothing at all.
+library" pointed at the wrong folder does nothing at all. And every file carries
+`SIGNATURE`, so a photo of your own that ended up in there is left where it is.
 """
 
 from __future__ import annotations
 
+import datetime as dt
+import functools
 import os
+import random
 import struct
 import time
+
+from . import demoart
 
 # Written at the top of a sample library. Checked before removal - a folder
 # without it is somebody's own, whatever the box says.
 MARK = ".photo-manager-sample"
+
+# Written inside every photo, RAW and video of a sample, as a comment no viewer
+# shows. Removal deletes files that carry it and nothing else.
+SIGNATURE = b"Photo Manager sample library"
+
+# What an operating system leaves in a folder by itself. Not somebody's file.
+LITTER = {".DS_Store", "Thumbs.db", "desktop.ini"}
 
 INBOX = "Inbox"
 LIBRARY = "Photos"
@@ -76,9 +95,9 @@ SHOTS: list[tuple] = [
     (f"{INBOX}/P1010432.JPG", "2024:11:16 17:43:55", GH4, 200, 5.6, 320, 25, {"raw": ".RW2"}),
     (f"{INBOX}/P1010433.JPG", "2024:11:16 17:51:02", GH4, 400, 4.0, 160, 35, {"raw": ".RW2"}),
     (f"{INBOX}/P1010434.JPG", "2024:11:16 18:02:17", GH4, 800, 2.8, 60, 35, {}),
-    (f"{INBOX}/P1010435.JPG", "2024:11:16 18:04:40", GH4, 1600, 2.8, 30, 12, {"blur": 2.4}),
+    (f"{INBOX}/P1010435.JPG", "2024:11:16 18:04:40", GH4, 1600, 2.8, 30, 12, {"blur": 7.2}),
     (f"{INBOX}/P1010436.JPG", "2024:11:16 18:09:12", GH4, 1600, 2.8, 25, 12, {}),
-    (f"{INBOX}/P1010437.JPG", "2024:11:16 18:15:33", GH4, 3200, 2.8, 15, 12, {"blur": 3.1}),
+    (f"{INBOX}/P1010437.JPG", "2024:11:16 18:15:33", GH4, 3200, 2.8, 15, 12, {"blur": 9.3}),
     (f"{INBOX}/P1010438.JPG", "2024:11:16 18:22:01", GH4, 3200, 2.8, 10, 12, {}),
     # ---- a second trip, nine months later, same card
     (f"{INBOX}/DSC01184.JPG", "2025:03:02 07:12:44", A7C, 100, 8.0, 500, 24,
@@ -140,30 +159,255 @@ CLIPS: list[tuple] = [
 ]
 
 
+# ---------------------------------------------------------------- the full size
+#
+# Shoots rather than shots: what somebody remembers is "the week in Istanbul",
+# and that is one line here. The frames come out of it with a generator seeded
+# on the folder's own name, so every build is the same library.
+R6 = ("Canon", "Canon EOS R6", "RF24-70mm F2.8 L IS USM")
+R6T = ("Canon", "Canon EOS R6", "RF100-500mm F4.5-7.1 L IS USM")
+DRONE = ("DJI", "FC3582", "")
+
+RAW_OF = {"DMC-GH4": ".RW2", "ILCE-7C": ".ARW", "Canon EOS R6": ".CR3",
+          "FC3582": ".DNG"}
+
+PLACES = {
+    "doha": DOHA, "desert": DESERT, "granada": SPAIN,
+    "istanbul": (41.0054, 28.9768), "edinburgh": (55.9486, -3.1999),
+    "sanfrancisco": (37.8078, -122.4750), "cappadocia": (38.6431, 34.8289),
+    "zanzibar": (-6.1630, 39.1890), "zermatt": (46.0207, 7.7491),
+    "tromso": (69.6492, 18.9553), "london": (51.5033, -0.1196),
+    "capetown": (-33.9036, 18.4207), "kyoto": (35.0116, 135.7681),
+    "saomiguel": (37.7804, -25.4970), "muscat": (23.5880, 58.3829),
+}
+
+# (folder, first frame, camera, place or "", light, subjects, frames, extras)
+#
+# Extras: raw - every Nth frame has a negative; tags - on every frame; days -
+# how many days it lasted; stars - whether anybody has rated it yet.
+SHOOTS: list[tuple] = [
+    ("2019/Istanbul", "2019:04:12 09:10:00", GH4, "istanbul", "day",
+     "mosque skyline cat coffee dhow", 18, {"raw": 2, "days": 4, "tags": ["travel"]}),
+    ("2019/Edinburgh", "2019:08:03 11:00:00", GH4, "edinburgh", "grey",
+     "castle rainbow train dog", 14, {"raw": 2, "days": 3, "tags": ["travel"]}),
+    ("2020/At home", "2020:04:20 10:30:00", PHONE, "doha", "day",
+     "cat coffee cake bicycle", 14, {"days": 40, "tags": ["home"]}),
+    ("2020/Sara's birthday", "2020:09:26 17:00:00", A7C, "doha", "dusk",
+     "cake Sara Sara+Omar Sara+Lina cake", 12, {"tags": ["birthday"]}),
+    ("2021/San Francisco", "2021:06:14 08:20:00", A7C, "sanfrancisco", "morning",
+     "bridge skyline car bicycle lighthouse", 20,
+     {"raw": 1, "days": 6, "tags": ["travel"]}),
+    ("2021/Cappadocia", "2021:10:02 05:55:00", A7C, "cappadocia", "morning",
+     "balloon balloon mountain balloon", 16, {"raw": 1, "days": 2, "tags": ["travel"]}),
+    ("2022/Zanzibar", "2022:02:11 07:40:00", PHONE, "zanzibar", "day",
+     "beach fish dhow Lina+Omar", 18, {"days": 6, "tags": ["travel", "family"]}),
+    ("2022/Zermatt", "2022:12:27 10:15:00", R6, "zermatt", "day",
+     "snowcabin mountain train forest", 18,
+     {"raw": 1, "days": 5, "tags": ["travel", "winter"]}),
+    ("2022/To sort", "2022:07:01 12:00:00", PHONE, "", "day",
+     "car dog coffee football", 10, {"days": 60, "stars": False}),
+    ("2023/Tromso", "2023:01:19 15:30:00", R6, "tromso", "night",
+     "snowcabin moon lighthouse mountain", 14,
+     {"raw": 1, "days": 3, "tags": ["travel", "winter"]}),
+    ("2023/London", "2023:07:08 13:00:00", R6, "london", "grey",
+     "ferriswheel bridge train skyline", 16, {"raw": 2, "days": 4, "tags": ["travel"]}),
+    ("2023/Birds", "2023:11:04 06:30:00", R6T, "doha", "morning",
+     "bird bird camel", 12, {"raw": 1, "days": 9, "tags": ["wildlife"]}),
+    ("2024/Cape Town", "2024:01:15 09:00:00", R6, "capetown", "day",
+     "lighthouse beach mountain bird", 18, {"raw": 1, "days": 7, "tags": ["travel"]}),
+    ("2024/Kids' party & cake", "2024:03:09 16:00:00", PHONE, "doha", "day",
+     "cake Lina Omar+Lina dog balloon", 12, {"tags": ["birthday", "family"]}),
+    ("2024/عيد", "2024:04:10 07:00:00", PHONE, "doha", "morning",
+     "mosque Sara+Omar+Lina cake", 10, {"days": 2, "tags": ["family"]}),
+    ("2024/São Miguel", "2024:08:21 10:00:00", A7C, "saomiguel", "day",
+     "rainbow forest sunflowers lighthouse", 14,
+     {"raw": 2, "days": 5, "tags": ["travel"]}),
+    ("2025/Kyoto", "2025:04:02 08:00:00", R6, "kyoto", "morning",
+     "arches train bicycle cat", 16, {"raw": 1, "days": 5, "tags": ["travel"]}),
+    ("2025/Muscat by drone", "2025:11:21 06:10:00", DRONE, "muscat", "morning",
+     "beach dhow mosque mountain", 12, {"raw": 3, "days": 2, "tags": ["travel", "drone"]}),
+    ("2025/Football", "2025:10:18 18:30:00", R6T, "", "dusk",
+     "football Omar", 10, {"raw": 1, "tags": ["sport"]}),
+    ("2026/Camping", "2026:02:13 17:20:00", A7C, "desert", "dusk",
+     "tent camel moon Sara+Omar", 14, {"raw": 1, "days": 2, "tags": ["family"]}),
+]
+
+# The heap, for the full size: three more cards nobody has sorted.
+HEAPS: list[tuple] = [
+    (INBOX, "2026:03:20 09:00:00", R6, "granada", "day",
+     "arches castle sunflowers coffee", 16, {"raw": 1, "days": 3, "stars": False}),
+    (f"{INBOX}/100CANON", "2026:04:11 16:30:00", R6, "", "dusk",
+     "skyline ferriswheel dhow car", 14, {"raw": 2, "days": 2, "stars": False}),
+    (f"{INBOX}/Phone backup", "2026:04:11 12:00:00", PHONE, "doha", "day",
+     "cat Lina bicycle beach cake", 20, {"days": 25, "stars": False}),
+]
+
+COLOURS = ("Red", "Yellow", "Green", "Blue", "Purple")
+
+
+def _frames(shoot, number: int) -> list:
+    """Every frame of one shoot, as rows shaped like the ones in SHOTS."""
+    folder, first, cam, where, light, subjects, count, extras = shoot
+    dice = random.Random(folder + first)
+    when = dt.datetime.strptime(first, "%Y:%m:%d %H:%M:%S")
+    subjects = subjects.split()
+    days = extras.get("days", 1)
+    phone = cam is PHONE
+    out = []
+    for i in range(count):
+        day = i * days // count
+        at = when + dt.timedelta(days=day, minutes=11 * i + dice.randint(0, 6),
+                                 seconds=dice.randint(0, 59))
+        subject = subjects[i % len(subjects)]
+        if phone:
+            name = at.strftime("%Y%m%d_%H%M%S.jpg")
+        elif cam is DRONE:
+            name = f"DJI_{number + i:04d}.JPG"
+        elif cam[0] == "Canon":
+            name = f"IMG_{number + i:04d}.JPG"
+        elif cam[0] == "Sony":
+            name = f"DSC{number + i:05d}.JPG"
+        else:
+            name = f"P{1000000 + number + i}.JPG"
+        extra = {"subject": subject, "light": light,
+                 "tags": list(extras.get("tags", []))}
+        if subject not in demoart.SCENES:
+            extra["tags"] += subject.split("+")
+        # One frame in seven has lost its place: a camera indoors, a phone with
+        # location off. A shoot where they all have one gives Geotag nothing.
+        if where and i % 7 != 5:
+            lat, lon = PLACES[where]
+            extra["gps"] = (lat + dice.uniform(-.02, .02), lon + dice.uniform(-.02, .02))
+        if extras.get("stars", True):
+            stars = dice.choice((0, 0, 1, 2, 3, 3, 4, 4, 5))
+            if stars:
+                extra["stars"] = stars
+            if dice.random() < 0.16:
+                extra["label"] = dice.choice(COLOURS)
+        if extras.get("raw") and i % extras["raw"] == 0:
+            extra["raw"] = RAW_OF[cam[1]]
+        dark = light in ("night", "dusk")
+        out.append((f"{folder}/{name}", at.strftime("%Y:%m:%d %H:%M:%S"), cam,
+                    dice.choice((1600, 3200, 6400) if dark else (100, 200, 400)),
+                    dice.choice((1.8, 2.8, 4.0) if dark else (4.0, 5.6, 8.0, 11.0)),
+                    dice.choice((30, 60, 125) if dark else (250, 500, 1000)),
+                    26 if phone else dice.choice((400, 500) if cam is R6T
+                                                 else (24, 35, 50, 70)), extra))
+    return out
+
+
+def _filed(shoot) -> tuple:
+    return (f"{LIBRARY}/{shoot[0]}", *shoot[1:])
+
+
+def _faults() -> list:
+    """What the shoots above do too tidily: every tool gets something to find."""
+    out = []
+    # Two more bracketed sets, a three and a five, one stop apart
+    for n, (subject, evs) in enumerate((("mosque", (-1, 0, 1)),
+                                        ("skyline", (-2, -1, 0, 1, 2)))):
+        for i, ev in enumerate(evs):
+            out.append((f"{INBOX}/100CANON/IMG_{8000 + n * 10 + i}.JPG",
+                        f"2026:04:12 19:{10 + n * 5}:0{i // 3}", R6, 100, 8.0,
+                        int(250 / 2 ** ev), 24,
+                        {"subject": subject, "light": "dusk", "ev": ev, "mode": 2,
+                         "subsec": f"{(i % 3) * 30 + 10}", "stops": ev,
+                         "pixels": f"set-{n}"}))
+    # A burst: one second, eight frames, nothing bracketed about it
+    for i in range(8):
+        out.append((f"{LIBRARY}/2025/Football/IMG_{8100 + i}.JPG",
+                    f"2025:10:18 19:02:{11 + i // 4}", R6T, 3200, 5.6, 1000, 400,
+                    {"subject": "football", "light": "dusk",
+                     "subsec": f"{(i % 4) * 24 + 5:02d}", "tags": ["sport"]}))
+    # Out of focus, and wrongly exposed in both directions
+    for i, (subject, how) in enumerate((
+            ("bird", {"blur": 9.0}), ("dog", {"blur": 7.5}), ("train", {"blur": 11.0}),
+            ("car", {"blur": 8.0}), ("beach", {"expose": 0.97}),
+            ("snowcabin", {"expose": 0.96}), ("cat", {"expose": -0.98}),
+            ("forest", {"expose": -0.97}))):
+        out.append((f"{INBOX}/IMG_{8200 + i}.JPG", f"2026:03:22 1{i % 8}:40:00", R6,
+                    400, 4.0, 125, 50, {"subject": subject, **how}))
+    # The same photos imported again a year later, under other names
+    for shot in (_frames(_filed(SHOOTS[4]), 2000 + 4 * 40)[:4]):
+        extra = {k: v for k, v in shot[7].items() if k not in ("raw", "label")}
+        # Drawn under the original's own name, which makes it the same picture
+        extra["twin"] = shot[0]
+        out.append((f"{LIBRARY}/2022/To sort/{os.path.basename(shot[0])[:-4]} (1).JPG",
+                    *shot[1:7], extra))
+    # Paper photos somebody scanned: no camera, no date, no place
+    for i, subject in enumerate(("castle", "car", "Sara", "beach", "train")):
+        out.append((f"{LIBRARY}/Scans/scan-{i + 1:03d}.jpg", "", GH4, 0, 0, 0, 0,
+                    {"subject": subject, "light": "grey", "no_exif": True}))
+    return out
+
+
+@functools.lru_cache(maxsize=1)
+def _full() -> tuple:
+    out = list(SHOTS)
+    for i, shoot in enumerate(SHOOTS):
+        out += _frames(_filed(shoot), 2000 + i * 40)
+    for i, shoot in enumerate(HEAPS):
+        out += _frames(shoot, 5000 + i * 40)
+    return tuple(out + _faults())
+
+
+def shots(size: str = "full") -> list:
+    """The rows of one size. Full holds everything in small."""
+    return list(SHOTS) if size == "small" else list(_full())
+
+
+def clips(size: str = "full") -> list:
+    if size == "small":
+        return list(CLIPS)
+    return CLIPS + [
+        (f"{LIBRARY}/2019/Istanbul/P1002990.MP4", "2019:04:13 12:00:00"),
+        (f"{LIBRARY}/2022/Zanzibar/20220212_093000.mp4", "2022:02:12 09:30:00"),
+        (f"{LIBRARY}/2025/Football/MVI_8150.MP4", "2025:10:18 19:05:00"),
+        (f"{INBOX}/100CANON/MVI_8050.MP4", "2026:04:12 19:30:00"),
+        (f"{INBOX}/Phone backup/20260420_181500.mp4", "2026:04:20 18:15:00")]
+
+
 # --------------------------------------------------------------------- counting
 
-def recipe() -> dict:
+def recipe(size: str = "full") -> dict:
     """What a sample library consists of, without building one.
 
     Separate from `build` so that a plan can say exactly what it would write -
     this app's whole promise - without writing anything.
     """
-    raws = [s for s in SHOTS if s[7].get("raw")]
+    rows, films = shots(size), clips(size)
+    raws = [s for s in rows if s[7].get("raw")]
+    sides = [s for s in rows if s[7].get("label")]
+    folders: dict = {}
+    for s in rows:
+        folders.setdefault(os.path.dirname(s[0]), [0, 0, 0])[0] += 1
+    for s in raws:
+        folders.setdefault(_raw_home(s), [0, 0, 0])[1] += 1
+    for c in films:
+        folders.setdefault(os.path.dirname(c[0]), [0, 0, 0])[2] += 1
+    heap = len([s for s in rows if s[0].startswith(INBOX)])
+    if size == "small":
+        faults = ("a bracketed set of three, two pairs of duplicates, two blurry "
+                  "frames, one photo with no EXIF")
+        where = f"{heap} photos in an unsorted heap, from three shoots and two years"
+    else:
+        faults = ("three bracketed sets, a burst, duplicates, blurry frames, "
+                  "photos too bright and too dark, scans with no EXIF")
+        where = (f"{len(rows) - heap} photos filed by year and trip, and {heap} "
+                 f"in an unsorted heap")
     return {
-        "pictures": len(SHOTS),
+        "pictures": len(rows),
         "negatives": len(raws),
-        "clips": len(CLIPS),
-        "files": len(SHOTS) + len(raws) + len(CLIPS) + 1,     # + the marker
-        "folders": sorted({os.path.dirname(s[0]) for s in SHOTS}
-                          | {os.path.dirname(c[0]) for c in CLIPS}
-                          | {_raw_home(s) for s in raws}),
+        "clips": len(films),
+        "sidecars": len(sides),
+        "files": len(rows) + len(raws) + len(films) + len(sides) + 1,  # + marker
+        "folders": sorted(folders),
+        "in": folders,
         "notes": [
-            f"{len([s for s in SHOTS if s[0].startswith(INBOX)])} photos in "
-            f"an unsorted heap, from three shoots and two years",
+            where,
             f"{len(raws)} RAW files, some beside their JPEG and some in a "
             f"mirrored RAW tree",
-            "a bracketed set of three, two pairs of duplicates, two blurry "
-            "frames, one photo with no EXIF",
+            faults,
             "a phone whose clock is two hours fast, with a position that "
             "proves it",
         ],
@@ -185,28 +429,56 @@ def _raw_home(shot) -> str:
 
 # ------------------------------------------------------------------- the picture
 
-def _pixels(seed: str, blur: float = 0.0):
-    """A small, distinct picture with its own name written on it.
+# What the hand-written rows are pictures of. Cycled by position in the table,
+# so neighbours in the heap are never the same thing twice.
+HEAP_OF = ("skyline", "dhow", "mosque", "ferriswheel", "car", "coffee", "cat", "moon")
+TRIP_OF = ("camel", "tent", "dog", "Sara", "Omar", "bird")
 
-    Distinct matters more than pretty: a duplicate check on forty identical
-    grey squares finds forty duplicates and teaches the opposite of the truth.
-    Two of these DO share pixels, on purpose, and they are the only two.
+
+def subject_of(shot) -> str:
+    """What this one is a picture of."""
+    extra, name = shot[7], os.path.basename(shot[0])
+    if extra.get("subject"):
+        return extra["subject"]
+    if "ev" in extra:
+        return "castle"
+    if extra.get("pixels"):
+        return "sunflowers" if extra["pixels"].endswith("a") else "train"
+    if extra.get("no_exif"):
+        return "bicycle"
+    if "Spain" in shot[0]:
+        return "arches" if name.startswith("Alhambra") else "castle"
+    if "Corniche" in shot[0]:
+        return ("skyline", "dhow", "beach")[int(name[-5]) % 3]
+    digits = int("".join(c for c in os.path.splitext(name)[0] if c.isdigit()) or 0)
+    of = HEAP_OF if name.startswith("P1") else TRIP_OF
+    return of[digits % len(of)]
+
+
+def _pixels(shot):
+    """The picture itself, with what it is and which frame written under it.
+
+    Two frames with the same `pixels` are the same picture, on purpose - and
+    only those, because a duplicate check that finds forty copies in a library
+    of forty different photos teaches the opposite of the truth.
     """
-    from PIL import Image, ImageDraw, ImageFilter
-    h = sum((i + 1) * ord(c) for i, c in enumerate(seed)) % 3600
-    im = Image.new("RGB", (320, 240))
-    px = im.load()
-    for y in range(240):
-        for x in range(320):
-            px[x, y] = ((h + x * 3 // 2) % 256,
-                        (h * 3 + y * 2) % 256,
-                        (h * 7 + (x + y)) % 256)
-    draw = ImageDraw.Draw(im)
-    draw.rectangle((0, 196, 320, 240), fill=(16, 16, 20))
-    draw.text((10, 206), f"SAMPLE  {seed[:30]}", fill=(235, 235, 240))
-    if blur:
-        im = im.filter(ImageFilter.GaussianBlur(blur))
-    return im
+    extra = shot[7]
+    subject = subject_of(shot)
+    of = extra.get("twin") or shot[0]
+    frame = os.path.splitext(os.path.basename(of))[0]
+    same = extra.get("pixels")
+    if same:
+        # The caption is part of the picture, so copies share one too
+        frame = same if not extra.get("stops") else frame
+    light = extra.get("light")
+    if not light:
+        hour = int(shot[1][11:13]) if shot[1] else 12
+        light = ("morning" if hour < 8 else "day" if hour < 17
+                 else "dusk" if hour < 19 else "night")
+    return demoart.draw(subject, same or of,
+                        f"{demoart.name_of(subject)}   {frame}", light,
+                        blur=extra.get("blur", 0.0), expose=extra.get("expose", 0.0),
+                        stops=extra.get("stops", extra.get("ev", 0)))
 
 
 def _exif(shot):
@@ -220,6 +492,9 @@ def _exif(shot):
     ex[0x0132] = when
     if extra.get("stars"):
         ex[0x4746] = int(extra["stars"])
+    if extra.get("tags"):
+        # Where Explorer and most phone galleries keep them: UTF-16, semicolons
+        ex[0x9C9E] = (";".join(extra["tags"]) + "\0").encode("utf-16-le")
     sub = ex.get_ifd(0x8769)
     sub[0x9003] = when
     if lens:
@@ -454,7 +729,7 @@ def present(root: str) -> dict:
     return {"there": True, "ours": built(root), "files": n}
 
 
-def build(root: str, progress=None) -> dict:
+def build(root: str, progress=None, size: str = "full") -> dict:
     """Write the sample library. Returns what it wrote, and what it could not.
 
     Never overwrites: a file already there is counted as left alone. Building
@@ -462,7 +737,14 @@ def build(root: str, progress=None) -> dict:
     is the behaviour somebody who pressed the button twice deserves.
     """
     made, kept, failed = [], [], []
+    why = buildable(root)
+    if why:
+        return {"made": [], "kept": [], "failed": [f"{root}: {why}"], "root": root}
     os.makedirs(root, exist_ok=True)
+    # A Recycle Bin of its own, so deleting can be practised too. The app never
+    # makes one on a real share, where nothing would empty it; this one goes
+    # when the sample does.
+    os.makedirs(os.path.join(root, "#recycle"), exist_ok=True)
     # Counted like everything else. It is one of the files the recipe promises,
     # and leaving it out made a clean build report "42 written, 1 unchanged" -
     # one unexplained file, which is exactly the kind of small wrongness that
@@ -472,8 +754,9 @@ def build(root: str, progress=None) -> dict:
         fh.write("Built by Gallery Manager as a sample library to practise on.\n"
                  "Removing this file stops the app from being willing to "
                  "delete the folder for you.\n")
-    total = len(SHOTS) + len(CLIPS)
-    for i, shot in enumerate(SHOTS):
+    rows, films = shots(size), clips(size)
+    total = len(rows) + len(films)
+    for i, shot in enumerate(rows):
         if progress:
             progress(i, total, shot[0])
         path = os.path.join(root, *shot[0].split("/"))
@@ -481,9 +764,9 @@ def build(root: str, progress=None) -> dict:
             _write_shot(root, shot, path, made, kept)
         except Exception as exc:                       # noqa: BLE001
             failed.append(f"{shot[0]}: {exc}")
-    for j, (rel, when) in enumerate(CLIPS):
+    for j, (rel, when) in enumerate(films):
         if progress:
-            progress(len(SHOTS) + j, total, rel)
+            progress(len(rows) + j, total, rel)
         path = os.path.join(root, *rel.split("/"))
         try:
             if os.path.exists(path):
@@ -491,7 +774,9 @@ def build(root: str, progress=None) -> dict:
                 continue
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as fh:
-                fh.write(clip_bytes(when))
+                # A `free` box is MP4's own way of saying "skip this"
+                fh.write(clip_bytes(when) + struct.pack(">I", len(SIGNATURE) + 8)
+                         + b"free" + SIGNATURE)
             made.append(rel)
         except Exception as exc:                       # noqa: BLE001
             failed.append(f"{rel}: {exc}")
@@ -503,15 +788,16 @@ def _write_shot(root: str, shot, path: str, made: list, kept: list) -> None:
     rel = shot[0]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if not os.path.exists(path):
-        im = _pixels(extra.get("pixels") or os.path.basename(rel),
-                     extra.get("blur", 0.0))
+        im = _pixels(shot)
         if extra.get("no_exif"):
-            im.save(path, quality=88)
+            im.save(path, quality=88, comment=SIGNATURE)
         else:
-            im.save(path, quality=88, exif=_exif(shot))
+            im.save(path, quality=88, exif=_exif(shot), comment=SIGNATURE)
         made.append(rel)
     else:
         kept.append(rel)
+    if extra.get("label"):
+        _write_sidecar(rel, path, extra, made, kept)
     suffix = extra.get("raw")
     if not suffix:
         return
@@ -527,8 +813,94 @@ def _write_shot(root: str, shot, path: str, made: list, kept: list) -> None:
     # is inside it.
     # `format` named outright: Pillow picks it from the extension, and .RW2 is
     # not an extension it knows how to write.
-    _pixels("neg " + stem).save(raw_path, format="JPEG", quality=80)
+    _pixels(shot).save(raw_path, format="JPEG", quality=80,
+                       comment=SIGNATURE)
     made.append(raw_rel)
+
+
+def _write_sidecar(rel: str, path: str, extra: dict, made: list, kept: list) -> None:
+    """A colour label, in the .xmp Lightroom would have left beside the photo.
+
+    Written out here rather than with `core/sidecar.py`, for the same reason the
+    EXIF is Pillow's: the sample should not be made by the code it exercises.
+    """
+    side, side_rel = (os.path.splitext(p)[0] + ".xmp" for p in (path, rel))
+    if os.path.exists(side):
+        kept.append(side_rel)
+        return
+    stars = f' xmp:Rating="{extra["stars"]}"' if extra.get("stars") else ""
+    with open(side, "w", encoding="utf-8") as fh:
+        fh.write('<x:xmpmeta xmlns:x="adobe:ns:meta/">\n'
+                 ' <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
+                 '  <rdf:Description rdf:about=""\n'
+                 '    xmlns:xmp="http://ns.adobe.com/xap/1.0/"\n'
+                 f'    xmp:Label="{extra["label"]}"{stars}>\n'
+                 '  </rdf:Description>\n </rdf:RDF>\n</x:xmpmeta>\n')
+    made.append(side_rel)
+
+
+def _signed(path: str) -> bool:
+    """Does this file carry the mark every sample file is written with?
+
+    Inside the file rather than a list of paths, because the whole point of a
+    sample is to sort, rename and cull it: a day later nothing is where it was
+    built, and the mark has gone along with each file.
+    """
+    try:
+        if os.path.islink(path):
+            return False
+        with open(path, "rb") as fh:
+            return SIGNATURE in fh.read(4_000_000)
+    except OSError:
+        return False
+
+
+def sort_out(root: str) -> dict:
+    """{"ours": [...], "theirs": [...]}: what removal may delete, and may not.
+
+    Anything not recognised is somebody's. That is the wrong answer for the odd
+    leftover and the right one for a wedding: a stray file costs a second, and
+    a photo deleted under "nothing of yours is in it" cannot be put back.
+    """
+    ours, theirs, plain = [], [], []
+    for here, _dirs, names in os.walk(root):
+        for name in names:
+            path = os.path.join(here, name)
+            if name == MARK and here == root or name in LITTER or "@eaDir" in here:
+                ours.append(path)
+            elif _signed(path):
+                ours.append(path)
+            else:
+                plain.append(path)
+    # A sidecar has no room for the mark, so it goes with its photo: the same
+    # name, in the same folder, and nobody else's photo there under that name.
+    beside = {os.path.splitext(p)[0].lower() for p in ours}
+    taken = {os.path.splitext(p)[0].lower() for p in plain
+             if not p.lower().endswith(".xmp")}
+    for path in plain:
+        stem = os.path.splitext(path)[0].lower()
+        mine = (path.lower().endswith(".xmp") and stem in beside
+                and stem not in taken)
+        (ours if mine else theirs).append(path)
+    return {"ours": ours, "theirs": theirs}
+
+
+def buildable(root: str) -> str:
+    """"" when a sample can be built here, otherwise the reason it cannot.
+
+    A folder that already holds something is refused. The sample used to be
+    built in amongst whatever was there, and removing it then removed the lot.
+    """
+    if os.path.isfile(root):
+        return "That is a file, not a folder."
+    if os.path.isdir(root) and not built(root):
+        try:
+            if [n for n in os.listdir(root) if n not in LITTER and n != "@eaDir"]:
+                return ("That folder already has something in it. Choose an empty "
+                        "folder, or type the name of a new one after it.")
+        except OSError as exc:
+            return f"That folder cannot be read: {exc.strerror or exc}"
+    return ""
 
 
 def removable(root: str) -> str:
@@ -542,11 +914,28 @@ def removable(root: str) -> str:
 
 
 def remove(root: str) -> dict:
-    """Delete a sample library, and only a sample library."""
+    """Delete the sample's own files, and the folders that leaves empty.
+
+    Never the folder as a whole: anything in it the build did not write stays
+    exactly where it is, and is named in `left`.
+    """
     why = removable(root)
     if why:
-        return {"gone": 0, "why": why}
-    import shutil
-    n = sum(len(names) for _here, _dirs, names in os.walk(root))
-    shutil.rmtree(root)
-    return {"gone": n, "why": ""}
+        return {"gone": 0, "left": [], "failed": [], "why": why}
+    what = sort_out(root)
+    gone, failed = 0, []
+    # The marker last, so a removal cut short can be asked for again
+    for path in sorted(what["ours"], key=lambda p: p == os.path.join(root, MARK)):
+        try:
+            if failed and os.path.basename(path) == MARK:
+                continue
+            os.remove(path)
+            gone += 1
+        except OSError as exc:
+            failed.append(f"{path}: {exc.strerror or exc}")
+    for here, _dirs, _names_ in os.walk(root, topdown=False):
+        try:
+            os.rmdir(here)              # refuses a folder with anything in it
+        except OSError:
+            pass
+    return {"gone": gone, "left": what["theirs"], "failed": failed, "why": ""}

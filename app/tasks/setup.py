@@ -38,7 +38,7 @@ def _colours():
     return _l.defined()
 
 # The settings this tab owns, and the option each one is edited by.
-FIELDS = ["library", "raw", "previews", "video",
+FIELDS = ["library", "raw", "previews", "video", "also_allowed",
          "bracket_group", "bracket_gap", "bracket_min_set", "bracket_max_set",
          "bracket_probable",
          "preview_profile", "preview_long_edge", "preview_quality",
@@ -122,27 +122,20 @@ def plan(opts) -> Plan:
     # everything else on a narrow screen. It belongs here: a restriction set by
     # whoever started the app is a fact you go LOOKING for, not one you read
     # four hundred times.
-    from app import server as _srv
-    fenced = list(getattr(_srv, "ALLOWED_ROOTS", []) or [])
-    # A PC program with no ALLOWED_ROOTS is fenced to the boxes on this tab,
-    # as they are about to be saved (app.server.fence).
-    from core import desktop as _desk
-    by_setup = not fenced and _desk.as_program()
+    # With no ALLOWED_ROOTS it is the boxes on this tab, as they are about to
+    # be saved.
+    from app import fence as _fence
+    fenced = list(_fence.ALLOWED_ROOTS)
 
     p.stats = [
         ("Settings changed", f"{changes:,}"),
         ("Folders this copy may touch",
          "   ".join(fenced) if fenced else
-         "the folders above, and Also allowed" if by_setup else
-         "anywhere on this machine"),
+         "the folders above, and Also allowed"),
         ("Bracket grouping", "on" if opts["bracket_group"] else "off"),
         ("Previews", f"{edge}px at quality {quality}"),
         ("Settings file", saved.path),
     ]
-    if not fenced and not by_setup:
-        p.notes.append("No folder restriction is set, so every path on this "
-                       "machine is reachable. Set ALLOWED_ROOTS where the app "
-                       "is started to fence it in.")
     # Who this app writes as, said where it will be seen.
     #
     # The one fault in this app that reports itself as nothing at all: every
@@ -226,12 +219,12 @@ register(Task(
                help="The top folder for videos, shaped like the library. "
                     "Videos are large and many tools skip them, so keeping "
                     "them apart helps. Blank until you want it."),
-        # Only drawn on a PC (app.server.PC_ONLY_OPTIONS): there the trees above
-        # are the fence, and a file the app needs from elsewhere - a GeoNames
+        # Not drawn where ALLOWED_ROOTS is set (app.server.SETUP_FENCE_OPTIONS):
+        # without it the trees above are the fence, and a file the app needs from elsewhere - a GeoNames
         # download, an export folder - has to be let in by name.
         Folders("also_allowed", "Also allowed", default="",
                 setting="also_allowed", group="Trees",
-                help="Extra folders this PC may reach. The app reaches only "
+                help="Extra folders this app may reach. The app reaches only "
                      "the trees above and these, so nothing else on the disk "
                      "can be opened or downloaded from another device. Add a "
                      "folder here to use files from it: a GeoNames download, "

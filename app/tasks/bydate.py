@@ -59,7 +59,7 @@ from core import settings as _S
 from core.pairs import build_index, find_partner
 from core.paths import (common_root, companions, developed_beside,
                         developed_name, developed_target, ensure_folder, mirror,
-                        relative_under, safe_target, skip_folder,
+                        number_together, relative_under, skip_folder,
                         tidy_empty_folders, roots_of, under, without_nested)
 from core.photo import VIDEO_COMPANION_EXTS, is_picture, kind, read_capture
 from core.store import store_path
@@ -456,7 +456,8 @@ def plan(opts, progress=None) -> Plan:
                 _move(p, m.jpeg,
                       os.path.join(mirror(home, anchor, raw_root),
                                    os.path.basename(m.jpeg)),
-                      f"the RAW file of {os.path.basename(path)}", claimed)
+                      f"the RAW file of {os.path.basename(path)}", claimed,
+                      _shot(path))
         if k != "raw" and prev_root and os.path.isdir(prev_root):
             was = mirror(path, anchor, prev_root)
             if os.path.isfile(was):
@@ -464,7 +465,8 @@ def plan(opts, progress=None) -> Plan:
                 _move(p, was,
                       os.path.join(mirror(home, anchor, prev_root),
                                    os.path.basename(was)),
-                      f"the preview of {os.path.basename(path)}", claimed)
+                      f"the preview of {os.path.basename(path)}", claimed,
+                      _shot(path))
 
     # ---- the negatives that were sitting in the library
     #
@@ -478,7 +480,8 @@ def plan(opts, progress=None) -> Plan:
             continue
         raws += 1
         _move(p, raw_path, os.path.join(home, os.path.basename(raw_path)),
-              f"the RAW file of {os.path.basename(mate)}", claimed)
+              f"the RAW file of {os.path.basename(mate)}", claimed,
+              _shot(mate))
 
     # ---- finished exports with nothing left to follow
     #
@@ -562,7 +565,13 @@ def plan(opts, progress=None) -> Plan:
         _move(p, path, os.path.join(home, os.path.basename(path)), why)
         for side in _clip_companions(path, files):
             _move(p, side, os.path.join(home, os.path.basename(side)),
-                  f"travels with {os.path.basename(path)}")
+                  f"travels with {os.path.basename(path)}", shot=_shot(path))
+
+    numbered = _number_shots(p)
+    if numbered:
+        p.notes.append(f"{numbered:,} file(s) get a number because the name is "
+                       f"taken where they are going. A photo, its sidecar and "
+                       f"its RAW file always get the same one.")
 
     p.columns = ["File", "Taken", "Where it was"]
     p.stats = [
@@ -760,7 +769,54 @@ def _clip_companions(path: str, everything) -> list:
     return out
 
 
-def _move(p: Plan, source: str, target: str, why: str, claimed=None) -> None:
+def _shot(path: str) -> str:
+    """Files with one name in one folder are one shot, and move as one."""
+    return os.path.normcase(os.path.splitext(os.path.abspath(path))[0])
+
+
+def _number_shots(p: Plan) -> int:
+    """Give every file of a shot the same number when a name is taken.
+
+    Decided here, over the whole list, so the plan shows the names the files
+    will really have. The rows are put in shot order, which is what lets `apply`
+    check each shot's names once more just before it moves.
+    """
+    shots: dict = {}
+    seen = set()
+    for row in p.rows:
+        # A JPEG and a RAW side by side share one sidecar; it moves once.
+        one = os.path.normcase(os.path.abspath(row.data["from"]))
+        if one in seen:
+            continue
+        seen.add(one)
+        shots.setdefault(row.data["shot"], []).append(row)
+    claimed: set = set()
+    leaving: set = set()
+    numbered = 0
+    p.rows = []
+    for rows in shots.values():
+        lands = number_together([(r.data["from"], r.data["to"]) for r in rows],
+                                claimed, leaving)
+        for row, target in zip(rows, lands):
+            if target != row.data["to"]:
+                numbered += 1
+                row.data["to"] = row.target = target
+                row.detail += (f", as {os.path.basename(target)}: that name "
+                               f"is taken there")
+            leaving.add(os.path.normcase(os.path.abspath(row.data["from"])))
+        p.rows += rows
+    return numbered
+
+
+def _move(p: Plan, source: str, target: str, why: str, claimed=None,
+          shot: str = "") -> None:
+    began = len(p.rows)
+    _add_moves(p, source, target, why, claimed)
+    for row in p.rows[began:]:
+        row.data["shot"] = shot or _shot(source)
+
+
+def _add_moves(p: Plan, source: str, target: str, why: str, claimed=None) -> None:
     size = 0
     try:
         size = os.path.getsize(source)
@@ -816,12 +872,22 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         return result
 
     touched: set = set()
+    shots: dict = {}
+    for row in plan.rows:
+        shots.setdefault(row.data.get("shot") or row.data["from"], []).append(row)
+    lands: dict = {}
     for i, row in enumerate(plan.rows, 1):
         if cancelled and cancelled():
             result.cancelled = True
             break
         status = "OK"
-        src, dst = row.data["from"], row.data["to"]
+        shot = row.data.get("shot") or row.data["from"]
+        if shot not in lands:
+            # Once more, now: a file may have arrived since the list was made.
+            rows = shots[shot]
+            lands[shot] = dict(zip((r.data["from"] for r in rows), number_together(
+                [(r.data["from"], r.data["to"]) for r in rows])))
+        src, dst = row.data["from"], lands[shot][row.data["from"]]
         try:
             if not os.path.isfile(src):
                 raise FileNotFoundError("it is no longer there")

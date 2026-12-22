@@ -322,7 +322,9 @@ the container can actually see, so if your home folder is not in it, that is the
 answer.
 
 **"That is outside the folders this is allowed to touch."** `ALLOWED_ROOTS` and
-the volume must be the same path. The browser will still *show* you folders
+the volume must be the same path. Without `ALLOWED_ROOTS`, the limit is the
+folders chosen in Setup, plus any under **Setup ▸ Also allowed**. The same limit
+holds for flows and for a scheduled command. The browser will still *show* you folders
 outside it - looking is not touching - and marks them, but a task refuses them.
 
 **`sh: /app/nas/start.sh: No such file`.** Step 2 went one level too deep.

@@ -105,7 +105,8 @@ somewhere else, such as a GeoNames download or a folder to export into, needs
 its folder added under **Setup ▸ Also allowed**. The folder boxes in Setup can
 be changed from this PC at any time, and from another device only once a
 password is set. Setting `ALLOWED_ROOTS` before starting the app replaces all
-of this with the folders it names.
+of this with the folders it names. The command line and flows keep to the same
+folders.
 
 Lost the password? Quit the app, remove `access.json` from
 `%LOCALAPPDATA%\PhotoManager` (its `PM_DATA` folder), or set `PM_PASSWORD` to a
