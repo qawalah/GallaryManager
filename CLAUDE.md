@@ -299,7 +299,7 @@ What a full port touches:
 | Change-detection cache | `core/facts.py`, `core/jpegseg.py` key on size + mtime_ns + inode | `st_ino` can be 0 or unstable on SMB drives; needs testing |
 | Scheduling | app's own thread, or DSM Task Scheduler running `python -m app.cli automation --which <flow> --apply` (an unknown flow or option exits 2 and runs nothing) | Windows Task Scheduler (`schtasks`) running the same command |
 | Hidden/system folders | skips `@eaDir`, `#recycle`, Linux root folders (`SYSTEM_FOLDERS`, `app/server.py`) | add `$RECYCLE.BIN`, `System Volume Information`, `Windows`, `Program Files` |
-| File locks | `os.replace` succeeds on an open file | raises `PermissionError` while another program has the file open; photo rewrites retry through `core/replace.py` (sidecars are still written in place) |
+| File locks | `os.replace` succeeds on an open file | raises `PermissionError` while another program has the file open; photo rewrites retry through `core/replace.py` |
 | Install | `python:3.12-slim` image, code mounted read-only | needs Python on PATH; later a bundled Python or installer |
 | Network | container on the host network, port 8842 | Defender firewall prompt on first run; `core/discovery.py` answers LAN discovery |
 | Paths | one mount at the NAS path (`/volume1/homes/...`) | drive letters and UNC paths; `core/paths.py` does all path arithmetic, test it with `C:\` and `\\server\share` |

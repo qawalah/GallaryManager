@@ -3,7 +3,7 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
-## Unreleased
+## 4.0.5 - 2026-12-22
 
 Every remaining high bug of the December audit.
 

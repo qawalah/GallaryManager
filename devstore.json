@@ -5,7 +5,7 @@
   "type": "gui",
   "language": "python",
   "entry": "windows/PhotoManager.pyw",
-  "version": "4.0.4",
+  "version": "4.0.5",
   "icon": "store/icon.png",
   "data": ["app/web"],
   "prepare": "windows/devstore-prepare.ps1",
