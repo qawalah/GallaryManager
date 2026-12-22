@@ -1,0 +1,173 @@
+package com.photomanager.client.phone
+
+import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.photomanager.client.data.Api
+import com.photomanager.client.data.Backup
+import com.photomanager.client.data.BackupProgress
+import com.photomanager.client.data.BackupResult
+import com.photomanager.client.data.Ledger
+import com.photomanager.client.data.Link
+import com.photomanager.client.data.LocalFile
+import com.photomanager.client.data.Servers
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** The two things that are sent, each to a folder of its own. */
+enum class What(val words: String) { PHONE("Phone backup"), INBOX("Camera inbox") }
+
+data class Sending(val what: What? = null, val progress: BackupProgress = BackupProgress(),
+                   /** How the last one ended, per kind, until the next starts. */
+                   val said: Map<What, String> = emptyMap())
+
+/**
+ * Sending photos to a server, in the background.
+ *
+ * Android's own scheduler runs it, so it survives the app being closed, waits
+ * for the Wi-Fi it was told to wait for, and picks up after a restart. What was
+ * sent is written down file by file, so being stopped anywhere costs one file.
+ */
+class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+
+    override suspend fun doWork(): Result {
+        val what = What.entries.firstOrNull { it.name == inputData.getString("what") } ?: What.PHONE
+        val byHand = inputData.getBoolean("by_hand", false)
+        val r = turn.withLock {
+            _sending.value = _sending.value.copy(what = what, progress = BackupProgress(),
+                                                 said = _sending.value.said - what)
+            var words = "Stopped."
+            try {
+                val got = send(what, byHand)
+                words = say(got)
+                got
+            } finally {
+                _sending.value = _sending.value.copy(what = null, said = _sending.value.said + (what to words))
+            }
+        }
+        // By hand, a server out of reach is said now. By itself, it is ordinary
+        // - the phone is out - and the next hour will do.
+        return if (r.offline && !byHand && what == What.INBOX && runAttemptCount < 5) Result.retry()
+               else Result.success()
+    }
+
+    private fun say(r: BackupResult): String {
+        val bits = ArrayList<String>()
+        if (r.sent > 0) bits += "${r.sent} sent"
+        if (r.already > 0) bits += "${r.already} there already"
+        if (r.failed.isNotEmpty()) bits += "${r.failed.size} not sent (${r.failed.first().first}: ${r.failed.first().second})"
+        if (r.stopped.isNotBlank() && r.failed.none { it.second == r.stopped }) bits += r.stopped
+        return if (bits.isEmpty()) "Everything is on the server." else bits.joinToString(". ").trimEnd('.') + "."
+    }
+
+    private suspend fun send(what: What, byHand: Boolean): BackupResult = withContext(Dispatchers.IO) {
+        val app = applicationContext
+        fun no(why: String) = BackupResult(0, 0, emptyList(), why)
+        if (!Storage.allowed(app)) return@withContext no("Photo Manager may not see the photos on this phone.")
+        val set = TransferStore(app).now()
+        val target = Servers(app).all.first().firstOrNull { it.id == set.server && !it.local }
+        val into = if (what == What.PHONE) set.backupInto else set.inboxInto
+        if (target == null || into.isBlank()) return@withContext no("Choose where to send them first.")
+        val files = Backup.due(files(what, set), ledger(app), place(set, what))
+        if (files.isEmpty()) return@withContext BackupResult(0, 0, emptyList())
+
+        val http = Api.http()
+        val link = Link(http)
+        link.follow(target)
+        if (link.again() == null)
+            return@withContext BackupResult(0, 0, emptyList(), "${target.name} did not answer.", offline = true)
+        // Only once there is something to do and somewhere to do it: a
+        // notification every hour to say nothing happened is one people turn off.
+        try { setForeground(info("Sending ${files.size} to ${target.name}", 0, files.size)) }
+        catch (e: Exception) { }                 // in the background, not always allowed
+        var told = 0L
+        Backup.send(Api(target, http, link), into, place(set, what), files, ledger(app),
+                    stopped = { isStopped || stop }) { p ->
+            _sending.value = _sending.value.copy(progress = p)
+            if (System.currentTimeMillis() - told > 1500) {
+                told = System.currentTimeMillis()
+                try { setForeground(info("Sending to ${target.name}", p.done, p.total)) } catch (e: Exception) { }
+            }
+        }.also { stop = false }
+    }
+
+    override suspend fun getForegroundInfo() = info("Sending photos", 0, 0)
+
+    private fun info(words: String, done: Int, total: Int): ForegroundInfo {
+        val n = Notices.quiet(applicationContext, words, if (total > 0) "$done of $total" else "", done, total)
+        return if (Build.VERSION.SDK_INT >= 29)
+            ForegroundInfo(Notices.SENDING, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        else ForegroundInfo(Notices.SENDING, n)
+    }
+
+    companion object {
+        private val _sending = MutableStateFlow(Sending())
+        val sending: StateFlow<Sending> = _sending.asStateFlow()
+        private val turn = Mutex()
+        @Volatile private var stop = false
+        private var book: Ledger? = null
+
+        /** One for the whole app: two would each miss what the other wrote. */
+        @Synchronized fun ledger(context: Context): Ledger =
+            book ?: Ledger(File(context.applicationContext.filesDir, "sent.jsonl")).also { book = it }
+
+        fun place(set: TransferSettings, what: What) =
+            set.server + "|" + if (what == What.PHONE) set.backupInto else set.inboxInto
+
+        /** The folders to back up: the ones chosen, or the camera roll. */
+        fun folders(set: TransferSettings): List<File> =
+            set.folders.map(::File).ifEmpty { listOf(Storage.camera) }.filter { it.isDirectory }
+
+        fun files(what: What, set: TransferSettings): List<LocalFile> =
+            if (what == What.INBOX)
+                if (Storage.inbox.isDirectory) Backup.scan(listOf(Storage.inbox), Storage.inbox) else emptyList()
+            // The camera's photos have a folder of their own on the server.
+            else Backup.scan(folders(set), Storage.main)
+                .filterNot { it.file.startsWith(Storage.inbox) }
+
+        fun stop() { if (_sending.value.what != null) stop = true }
+
+        fun now(context: Context, what: What, byHand: Boolean) {
+            val ask = OneTimeWorkRequestBuilder<BackupWorker>()
+                .setInputData(workDataOf("what" to what.name, "by_hand" to byHand))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(
+                    if (byHand) NetworkType.CONNECTED else NetworkType.UNMETERED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 60, TimeUnit.SECONDS).build()
+            // One more behind the one running, for what arrived meanwhile.
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "send-$what-$byHand", ExistingWorkPolicy.APPEND_OR_REPLACE, ask)
+        }
+
+        fun schedule(context: Context, set: TransferSettings) {
+            val w = WorkManager.getInstance(context)
+            if (!set.auto) { w.cancelUniqueWork("backup"); return }
+            w.enqueueUniquePeriodicWork("backup", ExistingPeriodicWorkPolicy.UPDATE,
+                PeriodicWorkRequestBuilder<BackupWorker>(1, TimeUnit.HOURS)
+                    .setInputData(workDataOf("what" to What.PHONE.name))
+                    .setConstraints(Constraints.Builder()
+                        .setRequiredNetworkType(if (set.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                        .setRequiresCharging(set.chargingOnly).build())
+                    .build())
+        }
+    }
+}

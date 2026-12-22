@@ -87,7 +87,7 @@ class FtpServer(
 
     fun stop() {
         door?.quietly(); door = null
-        open.toList().forEach { it.quietly() }
+        open.forEach { it.quietly() }
     }
 
     // ------------------------------------------------------------- one camera

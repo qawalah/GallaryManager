@@ -1,5 +1,5 @@
 # The Android client (android/): build, unit tests and lint on every push or
-# pull request that touches it. Releases are not made here; release.yml
+# pull request that touches it or the server code built into it. Releases are not made here; release.yml
 # publishes a signed APK through DevStore when versionCode goes up.
 name: Android
 
@@ -7,10 +7,16 @@ on:
   push:
     paths:
       - "android/**"
+      # The phone runs these inside the app.
+      - "app/**"
+      - "core/**"
       - ".github/workflows/android.yml"
   pull_request:
     paths:
       - "android/**"
+      # The phone runs these inside the app.
+      - "app/**"
+      - "core/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
@@ -30,6 +36,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      # Chaquopy compiles the server for the phone with the same Python it ships.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
 
       - uses: gradle/actions/setup-gradle@v4
 

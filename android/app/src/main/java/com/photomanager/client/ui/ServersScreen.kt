@@ -68,6 +68,8 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     var word by remember { mutableStateOf("") }
     var askingFor by remember { mutableStateOf<Found?>(null) }
 
+    val phone = rememberPhotoAccess({ model.say(it) }) { model.openPhone() }
+
     LazyColumn(modifier.fillMaxWidth(),
                contentPadding = PaddingValues(16.dp),
                verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -82,14 +84,34 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             }
         }
 
-        if (known.isEmpty()) item {
+        if (known.none { !it.local }) item {
             Text("Nothing yet. Let it look on this network, or type the address " +
                  "of the NAS or the PC.",
                  style = MaterialTheme.typography.bodyMedium,
                  color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        items(known, key = { it.id }) { s ->
+        item {
+            // One of the libraries like any other, so it sits at the top of the
+            // list of them - and it is the one that needs no address.
+            val here = known.firstOrNull { it.local }
+            Card(Modifier.fillMaxWidth().clickable(enabled = !busy) { phone() }) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (here != null && here.id == current?.id) {
+                        Icon(Icons.Filled.CheckCircle, contentDescription = "showing now",
+                             tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("This phone", style = MaterialTheme.typography.titleMedium)
+                        Line("Rate, tag and sort the photos on this phone. No server needed.")
+                    }
+                    if (busy) CircularProgressIndicator(Modifier.height(18.dp).width(18.dp), strokeWidth = 2.dp)
+                }
+            }
+        }
+
+        items(known.filterNot { it.local }, key = { it.id }) { s ->
             ServerRow(
                 server = s,
                 current = s.id == current?.id,
@@ -190,6 +212,11 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                    modifier = Modifier.padding(top = 8.dp)) {
                 Text(if (busy) "Asking…" else "Connect")
             }
+        }
+
+        item {
+            Line("App ${com.photomanager.client.BuildConfig.VERSION_NAME}" +
+                 (current?.release?.takeIf { it.isNotBlank() }?.let { "  ·  server $it" } ?: ""))
         }
     }
 }

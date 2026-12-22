@@ -11,7 +11,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-private val Context.store by preferencesDataStore(name = "photomanager")
+internal val Context.store by preferencesDataStore(name = "photomanager")
 
 @Serializable
 private data class SavedServer(
@@ -26,6 +26,7 @@ private data class SavedServer(
     val release: String = "",
     val can: List<String> = emptyList(),
     val seen: Long = 0L,
+    val local: Boolean = false,
 )
 
 @Serializable
@@ -70,14 +71,14 @@ class Servers(private val context: Context) {
         id = s.id, name = s.name, url = s.url, addresses = s.addresses,
         password = s.password,
         username = s.username, platform = s.platform, locked = s.locked,
-        release = s.release, can = s.can.toSet(), seen = s.seen,
+        release = s.release, can = s.can.toSet(), seen = s.seen, local = s.local,
     )
 
     private fun into(s: Server) = SavedServer(
         id = s.id, name = s.name, url = s.url, addresses = s.ways,
         password = s.password,
         username = s.username, platform = s.platform, locked = s.locked,
-        release = s.release, can = s.can.toList(), seen = s.seen,
+        release = s.release, can = s.can.toList(), seen = s.seen, local = s.local,
     )
 
     private suspend fun change(how: (Saved) -> Saved) {
@@ -112,6 +113,20 @@ class Servers(private val context: Context) {
         saved.copy(
             servers = saved.servers.filterNot { it.id == server.id } + row,
             current = if (andShow || saved.current.isEmpty()) server.id else saved.current,
+        )
+    }
+
+    /**
+     * "This phone", as it is since it started: a new port and a new password
+     * each time. Replaced whole, because yesterday's port may belong to another
+     * app today, and this row must never offer it.
+     */
+    suspend fun rememberPhone(server: Server, andShow: Boolean) = change { saved ->
+        val had = saved.servers.firstOrNull { it.local }
+        saved.copy(
+            servers = listOf(into(server)) + saved.servers.filterNot { it.local || it.id == server.id },
+            current = if (andShow || saved.current.isEmpty() || saved.current == had?.id) server.id
+                      else saved.current,
         )
     }
 

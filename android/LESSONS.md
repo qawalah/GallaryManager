@@ -16,3 +16,14 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
 - **The password goes only to a host that proved, this session, that it is the saved server** (`Link.proven`,
   `PasswordGateTest`). A saved address proves nothing. (2026-12-22)
 - **Only GET requests are retried.** A re-sent delete destroys its undo. (2026-12-22) → DevStore
+- **Check that the test setup can pass before believing a failure in it, and run the old version against it too.**
+  `ScreensTest` failed on every screen, old and new alike, because its wait never ran the main thread's queue; the
+  screens were fine. (2026-12-22) → DevStore
+- **Declare a view model's fields above its `init`.** A collector started there can run before the constructor ends
+  and finds the later ones null: the app would have crashed at every start. (2026-12-22) → DevStore
+- **Tell OkHttp to close when the server speaks HTTP/1.0.** It kept the dead connection and the next request failed as
+  "could not reach". (2026-12-22)
+- **Ask for `ACCESS_MEDIA_LOCATION` before reading any photo.** Without it Android hands out files with the location
+  blanked and says nothing; a backup or a rewrite would lose it for good. (2026-12-22) → DevStore
+- **An answer that starts a job is not the answer.** Search read `/api/plan`'s job id as its result and always found
+  nothing. (2026-12-22)

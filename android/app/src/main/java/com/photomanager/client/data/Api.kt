@@ -276,6 +276,27 @@ class Api(
     suspend fun makeFolder(into: String, name: String): JsonObject =
         postJson("/api/files", """{"do":"mkdir","into":${q(into)},"name":${q(name)}}""")
 
+    /**
+     * Into the server's own page: its address, and the cookie it gives a
+     * browser that signs in. The password itself never reaches the browser.
+     * (address, cookie or "", origin)
+     */
+    suspend fun signIn(): Triple<String, String, String> = withContext(Dispatchers.IO) {
+        val base = where()
+        val to = build(base, "/api/login")
+        val origin = Link.origin(to)
+        if (server.password.isEmpty()) return@withContext Triple(base, "", origin)
+        if (!link.proven(to)) throw ApiError("Could not reach ${server.name}.")
+        val body = """{"password":${q(server.password)},"remember":false}"""
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        val answer = try { client.newCall(Request.Builder().url(to).post(body).build()).execute() }
+                     catch (e: IOException) { throw ApiError("Could not reach ${server.name}.") }
+        answer.use {
+            if (!it.isSuccessful) throw ApiError("${server.name} did not accept its password.", it.code, true)
+            Triple(base, it.header("Set-Cookie").orEmpty(), origin)
+        }
+    }
+
     // --------------------------------------------------------- backing up
 
     /** Which of these are there already: place under [into] -> fingerprint. */

@@ -25,13 +25,14 @@ android {
         versionName = appVersionName
         // Every phone this can run on that still gets updates. A Python build
         // is about 15 MB for each kind of processor.
-        ndk { abiFilters += "arm64-v8a" }
+        ndk {
+            abiFilters += "arm64-v8a"
+            // The emulator on a PC: ./gradlew installDebug -Pemulator
+            if (project.hasProperty("emulator")) abiFilters += "x86_64"
+        }
     }
 
     buildTypes {
-        debug {
-            ndk { abiFilters += "x86_64" }      // the emulator
-        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -70,7 +71,7 @@ android {
 val stageServer by tasks.registering(Sync::class) {
     from(rootProject.file("..")) {
         include("app/**", "core/**")
-        exclude("**/__pycache__/**", "app/web/fonts/OFL.txt")
+        exclude("**/__pycache__/**")
     }
     into(layout.buildDirectory.dir("server-python"))
 }

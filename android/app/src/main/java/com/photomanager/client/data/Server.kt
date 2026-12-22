@@ -44,6 +44,8 @@ data class Server(
     val can: Set<String> = emptySet(),
     /** When it last answered, so a list can say "not seen since Tuesday". */
     val seen: Long = 0L,
+    /** The library on the phone itself (`phone.PhoneLibrary`), not one on the network. */
+    val local: Boolean = false,
 ) {
     val host: String get() = url.removePrefix("https://").removePrefix("http://")
 
