@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A NAS on your own wifi is http://, and since Android 9 that is refused by
+  default. Refusing it is right for the open internet and wrong for a box in
+  your own house, so plain HTTP is allowed and HTTPS is still preferred wherever
+  the address is https:// - which is what a Tailscale or reverse-proxy address
+  will be.
+
+  It is deliberately not narrowed to one address: the whole point of this
+  release is that there are several servers and they move.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

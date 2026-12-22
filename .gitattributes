@@ -13,3 +13,5 @@
 *.mp4 binary
 *.webm binary
 *.woff2 binary
+*.jar binary
+*.apk binary

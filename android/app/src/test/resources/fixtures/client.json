@@ -1,0 +1,55 @@
+{
+    "app": "photo-manager",
+    "api": 1,
+    "release": "3.7.0",
+    "id": "582c20753cfb4d5f9da129e0432dd147",
+    "name": "vm",
+    "host": "vm",
+    "platform": "linux",
+    "port": 8899,
+    "locked": false,
+    "trees": [
+        {
+            "key": "library",
+            "name": "The library",
+            "path": "/home/claude/pmlib/Photos",
+            "there": true
+        },
+        {
+            "key": "raw",
+            "name": "RAWs",
+            "path": "/home/claude/pmlib/Photos Raw",
+            "there": true
+        },
+        {
+            "key": "previews",
+            "name": "Previews",
+            "path": "/home/claude/pmlib/Previews",
+            "there": false
+        },
+        {
+            "key": "video",
+            "name": "Video",
+            "path": "/home/claude/pmlib/Video",
+            "there": false
+        }
+    ],
+    "can": [
+        "browse",
+        "thumbs",
+        "view",
+        "rate",
+        "delete",
+        "files",
+        "run",
+        "flows",
+        "search",
+        "charts",
+        "values",
+        "boards",
+        "bands",
+        "cameras"
+    ],
+    "started": 1793963741.474622,
+    "signed_in": true
+}

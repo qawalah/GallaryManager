@@ -1,0 +1,96 @@
+{
+    "items": [
+        {
+            "path": "/home/claude/pmlib/Photos/2023/Spain/Granada-02.JPG",
+            "name": "Granada-02.JPG",
+            "taken": "2023-05-19 20:30:18",
+            "kind": "jpeg",
+            "stars": 0,
+            "colour": "",
+            "located": false,
+            "size": 12250,
+            "when": 1793962859.7665489,
+            "group": "/home/claude/pmlib/Photos/2023/Spain"
+        },
+        {
+            "path": "/home/claude/pmlib/Photos/2023/Spain/Granada-01.JPG",
+            "name": "Granada-01.JPG",
+            "taken": "2023-05-19 20:12:33",
+            "kind": "jpeg",
+            "stars": 4,
+            "colour": "",
+            "located": true,
+            "size": 10766,
+            "when": 1793962859.753727,
+            "group": "/home/claude/pmlib/Photos/2023/Spain"
+        },
+        {
+            "path": "/home/claude/pmlib/Photos/2023/Spain/Alhambra-03.JPG",
+            "name": "Alhambra-03.JPG",
+            "taken": "2023-05-18 12:40:05",
+            "kind": "jpeg",
+            "stars": 0,
+            "colour": "",
+            "located": true,
+            "size": 11408,
+            "when": 1793962859.729494,
+            "group": "/home/claude/pmlib/Photos/2023/Spain"
+        },
+        {
+            "path": "/home/claude/pmlib/Photos/2023/Spain/Alhambra-02.JPG",
+            "name": "Alhambra-02.JPG",
+            "taken": "2023-05-18 11:19:40",
+            "kind": "jpeg",
+            "stars": 3,
+            "colour": "",
+            "located": true,
+            "size": 11339,
+            "when": 1793962859.70254,
+            "group": "/home/claude/pmlib/Photos/2023/Spain"
+        },
+        {
+            "path": "/home/claude/pmlib/Photos/2023/Spain/Alhambra-01.JPG",
+            "name": "Alhambra-01.JPG",
+            "taken": "2023-05-18 11:04:22",
+            "kind": "jpeg",
+            "stars": 5,
+            "colour": "",
+            "located": true,
+            "size": 10697,
+            "when": 1793962859.6796522,
+            "group": "/home/claude/pmlib/Photos/2023/Spain"
+        }
+    ],
+    "total": 8,
+    "offset": 0,
+    "by": "folder",
+    "hidden": [],
+    "groups": [
+        {
+            "key": "/home/claude/pmlib/Photos/2023/Spain",
+            "label": "2023/Spain",
+            "count": 5
+        },
+        {
+            "key": "/home/claude/pmlib/Photos/2024/Doha Corniche",
+            "label": "2024/Doha Corniche",
+            "count": 3
+        }
+    ],
+    "state": {
+        "ready": true,
+        "building": false,
+        "done": 8,
+        "reading": 0,
+        "changes": 0,
+        "total": 8,
+        "now": "",
+        "photos": 8,
+        "when": 1793963741.5296826,
+        "stale": false,
+        "error": "",
+        "roots": [
+            "/home/claude/pmlib/Photos"
+        ]
+    }
+}

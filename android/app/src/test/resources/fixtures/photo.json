@@ -1,0 +1,53 @@
+{
+    "path": "/home/claude/pmlib/Photos/2024/Doha Corniche/P1010390.JPG",
+    "stars": 2,
+    "colour": "red",
+    "tags": [
+        "doha",
+        "Edit"
+    ],
+    "vocab": [
+        "spain",
+        "doha",
+        "Edit",
+        "Sharpen",
+        "ai-sharpen",
+        "Timelapse",
+        "Print"
+    ],
+    "colours": [
+        {
+            "colour": "red",
+            "name": "Edit"
+        },
+        {
+            "colour": "yellow",
+            "name": "Sharpen"
+        },
+        {
+            "colour": "green",
+            "name": "Timelapse"
+        },
+        {
+            "colour": "blue",
+            "name": "Print"
+        },
+        {
+            "colour": "purple",
+            "name": ""
+        }
+    ],
+    "shot": {
+        "taken": "2024-11-09 17:30:52",
+        "camera": "Lumix GH4",
+        "lens": "LUMIX G VARIO 12-35mm F2.8",
+        "iso": 800,
+        "shutter": "1/125",
+        "seconds": 0.008,
+        "fnumber": 4.0,
+        "focal": 35.0,
+        "focal35": null,
+        "ev": null,
+        "model": "DMC-GH4"
+    }
+}

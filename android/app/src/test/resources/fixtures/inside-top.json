@@ -1,0 +1,56 @@
+{
+    "where": "/home/claude/pmlib/Photos",
+    "crumbs": [
+        {
+            "path": "/home/claude/pmlib/Photos",
+            "name": "Photos"
+        }
+    ],
+    "folders": [
+        {
+            "path": "/home/claude/pmlib/Photos/2023",
+            "name": "2023",
+            "photos": 5,
+            "videos": 0,
+            "raws": 0,
+            "size": 56460,
+            "cover": "/home/claude/pmlib/Photos/2023/Spain/Granada-02.JPG",
+            "cover_when": 1793962859.7665489,
+            "newest": "2023-05-19"
+        },
+        {
+            "path": "/home/claude/pmlib/Photos/2024",
+            "name": "2024",
+            "photos": 3,
+            "videos": 0,
+            "raws": 0,
+            "size": 34558,
+            "cover": "/home/claude/pmlib/Photos/2024/Doha Corniche/P1010390.JPG",
+            "cover_when": 1793962859.806324,
+            "newest": "2024-11-09"
+        }
+    ],
+    "up": "",
+    "at_top": true,
+    "items": [],
+    "total": 0,
+    "offset": 0,
+    "deep": false,
+    "hidden": [],
+    "state": {
+        "ready": true,
+        "building": false,
+        "done": 8,
+        "reading": 0,
+        "changes": 0,
+        "total": 8,
+        "now": "",
+        "photos": 8,
+        "when": 1793963741.5296826,
+        "stale": false,
+        "error": "",
+        "roots": [
+            "/home/claude/pmlib/Photos"
+        ]
+    }
+}

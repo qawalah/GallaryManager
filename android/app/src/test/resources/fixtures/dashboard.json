@@ -1,0 +1,596 @@
+{
+    "tiles": [
+        {
+            "label": "Photographs",
+            "value": "8",
+            "note": "0 of them clips",
+            "widget": "tile:photos"
+        },
+        {
+            "label": "Everything, all trees",
+            "value": "88.9 KB",
+            "note": "in the library and the video tree",
+            "widget": "tile:weight"
+        },
+        {
+            "label": "Rated",
+            "value": "62%",
+            "note": "5 of 8",
+            "widget": "tile:rated"
+        },
+        {
+            "label": "Placed",
+            "value": "88%",
+            "note": "7 carry a location",
+            "widget": "tile:placed"
+        },
+        {
+            "label": "Cameras",
+            "value": "1",
+            "note": "that wrote their name into a file",
+            "widget": "tile:cameras"
+        },
+        {
+            "label": "Years",
+            "value": "2",
+            "note": "the library spans",
+            "widget": "tile:years"
+        }
+    ],
+    "done": [
+        [
+            "Rated",
+            5,
+            8,
+            "meter:rated"
+        ],
+        [
+            "With a location",
+            7,
+            8,
+            "meter:located"
+        ]
+    ],
+    "charts": [
+        {
+            "kind": "donut",
+            "dim": "camera",
+            "title": "Which camera",
+            "note": "By how many photographs came off each.",
+            "unit": "photos",
+            "widget": "chart:camera",
+            "rows": [
+                [
+                    "Lumix GH4 (DMC-GH4)",
+                    8,
+                    91018,
+                    {
+                        "camera": "DMC-GH4"
+                    }
+                ]
+            ],
+            "show": 8,
+            "more": 0
+        },
+        {
+            "kind": "bars",
+            "dim": "year",
+            "title": "Photographs by year",
+            "note": "",
+            "unit": "photos",
+            "widget": "chart:year",
+            "rows": [
+                [
+                    "2023",
+                    5,
+                    56460,
+                    {
+                        "since": "2023-01-01",
+                        "until": "2023-12-31"
+                    }
+                ],
+                [
+                    "2024",
+                    3,
+                    34558,
+                    {
+                        "since": "2024-01-01",
+                        "until": "2024-12-31"
+                    }
+                ]
+            ],
+            "show": 8,
+            "more": 0
+        },
+        {
+            "kind": "bars",
+            "dim": "aperture",
+            "title": "Aperture",
+            "note": "A frame that does not record one is counted as not said, never as f/0.",
+            "unit": "photos",
+            "widget": "chart:aperture",
+            "rows": [
+                [
+                    "f/2.8",
+                    2,
+                    23016,
+                    {
+                        "f_from": 2.0,
+                        "f_to": 3.19
+                    }
+                ],
+                [
+                    "f/4",
+                    2,
+                    22976,
+                    {
+                        "f_from": 3.2,
+                        "f_to": 4.49
+                    }
+                ],
+                [
+                    "f/8",
+                    4,
+                    45026,
+                    {
+                        "f_from": 6.4,
+                        "f_to": 8.99
+                    }
+                ]
+            ],
+            "show": 8,
+            "more": 0
+        },
+        {
+            "kind": "bars",
+            "dim": "focal",
+            "title": "Focal length",
+            "note": "As written on the lens - a GH4 frames tighter than the number.",
+            "unit": "photos",
+            "widget": "chart:focal",
+            "rows": [
+                [
+                    "under 24mm",
+                    3,
+                    33713,
+                    {
+                        "focal_to": 23.9
+                    }
+                ],
+                [
+                    "24-35mm",
+                    5,
+                    57305,
+                    {
+                        "focal_from": 24,
+                        "focal_to": 35.9
+                    }
+                ]
+            ],
+            "show": 8,
+            "more": 0
+        },
+        {
+            "kind": "bars",
+            "dim": "iso",
+            "title": "ISO",
+            "note": "",
+            "unit": "photos",
+            "widget": "chart:iso",
+            "rows": [
+                [
+                    "200",
+                    4,
+                    45026,
+                    {
+                        "iso_from": 151,
+                        "iso_to": 300
+                    }
+                ],
+                [
+                    "400",
+                    1,
+                    11408,
+                    {
+                        "iso_from": 301,
+                        "iso_to": 600
+                    }
+                ],
+                [
+                    "800",
+                    1,
+                    11568,
+                    {
+                        "iso_from": 601,
+                        "iso_to": 1200
+                    }
+                ],
+                [
+                    "1600",
+                    1,
+                    10766,
+                    {
+                        "iso_from": 1201,
+                        "iso_to": 2400
+                    }
+                ],
+                [
+                    "3200",
+                    1,
+                    12250,
+                    {
+                        "iso_from": 2401,
+                        "iso_to": 4800
+                    }
+                ]
+            ],
+            "show": 8,
+            "more": 0
+        },
+        {
+            "kind": "bars",
+            "dim": "stars",
+            "title": "Stars",
+            "note": "",
+            "unit": "photos",
+            "widget": "chart:stars",
+            "rows": [
+                [
+                    "no stars",
+                    3,
+                    34608,
+                    {
+                        "stars_from": 0,
+                        "stars_to": 0
+                    }
+                ],
+                [
+                    "2",
+                    1,
+                    11568,
+                    {
+                        "stars_from": 2,
+                        "stars_to": 2
+                    }
+                ],
+                [
+                    "3",
+                    1,
+                    11339,
+                    {
+                        "stars_from": 3,
+                        "stars_to": 3
+                    }
+                ],
+                [
+                    "4",
+                    2,
+                    22806,
+                    {
+                        "stars_from": 4,
+                        "stars_to": 4
+                    }
+                ],
+                [
+                    "5",
+                    1,
+                    10697,
+                    {
+                        "stars_from": 5,
+                        "stars_to": 5
+                    }
+                ]
+            ],
+            "show": 8,
+            "more": 0
+        },
+        {
+            "kind": "donut",
+            "dim": "located",
+            "title": "Location",
+            "note": "Photographs carrying a position.",
+            "unit": "photos",
+            "widget": "chart:located",
+            "rows": [
+                [
+                    "has one",
+                    7,
+                    78768,
+                    {
+                        "located": "yes"
+                    }
+                ],
+                [
+                    "none on it",
+                    1,
+                    12250,
+                    {
+                        "located": "no"
+                    }
+                ]
+            ],
+            "show": 8,
+            "more": 0
+        },
+        {
+            "kind": "donut",
+            "dim": "kind",
+            "title": "Kind of file",
+            "note": "",
+            "unit": "photos",
+            "widget": "chart:kind",
+            "rows": [
+                [
+                    "JPEG",
+                    8,
+                    91018,
+                    {
+                        "kinds": [
+                            "jpeg"
+                        ]
+                    }
+                ]
+            ],
+            "show": 8,
+            "more": 0
+        }
+    ],
+    "folders": [
+        "/home/claude/pmlib/Photos"
+    ],
+    "board": "Everything",
+    "boards": [
+        "Everything"
+    ],
+    "widgets": [
+        {
+            "name": "tile:photos",
+            "title": "Photographs",
+            "kind": "tile",
+            "about": "How many the library holds.",
+            "on": true
+        },
+        {
+            "name": "tile:weight",
+            "title": "Everything, all trees",
+            "kind": "tile",
+            "about": "The library, the RAWs, the previews and the video added up.",
+            "on": true
+        },
+        {
+            "name": "tile:rated",
+            "title": "Rated",
+            "kind": "tile",
+            "about": "The share carrying stars.",
+            "on": true
+        },
+        {
+            "name": "tile:placed",
+            "title": "Placed",
+            "kind": "tile",
+            "about": "The share carrying a location.",
+            "on": true
+        },
+        {
+            "name": "tile:cameras",
+            "title": "Cameras",
+            "kind": "tile",
+            "about": "How many wrote their name into a file.",
+            "on": true
+        },
+        {
+            "name": "tile:years",
+            "title": "Years",
+            "kind": "tile",
+            "about": "How many the library spans.",
+            "on": true
+        },
+        {
+            "name": "meter:rated",
+            "title": "Rated",
+            "kind": "meter",
+            "about": "How far along the rating is.",
+            "on": true
+        },
+        {
+            "name": "meter:located",
+            "title": "With a location",
+            "kind": "meter",
+            "about": "How far along geotagging is.",
+            "on": true
+        },
+        {
+            "name": "meter:previews",
+            "title": "Previews made",
+            "kind": "meter",
+            "about": "How far along previews are.",
+            "on": true
+        },
+        {
+            "name": "meter:raws",
+            "title": "RAWs separated",
+            "kind": "meter",
+            "about": "How many negatives are out of the library.",
+            "on": true
+        },
+        {
+            "name": "chart:space",
+            "title": "Where the space is",
+            "kind": "donut",
+            "about": "Every tree this library reaches into.",
+            "on": true
+        },
+        {
+            "name": "chart:camera",
+            "title": "Which camera",
+            "kind": "donut",
+            "about": "By how many photographs came off each.",
+            "on": true
+        },
+        {
+            "name": "chart:year",
+            "title": "Photographs by year",
+            "kind": "bars",
+            "about": "",
+            "on": true
+        },
+        {
+            "name": "chart:aperture",
+            "title": "Aperture",
+            "kind": "bars",
+            "about": "A frame that does not record one is counted as not said, never as f/0.",
+            "on": true
+        },
+        {
+            "name": "chart:focal",
+            "title": "Focal length",
+            "kind": "bars",
+            "about": "As written on the lens - a GH4 frames tighter than the number.",
+            "on": true
+        },
+        {
+            "name": "chart:iso",
+            "title": "ISO",
+            "kind": "bars",
+            "about": "",
+            "on": true
+        },
+        {
+            "name": "chart:stars",
+            "title": "Stars",
+            "kind": "bars",
+            "about": "",
+            "on": true
+        },
+        {
+            "name": "chart:located",
+            "title": "Location",
+            "kind": "donut",
+            "about": "Photographs carrying a position.",
+            "on": true
+        },
+        {
+            "name": "chart:kind",
+            "title": "Kind of file",
+            "kind": "donut",
+            "about": "",
+            "on": true
+        },
+        {
+            "name": "chart:lens",
+            "title": "Which lens",
+            "kind": "donut",
+            "about": "By how many photographs came off each.",
+            "on": false
+        },
+        {
+            "name": "chart:month",
+            "title": "Photographs by month",
+            "kind": "bars",
+            "about": "Across every year at once.",
+            "on": false
+        },
+        {
+            "name": "chart:weekday",
+            "title": "Photographs by day of the week",
+            "kind": "bars",
+            "about": "",
+            "on": false
+        },
+        {
+            "name": "chart:hour",
+            "title": "Time of day",
+            "kind": "bars",
+            "about": "",
+            "on": false
+        },
+        {
+            "name": "chart:shutter",
+            "title": "Shutter",
+            "kind": "bars",
+            "about": "",
+            "on": false
+        },
+        {
+            "name": "chart:colour",
+            "title": "Colour label",
+            "kind": "donut",
+            "about": "",
+            "on": false
+        },
+        {
+            "name": "chart:tag",
+            "title": "Tags",
+            "kind": "bars",
+            "about": "A photograph with two tags is counted under both, so these add up to more than the library.",
+            "on": false
+        },
+        {
+            "name": "chart:folder",
+            "title": "Top folder",
+            "kind": "bars",
+            "about": "",
+            "on": false
+        }
+    ],
+    "overview": {
+        "photos": 8,
+        "videos": 0,
+        "raws": 0,
+        "size": 91018,
+        "located": 7,
+        "rated": 5,
+        "undated": 0,
+        "shown": 8,
+        "years": [
+            [
+                "2024",
+                3
+            ],
+            [
+                "2023",
+                5
+            ]
+        ],
+        "cameras": [
+            [
+                "DMC-GH4",
+                8
+            ]
+        ],
+        "when": 1793963741.5296826,
+        "state": {
+            "ready": true,
+            "building": false,
+            "done": 8,
+            "reading": 0,
+            "changes": 0,
+            "total": 8,
+            "now": "",
+            "photos": 8,
+            "when": 1793963741.5296826,
+            "stale": false,
+            "error": "",
+            "roots": [
+                "/home/claude/pmlib/Photos"
+            ]
+        }
+    },
+    "state": {
+        "ready": true,
+        "building": false,
+        "done": 8,
+        "reading": 0,
+        "changes": 0,
+        "total": 8,
+        "now": "",
+        "photos": 8,
+        "when": 1793963741.5296826,
+        "stale": false,
+        "error": "",
+        "roots": [
+            "/home/claude/pmlib/Photos"
+        ]
+    },
+    "measured": "just now"
+}

@@ -1,0 +1,117 @@
+{
+    "where": "/home/claude/pmlib/Photos",
+    "crumbs": [
+        {
+            "path": "/home/claude/pmlib/Photos",
+            "name": "Photos"
+        }
+    ],
+    "folders": [
+        {
+            "path": "/home/claude/pmlib/Photos/2023",
+            "name": "2023",
+            "photos": 5,
+            "videos": 0,
+            "raws": 0,
+            "size": 56460,
+            "cover": "/home/claude/pmlib/Photos/2023/Spain/Granada-02.JPG",
+            "cover_when": 1793962859.7665489,
+            "newest": "2023-05-19"
+        },
+        {
+            "path": "/home/claude/pmlib/Photos/2024",
+            "name": "2024",
+            "photos": 3,
+            "videos": 0,
+            "raws": 0,
+            "size": 34558,
+            "cover": "/home/claude/pmlib/Photos/2024/Doha Corniche/P1010390.JPG",
+            "cover_when": 1793962859.806324,
+            "newest": "2024-11-09"
+        }
+    ],
+    "up": "",
+    "at_top": true,
+    "items": [
+        {
+            "path": "/home/claude/pmlib/Photos/2024/Doha Corniche/P1010390.JPG",
+            "name": "P1010390.JPG",
+            "taken": "2024-11-09 17:30:52",
+            "kind": "jpeg",
+            "stars": 2,
+            "colour": "red",
+            "located": true,
+            "size": 11568,
+            "when": 1793962859.806324,
+            "group": "/home/claude/pmlib/Photos/2024/Doha Corniche"
+        },
+        {
+            "path": "/home/claude/pmlib/Photos/2024/Doha Corniche/P1010389.JPG",
+            "name": "P1010389.JPG",
+            "taken": "2024-11-09 17:02:44",
+            "kind": "jpeg",
+            "stars": 0,
+            "colour": "",
+            "located": true,
+            "size": 10950,
+            "when": 1793962859.7932942,
+            "group": "/home/claude/pmlib/Photos/2024/Doha Corniche"
+        },
+        {
+            "path": "/home/claude/pmlib/Photos/2024/Doha Corniche/P1010388.JPG",
+            "name": "P1010388.JPG",
+            "taken": "2024-11-09 16:50:11",
+            "kind": "jpeg",
+            "stars": 4,
+            "colour": "",
+            "located": true,
+            "size": 12040,
+            "when": 1793962859.780273,
+            "group": "/home/claude/pmlib/Photos/2024/Doha Corniche"
+        },
+        {
+            "path": "/home/claude/pmlib/Photos/2023/Spain/Granada-02.JPG",
+            "name": "Granada-02.JPG",
+            "taken": "2023-05-19 20:30:18",
+            "kind": "jpeg",
+            "stars": 0,
+            "colour": "",
+            "located": false,
+            "size": 12250,
+            "when": 1793962859.7665489,
+            "group": "/home/claude/pmlib/Photos/2023/Spain"
+        },
+        {
+            "path": "/home/claude/pmlib/Photos/2023/Spain/Granada-01.JPG",
+            "name": "Granada-01.JPG",
+            "taken": "2023-05-19 20:12:33",
+            "kind": "jpeg",
+            "stars": 4,
+            "colour": "",
+            "located": true,
+            "size": 10766,
+            "when": 1793962859.753727,
+            "group": "/home/claude/pmlib/Photos/2023/Spain"
+        }
+    ],
+    "total": 8,
+    "offset": 0,
+    "deep": true,
+    "hidden": [],
+    "state": {
+        "ready": true,
+        "building": false,
+        "done": 8,
+        "reading": 0,
+        "changes": 0,
+        "total": 8,
+        "now": "",
+        "photos": 8,
+        "when": 1793963741.5296826,
+        "stale": false,
+        "error": "",
+        "roots": [
+            "/home/claude/pmlib/Photos"
+        ]
+    }
+}
