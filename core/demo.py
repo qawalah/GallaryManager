@@ -37,9 +37,10 @@ read EXIF out of a RW2 either, so a demo negative behaves exactly like a real
 one - it is matched to its JPEG by name and position, not by what is inside it -
 while still drawing a thumbnail rather than a broken image.
 
-**It will only remove a folder it made.** `MARK` is written at the top when the
+**It will only remove files it made.** `MARK` is written at the top when the
 library is built and checked before anything is deleted, so "Remove the sample
-library" pointed at the wrong folder does nothing at all.
+library" pointed at the wrong folder does nothing at all. And every file carries
+`SIGNATURE`, so a photo of your own that ended up in there is left where it is.
 """
 
 from __future__ import annotations
@@ -56,6 +57,13 @@ from . import demoart
 # Written at the top of a sample library. Checked before removal - a folder
 # without it is somebody's own, whatever the box says.
 MARK = ".photo-manager-sample"
+
+# Written inside every photo, RAW and video of a sample, as a comment no viewer
+# shows. Removal deletes files that carry it and nothing else.
+SIGNATURE = b"Photo Manager sample library"
+
+# What an operating system leaves in a folder by itself. Not somebody's file.
+LITTER = {".DS_Store", "Thumbs.db", "desktop.ini"}
 
 INBOX = "Inbox"
 LIBRARY = "Photos"
@@ -729,7 +737,14 @@ def build(root: str, progress=None, size: str = "full") -> dict:
     is the behaviour somebody who pressed the button twice deserves.
     """
     made, kept, failed = [], [], []
+    why = buildable(root)
+    if why:
+        return {"made": [], "kept": [], "failed": [f"{root}: {why}"], "root": root}
     os.makedirs(root, exist_ok=True)
+    # A Recycle Bin of its own, so deleting can be practised too. The app never
+    # makes one on a real share, where nothing would empty it; this one goes
+    # when the sample does.
+    os.makedirs(os.path.join(root, "#recycle"), exist_ok=True)
     # Counted like everything else. It is one of the files the recipe promises,
     # and leaving it out made a clean build report "42 written, 1 unchanged" -
     # one unexplained file, which is exactly the kind of small wrongness that
@@ -759,7 +774,9 @@ def build(root: str, progress=None, size: str = "full") -> dict:
                 continue
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as fh:
-                fh.write(clip_bytes(when))
+                # A `free` box is MP4's own way of saying "skip this"
+                fh.write(clip_bytes(when) + struct.pack(">I", len(SIGNATURE) + 8)
+                         + b"free" + SIGNATURE)
             made.append(rel)
         except Exception as exc:                       # noqa: BLE001
             failed.append(f"{rel}: {exc}")
@@ -773,9 +790,9 @@ def _write_shot(root: str, shot, path: str, made: list, kept: list) -> None:
     if not os.path.exists(path):
         im = _pixels(shot)
         if extra.get("no_exif"):
-            im.save(path, quality=88)
+            im.save(path, quality=88, comment=SIGNATURE)
         else:
-            im.save(path, quality=88, exif=_exif(shot))
+            im.save(path, quality=88, exif=_exif(shot), comment=SIGNATURE)
         made.append(rel)
     else:
         kept.append(rel)
@@ -796,7 +813,8 @@ def _write_shot(root: str, shot, path: str, made: list, kept: list) -> None:
     # is inside it.
     # `format` named outright: Pillow picks it from the extension, and .RW2 is
     # not an extension it knows how to write.
-    _pixels(shot).save(raw_path, format="JPEG", quality=80)
+    _pixels(shot).save(raw_path, format="JPEG", quality=80,
+                       comment=SIGNATURE)
     made.append(raw_rel)
 
 
@@ -821,6 +839,70 @@ def _write_sidecar(rel: str, path: str, extra: dict, made: list, kept: list) -> 
     made.append(side_rel)
 
 
+def _signed(path: str) -> bool:
+    """Does this file carry the mark every sample file is written with?
+
+    Inside the file rather than a list of paths, because the whole point of a
+    sample is to sort, rename and cull it: a day later nothing is where it was
+    built, and the mark has gone along with each file.
+    """
+    try:
+        if os.path.islink(path):
+            return False
+        with open(path, "rb") as fh:
+            return SIGNATURE in fh.read(4_000_000)
+    except OSError:
+        return False
+
+
+def sort_out(root: str) -> dict:
+    """{"ours": [...], "theirs": [...]}: what removal may delete, and may not.
+
+    Anything not recognised is somebody's. That is the wrong answer for the odd
+    leftover and the right one for a wedding: a stray file costs a second, and
+    a photo deleted under "nothing of yours is in it" cannot be put back.
+    """
+    ours, theirs, plain = [], [], []
+    for here, _dirs, names in os.walk(root):
+        for name in names:
+            path = os.path.join(here, name)
+            if name == MARK and here == root or name in LITTER or "@eaDir" in here:
+                ours.append(path)
+            elif _signed(path):
+                ours.append(path)
+            else:
+                plain.append(path)
+    # A sidecar has no room for the mark, so it goes with its photo: the same
+    # name, in the same folder, and nobody else's photo there under that name.
+    beside = {os.path.splitext(p)[0].lower() for p in ours}
+    taken = {os.path.splitext(p)[0].lower() for p in plain
+             if not p.lower().endswith(".xmp")}
+    for path in plain:
+        stem = os.path.splitext(path)[0].lower()
+        mine = (path.lower().endswith(".xmp") and stem in beside
+                and stem not in taken)
+        (ours if mine else theirs).append(path)
+    return {"ours": ours, "theirs": theirs}
+
+
+def buildable(root: str) -> str:
+    """"" when a sample can be built here, otherwise the reason it cannot.
+
+    A folder that already holds something is refused. The sample used to be
+    built in amongst whatever was there, and removing it then removed the lot.
+    """
+    if os.path.isfile(root):
+        return "That is a file, not a folder."
+    if os.path.isdir(root) and not built(root):
+        try:
+            if [n for n in os.listdir(root) if n not in LITTER and n != "@eaDir"]:
+                return ("That folder already has something in it. Choose an empty "
+                        "folder, or type the name of a new one after it.")
+        except OSError as exc:
+            return f"That folder cannot be read: {exc.strerror or exc}"
+    return ""
+
+
 def removable(root: str) -> str:
     """"" when it is safe to delete, otherwise the reason it is not."""
     if not os.path.isdir(root):
@@ -832,11 +914,28 @@ def removable(root: str) -> str:
 
 
 def remove(root: str) -> dict:
-    """Delete a sample library, and only a sample library."""
+    """Delete the sample's own files, and the folders that leaves empty.
+
+    Never the folder as a whole: anything in it the build did not write stays
+    exactly where it is, and is named in `left`.
+    """
     why = removable(root)
     if why:
-        return {"gone": 0, "why": why}
-    import shutil
-    n = sum(len(names) for _here, _dirs, names in os.walk(root))
-    shutil.rmtree(root)
-    return {"gone": n, "why": ""}
+        return {"gone": 0, "left": [], "failed": [], "why": why}
+    what = sort_out(root)
+    gone, failed = 0, []
+    # The marker last, so a removal cut short can be asked for again
+    for path in sorted(what["ours"], key=lambda p: p == os.path.join(root, MARK)):
+        try:
+            if failed and os.path.basename(path) == MARK:
+                continue
+            os.remove(path)
+            gone += 1
+        except OSError as exc:
+            failed.append(f"{path}: {exc.strerror or exc}")
+    for here, _dirs, _names_ in os.walk(root, topdown=False):
+        try:
+            os.rmdir(here)              # refuses a folder with anything in it
+        except OSError:
+            pass
+    return {"gone": gone, "left": what["theirs"], "failed": failed, "why": ""}

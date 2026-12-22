@@ -218,8 +218,71 @@ class ItWillNotDeleteSomebodyElsesFolder(unittest.TestCase):
         self.assertTrue(demo.removable(root))
         open(os.path.join(root, demo.MARK), "w").close()
         self.assertEqual(demo.removable(root), "")
-        self.assertEqual(demo.remove(root)["gone"], 2)
-        self.assertFalse(os.path.isdir(root))
+        # Willing to look, and still only deletes what the build wrote
+        out = demo.remove(root)
+        self.assertEqual(out["gone"], 1)
+        self.assertEqual(os.listdir(root), ["a.jpg"])
+
+    def test_it_will_not_build_in_a_folder_that_holds_something(self):
+        mine = os.path.join(self.home, "My Pictures")
+        os.makedirs(mine)
+        with open(os.path.join(mine, "wedding.jpg"), "w") as fh:
+            fh.write("the only copy")
+        p = R.get("demo").make_plan({"folder": mine, "doing": "build"})
+        self.assertIn("already has something in it", p.blocked)
+        self.assertTrue(demo.build(mine, size="small")["failed"])
+        self.assertEqual(os.listdir(mine), ["wedding.jpg"])
+
+    @unittest.skipUnless(HAVE_PIL, "building pictures needs Pillow")
+    def test_photos_of_yours_in_the_sample_outlive_it(self):
+        """What used to happen: a folder deleted whole, under a message saying
+        nothing of yours was in it."""
+        root = os.path.join(self.home, "Sample")
+        demo.build(root, size="small")
+        inbox = os.path.join(root, demo.INBOX)
+        # A name the sample uses too, and a sidecar beside it
+        mine = os.path.join(root, "Mine")
+        os.makedirs(mine)
+        for name in ("P1010431.JPG", "P1010431.xmp", "notes.txt"):
+            with open(os.path.join(mine, name), "w") as fh:
+                fh.write("mine")
+        # And the sample's own files, used the way a sample is for
+        from core import exifwrite, tagwrite
+        exifwrite.set_rating(os.path.join(inbox, "P1010431.JPG"), 5)
+        tagwrite.add(os.path.join(inbox, "P1010431.JPG"), ["beach"])
+        exifwrite.write_gps(os.path.join(inbox, "P1010431.JPG"), 25.3, 51.5)
+        os.rename(os.path.join(inbox, "DSC01184.JPG"), os.path.join(mine, "new name.JPG"))
+        p = R.get("demo").make_plan({"folder": root, "doing": "remove"})
+        self.assertEqual({name for name, _why in p.skipped},
+                         {os.path.join("Mine", n) for n in
+                          ("P1010431.JPG", "P1010431.xmp", "notes.txt")})
+        out = demo.remove(root)
+        self.assertEqual(out["failed"], [])
+        self.assertEqual(sorted(os.listdir(mine)),
+                         ["P1010431.JPG", "P1010431.xmp", "notes.txt"])
+        self.assertEqual(os.listdir(root), ["Mine"])
+
+    @unittest.skipUnless(HAVE_PIL, "building pictures needs Pillow")
+    def test_with_nothing_else_in_it_the_whole_folder_goes(self):
+        from core import settings as S
+        kept = dict(S.load().values)
+        self.addCleanup(S.save, kept)
+        S.save({"demo_folder": "", "demo_stash": "", "library": ""})
+        root = os.path.join(self.home, "Sample")
+        task = R.get("demo")
+        # As the form opens: Point Setup at it is on, so the app shows it
+        task.apply(task.make_plan({"folder": root, "size": "small"}))
+        self.assertEqual(S.load()["library"], os.path.join(root, demo.LIBRARY))
+        # Previews are made by the app, from the sample: they go as well
+        previews = os.path.join(root, "Previews")
+        t = R.get("previews")
+        t.apply(t.make_plan({"folder": os.path.join(root, demo.LIBRARY),
+                             "previews": previews}))
+        self.assertTrue(os.path.isdir(previews))
+        done = task.apply(task.make_plan({"folder": root, "doing": "remove"}))
+        self.assertEqual(done.failed, 0)
+        self.assertFalse(os.path.exists(root))
+        self.assertEqual(S.load()["library"], "")
 
 
 class TheTab(unittest.TestCase):

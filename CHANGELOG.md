@@ -15,6 +15,12 @@ in `app/version.py`, and the page header shows it.
 
 ### Fixed
 
+- **Removing the sample library deleted everything in its folder**, your own
+  photos included, while saying nothing of yours was in it. It now deletes only
+  the files the sample made and lists what it leaves. It is also only built in
+  a new or empty folder.
+- The sample shows up once it is built: Point Setup at it starts on. It has a
+  Recycle Bin of its own, so deleting can be practised too.
 - Building the sample a second time with Point Setup at it on no longer
   forgets where your own folders were.
 
