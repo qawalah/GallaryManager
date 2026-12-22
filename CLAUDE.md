@@ -246,6 +246,7 @@ before treating them as a regression.
   as `S.name` or `say("name", {n})`, never written inline; a test fails a
   name the table lacks or one nothing uses.
 - Generated, never hand-edited: `app/icons.py`, `windows/PhotoManager.ico`,
+  `icon.ico`, `store/icon.png` (the icon's design: `docs/design/icon/`),
   `windows/wheels/*`, `tests/fixtures/*`. Regenerate with `tools/`.
 - `.bat` files are CRLF; `.gitattributes` handles it. Nothing uses an
   absolute path: everything resolves from `__file__`.
