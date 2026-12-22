@@ -1,4 +1,4 @@
-# Photo Manager Android client
+# Gallery Manager Android client
 
 A phone client for the Photo Manager server in this repo's root. The server
 owns the photographs; this app shows them and marks them (stars, colour

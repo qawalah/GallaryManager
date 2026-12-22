@@ -4,22 +4,33 @@ The same app the NAS runs, started as a program instead of as a container. Use
 it to keep a library on the PC, or to run the server on the PC and reach it from
 your phone.
 
-## What you need
-
-Python 3.11 or newer from python.org, with **"Add python.exe to PATH"** ticked
-during the install. Nothing else: the app is Python's own library plus Pillow
-and pi-heif (which lets Pillow open the HEIC files an iPhone saves), and both
-come with it in `wheels\`. Install.bat installs them from there, with no
-internet needed. (On a PC there are no NAS-made thumbnails to borrow, so
-without Pillow previews and thumbnails stay blank, and without pi-heif so do
-those of HEIC files; their dates and places are read either way.) Only a Python
-other than 3.11 to 3.14, 64-bit, makes Install.bat download them instead.
-
 ## Installing
 
-Double-click **Install.bat**. It installs Pillow and pi-heif from `wheels\`, puts "Photo Manager" in the
-Start menu, on the desktop and in Startup (all three with the app's own icon),
-then starts it and opens the page.
+**One folder to choose; everything else is optional.**
+
+| | What | Where |
+|---|---|---|
+| **Required** | The folder your photos are in | the page, on first open |
+| Recommended | A password | the page, on first open |
+| Optional | The phone app | the page, on first open |
+| Optional | Everything else in Setup | later, or never |
+
+1. **Install Photo Manager from DevStore.** Nothing else is needed: Python and
+   everything it uses come with it, and DevStore keeps it up to date.
+2. It opens on **Get started**. Press the folder it suggests, or **Browse** to
+   yours. That is the whole setup.
+3. If Windows asks about the network, allow **private networks**. That is what
+   lets a phone reach it; the page works on this PC either way.
+
+### Without DevStore
+
+Install Python 3.11 or newer from python.org, then double-click
+**Install.bat**. It finds Python whether or not "Add python.exe to PATH" was
+ticked, installs Pillow and pi-heif from `wheels\` with no internet needed, puts
+"Photo Manager" in the Start menu, on the desktop and in Startup, then starts it
+and opens the page. Only a Python other than 3.11 to 3.14, 64-bit, makes it
+download those two instead. (Pillow draws previews and thumbnails, pi-heif lets
+it open an iPhone's HEIC files. Dates and places are read without either.)
 
 It writes no registry keys. **Uninstall.bat** takes the three shortcuts away
 again and leaves your settings alone.
@@ -77,12 +88,14 @@ First run, Windows Defender will ask whether to allow it on the network. Say yes
 for **private networks** - that is what lets the phone reach it. Say no and the
 page still works on this PC and nowhere else.
 
-Then, on the phone, either let it find the PC by itself (Setup ▸ *Network* ▸
-"Discoverable on the network", which is on unless you turn it off) or type the
-address the tray's **Copy the address for your phone** gives.
+Then, in the phone app, press **Find on this network** and choose this PC. If it
+is not listed, type the address that **Get started** shows, or that the tray's
+**Copy the address for your phone** gives. (Setup ▸ *Network* ▸ "Discoverable on
+the network" turns the finding off.)
 
-Set a password in **Setup ▸ Password** before you do. With no password, anyone
-on your network who finds the port can read and delete your photographs.
+Set a password on **Get started** or **Setup ▸ Password** before you do. With no
+password, anyone on your network who finds the port can read and delete your
+photographs.
 
 **Only your photo folders.** On a PC the app reaches the folders chosen in
 Setup (the library, the RAW, previews, video and develop trees, Lightroom's
@@ -106,8 +119,8 @@ log**). If the server itself stops, a message box says so and points there. The
 usual answers:
 
 - **No icon by the clock** - look under the **^** arrow first.
-- **"Python was not found on the PATH"** from Install.bat - Python is not on the PATH.
-  Reinstall Python with the tick, or run `where pythonw` to see.
+- **"Python was not found on this PC"** from Install.bat - install it from
+  python.org, then run Install.bat again.
 - Nothing at all in the log - the shortcut is pointing at a folder you have
   since moved. Run Install.bat again from wherever the app is now.
 - A port complaint - something else has 8080. It moves itself to the next free

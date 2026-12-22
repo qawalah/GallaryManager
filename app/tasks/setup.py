@@ -206,7 +206,7 @@ register(Task(
     order=90,
     options=[
         Folder("library", "Library", default="", must_exist=False,
-               setting="library", group="Trees",
+               setting="library", group="Trees", required=True,
                help="The top folder of your photos. Every other tree mirrors "
                     "its shape. No tool changes it unless you point that "
                     "tool at it."),

@@ -1,10 +1,10 @@
-# Photo Manager — Android client 1.3.0
+# Gallery Manager — Android client 1.3.1
 
 A phone client for the Photo Manager server (release 2.0.0 or later, client
 contract `api: 1`; built and checked against 3.7.0). The server owns the files;
 this shows them and marks them.
 
-    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-1.3.0-debug.apk
+    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-1.3.1-debug.apk
     ./gradlew testDebugUnitTest    → 50 JVM tests
     ./gradlew lintDebug
 

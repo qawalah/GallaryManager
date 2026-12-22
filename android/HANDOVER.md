@@ -1,4 +1,4 @@
-# Handover — Photo Manager Android client (→ `qawalah/GallaryManager`)
+# Handover — Gallery Manager Android client (→ `qawalah/GallaryManager`)
 
 ## What it is
 
@@ -40,10 +40,11 @@ NAS) and is **not** in this repo.
 
 | | |
 |---|---|
+| Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `130` |
-| `versionName` | `1.3.0` |
-| APK name | `PhotoManager-1.3.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-1.3.0.apk` |
+| `versionCode` | `131` |
+| `versionName` | `1.3.1` |
+| APK name | `PhotoManager-1.3.1-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-1.3.1.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -94,6 +95,12 @@ stars/colour/tag/untag/delete/undo), `/api/thumb`, `/api/file`, `/api/video`,
 `/api/jobs`, `/api/cancel`, `/api/tasks` (only `keys.quick_tags`). Answers are
 read as loose JSON (`data/Reading.kt`) — never strict classes — so a server
 that grows a field does not break the app. Ask `can`, never parse `release`.
+
+A server that is not set up yet (no library chosen) is not an empty library:
+signed in, its `/api/client` answer has no entry with `key: "library"` in
+`trees`. The server's Get started screen tells people to press **Find on this
+network** by that name, so renaming that button means changing `startFind` in
+`app/web/page/strings.json` as well.
 
 ## Known bugs, unfinished work, next ideas
 
