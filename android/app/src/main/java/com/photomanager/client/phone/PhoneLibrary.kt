@@ -52,7 +52,7 @@ object PhoneLibrary {
         (_state.value as? State.On)?.let { return it.server }
         val app = context.applicationContext
         if (!Storage.allowed(app)) {
-            _state.value = State.Failed("Photo Manager may not see the photos on this phone yet.")
+            _state.value = State.Failed("Gallery Manager may not see the photos on this phone yet.")
             return null
         }
         _state.value = State.Starting

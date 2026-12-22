@@ -15,7 +15,8 @@ is right. A phone leaves the Wi-Fi in the middle of a clip every day.
 **An edit made on the phone after the first backup replaces its own copy, and
 only that.** Rating a photo rewrites the file, so without this a rated photo
 would be backed up twice. The phone says which copy it sent before, by its
-fingerprint, and a copy that has changed here since is left alone.
+fingerprint, and a copy that has changed here since is left alone. A copy that
+was sorted into another folder here is found through History and updated there.
 
 **Only photos, videos and what travels with them.** An address that writes
 whatever it is sent to a disk is an address that will be sent something else.
@@ -33,7 +34,7 @@ import threading
 import uuid
 
 from . import perms, photo
-from .paths import ensure_folder, safe_target
+from .paths import already_at, ensure_folder, safe_target
 from .replace import replace_file
 
 BLOCK = 1024 * 1024
@@ -118,8 +119,11 @@ def have(root: str, files) -> dict:
 
 
 def take(stream, length: int, root: str, rel: str, sha: str = "",
-         replaces: str = "", mtime: float = 0.0) -> dict:
-    """Read one file off `stream` and put it at `rel` inside `root`."""
+         replaces: str = "", mtime: float = 0.0, allowed=None) -> dict:
+    """Read one file off `stream` and put it at `rel` inside `root`.
+
+    `allowed` says whether a copy that was moved out of `root` since may be
+    updated where it is now."""
     if not str(root or "").strip() or not os.path.isabs(root):
         raise Refused("Choose the folder on the server to back up to first.")
     if length < 0 or length > MOST:
@@ -144,16 +148,22 @@ def take(stream, length: int, root: str, rel: str, sha: str = "",
         if mtime > 0:
             os.utime(temp, (mtime, mtime))
         with _PLACING:
-            status, path = _place(temp, path, got, replaces.lower())
+            asked = path
+            status, path = _place(temp, path, got, replaces.lower(), allowed)
     finally:
         try:
             os.remove(temp)
         except FileNotFoundError:
             pass
-    if status != "same":
+    if status == "twin":
+        status, asked = "same", path
+    elif status != "same":
         _tell()
+    # Moved since: the phone goes on asking for the name it knows, which is what
+    # finds the copy again next time.
+    known = asked if status in ("same", "replaced") else path
     return {"status": status, "path": path, "sha256": got, "size": length,
-            "rel": os.path.relpath(path, root).replace(os.sep, "/")}
+            "rel": os.path.relpath(known, root).replace(os.sep, "/")}
 
 
 def _write(stream, length: int, temp: str) -> str:
@@ -173,8 +183,25 @@ def _write(stream, length: int, temp: str) -> str:
     return h.hexdigest()
 
 
-def _place(temp: str, path: str, got: str, replaces: str) -> tuple:
+def _moved_to(path: str, replaces: str, allowed) -> str:
+    """The copy sent before, where a run on this server put it since, or ""."""
+    from . import runlog
+    now = runlog.followed(path) if replaces and allowed else ""
+    if (not now or not os.path.isfile(now) or not allowed(now)
+            or "#recycle" in now.replace("\\", "/").split("/")):
+        return ""
+    return now if fingerprint(now) == replaces else ""
+
+
+def _place(temp: str, path: str, got: str, replaces: str, allowed=None) -> tuple:
     if not os.path.exists(path):
+        now = _moved_to(path, replaces, allowed)
+        if now:
+            try:
+                replace_file(temp, now)
+                return "replaced", now
+            except OSError:
+                pass                       # another drive: kept as a new file
         os.rename(temp, path)
         return "saved", path
     held = fingerprint(path) if os.path.isfile(path) else ""
@@ -183,6 +210,10 @@ def _place(temp: str, path: str, got: str, replaces: str) -> tuple:
     if replaces and held == replaces:
         replace_file(temp, path)
         return "replaced", path
+    # Its name was taken the first time too, and the phone has forgotten.
+    twin = already_at(temp, path)
+    if twin:
+        return "twin", twin
     path = safe_target(path)
     os.rename(temp, path)
     return "saved", path

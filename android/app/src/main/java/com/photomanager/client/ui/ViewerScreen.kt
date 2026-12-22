@@ -103,6 +103,7 @@ fun ViewerScreen(model: AppViewModel) {
     val grid by model.grid.collectAsStateWithLifecycle()
     val inside by model.inside.collectAsStateWithLifecycle()
     val folder by model.folder.collectAsStateWithLifecycle()
+    val hits by model.hits.collectAsStateWithLifecycle()
     val marksAll by model.marks.collectAsStateWithLifecycle()
     val culling by model.culling.collectAsStateWithLifecycle()
     val culled by model.culled.collectAsStateWithLifecycle()
@@ -115,6 +116,7 @@ fun ViewerScreen(model: AppViewModel) {
         Source.PHOTOS -> grid.items
         Source.FOLDERS -> inside.inside?.items.orEmpty()
         Source.FILES -> folder.pictures.map { it.asPic() }
+        Source.SEARCH -> remember(hits) { hits.map { it.asPic() } }
     }
     LaunchedEffect(roll.isEmpty()) { if (roll.isEmpty()) model.closeViewer() }
     if (roll.isEmpty()) return

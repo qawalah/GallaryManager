@@ -982,14 +982,14 @@ def waiting() -> dict:
     inbox = str(saved["inbox"] or "").strip()
     library = str(saved["library"] or "").strip()
     if not inbox or not library or not os.path.isdir(inbox):
-        return {"folder": "", "name": "", "photos": 0}
+        return {"folder": "", "name": "", "photos": 0, "library": library}
     now = time.monotonic()
     if _WAITING["key"] == inbox and now - _WAITING["at"] < WAITING_KEPT:
         return dict(_WAITING["got"])
     n = sum(1 for p in walk.walk(inbox).files
             if is_picture(p) or kind(p) == "video")
     got = {"folder": inbox, "name": os.path.basename(inbox.rstrip("/\\")) or inbox,
-           "photos": n}
+           "photos": n, "library": library}
     _WAITING.update(key=inbox, at=now, got=got)
     return dict(got)
 

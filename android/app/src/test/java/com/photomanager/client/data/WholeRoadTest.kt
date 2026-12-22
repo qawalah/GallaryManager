@@ -31,7 +31,7 @@ class WholeRoadTest {
     }
     @After fun down() { phone.close(); nas.close() }
 
-    private fun scan() = Backup.scan(listOf(inbox), inbox, System.currentTimeMillis() + 60_000)
+    private fun scan() = Backup.scan(listOf(inbox), listOf(inbox), System.currentTimeMillis() + 60_000)
     private fun send(files: List<LocalFile> = Backup.due(scan(), ledger, "nas")) = runBlocking {
         nas.link.again(); Backup.send(nas.api, into, "nas", files, ledger)
     }
@@ -134,5 +134,78 @@ class WholeRoadTest {
             .apply { if (with != null) setRequestProperty("Cookie", with) }.responseCode
         assertEquals(401, page(null))
         assertEquals(200, page(cookie.substringBefore(';')))
+    }
+
+    /** The tools put a photo's date back after writing into it, and a new rating is often as long as the old one. */
+    @Test fun anEditThatKeepsTheSizeAndTheDateIsStillSent() {
+        val f = File(inbox, "DSC1.JPG").apply { writeBytes(RealServer.photo()); setLastModified(1_700_000_000_000) }
+        send()
+        assertTrue(Backup.due(scan(), ledger, "nas").isEmpty())
+        Thread.sleep(20)
+        val b = f.readBytes(); b[b.size - 5] = (b[b.size - 5] + 1).toByte()
+        f.writeBytes(b); f.setLastModified(1_700_000_000_000)
+        assertEquals(listOf("DSC1.JPG"), Backup.due(scan(), ledger, "nas").map { it.rel })
+        assertFalse("and it is not taken for a sent one when room is made",
+                    ledger.sentWhole("nas", scan().first()))
+        assertEquals(1, send().sent)
+        assertArrayEquals(b, File(into, "DSC1.JPG").readBytes())
+        assertTrue(ledger.sentWhole("nas", scan().first()))
+    }
+
+    /** Sorting the phone's own photos by date must not send every one of them again. */
+    @Test fun aPhotoMovedOnThePhoneIsNotSentTwice() {
+        val f = File(inbox, "DSC1.JPG").apply { writeBytes(RealServer.photo()) }
+        send()
+        File(inbox, "2024/05").mkdirs()
+        assertTrue(f.renameTo(File(inbox, "2024/05/DSC1.JPG")))
+        val r = send()
+        assertEquals(0 to 1, r.sent to r.already)
+        assertEquals(listOf("DSC1.JPG"), held())
+        assertTrue(Backup.due(scan(), ledger, "nas").isEmpty())
+    }
+
+    /** Two copies of one photo on the phone are two files there: an edit to one leaves the other's copy alone. */
+    @Test fun twoCopiesOnThePhoneKeepACopyEach() {
+        File(inbox, "a.JPG").writeBytes(RealServer.photo()); File(inbox, "b.JPG").writeBytes(RealServer.photo())
+        send()
+        assertEquals(listOf("a.JPG", "b.JPG"), held())
+    }
+
+    @Test fun aNameThatWasTakenIsNotTakenAgainByAPhoneThatForgot() {
+        File(into).mkdirs()
+        File(into, "DSC1.JPG").writeBytes(RealServer.photo(2))
+        File(inbox, "DSC1.JPG").writeBytes(RealServer.photo())
+        send()
+        assertEquals(2, held().size)
+        ledger = Ledger(File(tmp.root, "another.jsonl"))
+        send()
+        assertEquals(2, held().size)
+    }
+
+    @Test fun aCardIsBackedUpBesideThePhoneAndNotOverIt() {
+        val main = tmp.newFolder("main"); val card = tmp.newFolder("card")
+        for (r in listOf(main, card)) File(r, "DCIM/Camera/IMG_1.jpg").apply { parentFile!!.mkdirs(); writeText(r.name) }
+        val got = Backup.scan(listOf(File(main, "DCIM"), File(card, "DCIM")), listOf(main, card),
+                              System.currentTimeMillis() + 60_000)
+        assertEquals(setOf("DCIM/Camera/IMG_1.jpg", "SD card/DCIM/Camera/IMG_1.jpg"), got.map { it.rel }.toSet())
+    }
+
+    /** What the phone offers to send and what the server takes are two lists that have to stay one. */
+    @Test fun theServerTakesEveryKindThePhoneSends() {
+        val src = generateSequence(File(".").absoluteFile) { it.parentFile }.map { File(it, "core/photo.py") }
+            .first { it.isFile }.readText()
+        val exts = listOf("JPEG_EXTS", "OTHER_IMAGE_EXTS", "RAW_EXTS", "SIDECAR_EXTS", "VIDEO_EXTS", "VIDEO_COMPANION_EXTS")
+            .flatMap { n -> Regex("\"\\.(\\w+)\"").findAll(Regex("(?m)^$n = \\{([^}]*)").find(src)!!.groupValues[1])
+                .map { it.groupValues[1] } }.toSet()
+        assertEquals(exts, exts.filter { Backup.wanted("x.$it") }.toSet())
+        assertEquals(exts, Backup.KINDS)
+    }
+
+    @Test fun aLongLookAtWhatIsThereIsAskedInPieces() {
+        val f = File("x")
+        val big = List(5) { LocalFile(f, "v$it.mp4", 900_000_000, 0) } + List(450) { LocalFile(f, "p$it.jpg", 1000, 0) }
+        val parts = Backup.pieces(big)
+        assertEquals(455, parts.sumOf { it.size })
+        assertTrue(parts.all { p -> p.size <= 200 && (p.size == 1 || p.sumOf { it.size } <= 1_000_000_000) })
     }
 }

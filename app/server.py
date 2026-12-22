@@ -2699,7 +2699,8 @@ class Handler(BaseHTTPRequestHandler):
                                             f"folders"}, 403)
             return self._json(receive.take(
                 body, length, into, rel, sha=q.get("sha256", ""),
-                replaces=q.get("replaces", ""), mtime=when))
+                replaces=q.get("replaces", ""), mtime=when,
+                allowed=path_allowed))
         except receive.Refused as exc:
             body.drain()
             return self._json({"error": str(exc)}, 409)

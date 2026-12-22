@@ -77,6 +77,47 @@ class Uploading(Served):
         self.assertEqual(A, self.held("Camera/IMG_1.jpg"))
         self.assertEqual(2, len(self.files()))
 
+    def test_a_copy_sorted_here_since_is_updated_where_it_is(self):
+        """The road an edit on the phone takes after the NAS sorted the photo
+        by date: it used to come back as a second copy under From phone."""
+        from core import moves, runlog
+        from app.registry import Result
+        first = self.send(A)[1]
+        done = Result()
+        there = os.path.join(self.lib, "2024", "05", "IMG_1.jpg")
+        moves.shift(done, first["path"], there)
+        runlog.record("bydate", {}, done)
+        renamed = Result()
+        last = os.path.join(self.lib, "2024", "05", "Beach.jpg")
+        moves.shift(renamed, there, last)
+        runlog.record("rename", {}, renamed)
+        got = self.send(B, replaces=sha(A))[1]
+        self.assertEqual(("replaced", last), (got["status"], got["path"]))
+        self.assertEqual("Camera/IMG_1.jpg", got["rel"], "asked for by the same name next time")
+        self.assertEqual([], self.files())
+        with open(last, "rb") as fh:
+            self.assertEqual(B, fh.read())
+
+    def test_a_sorted_copy_changed_since_is_left_alone(self):
+        from core import moves, runlog
+        from app.registry import Result
+        first = self.send(A)[1]
+        done = Result()
+        there = os.path.join(self.lib, "2024", "IMG_1.jpg")
+        moves.shift(done, first["path"], there)
+        runlog.record("bydate", {}, done)
+        with open(there, "ab") as fh:
+            fh.write(b"rated here")
+        self.assertEqual("saved", self.send(B, replaces=sha(A))[1]["status"])
+        self.assertTrue(os.path.getsize(there) == len(A) + 10)
+
+    def test_a_name_taken_twice_is_not_taken_a_third_time(self):
+        self.send(A)
+        self.assertEqual("Camera/IMG_1_1.jpg", self.send(B)[1]["rel"])
+        again = self.send(B)[1]
+        self.assertEqual(("same", "Camera/IMG_1_1.jpg"), (again["status"], again["rel"]))
+        self.assertEqual(2, len(self.files()))
+
     def test_a_damaged_file_is_refused_and_leaves_nothing(self):
         code, got = self.send(A, sha256=sha(B))
         self.assertEqual(409, code)

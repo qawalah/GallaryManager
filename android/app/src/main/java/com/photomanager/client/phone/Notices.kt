@@ -13,7 +13,23 @@ import com.photomanager.client.R
 object Notices {
     const val PHONE = 1
     const val SENDING = 2
+    private const val TROUBLE = 3
     private const val CHANNEL = "work"
+    private const val ALARMS = "trouble"
+
+    /** A backup that ran by itself and did not work: the one thing worth interrupting for. */
+    fun trouble(context: Context, title: String, text: String) {
+        val m = context.getSystemService(NotificationManager::class.java)
+        m.createNotificationChannel(NotificationChannel(ALARMS, "Backup problems", NotificationManager.IMPORTANCE_DEFAULT))
+        m.notify(TROUBLE, Notification.Builder(context, ALARMS)
+            .setSmallIcon(R.drawable.ic_notice).setContentTitle(title).setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
+            .setContentIntent(open(context)).build())
+    }
+
+    private fun open(context: Context) = PendingIntent.getActivity(
+        context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE)
 
     fun quiet(context: Context, title: String, text: String, done: Int = 0, total: Int = 0,
               action: Notification.Action? = null): Notification {
@@ -23,9 +39,7 @@ object Notices {
             .setSmallIcon(R.drawable.ic_notice)
             .setContentTitle(title).setContentText(text)
             .setOngoing(true).setOnlyAlertOnce(true)
-            .setContentIntent(PendingIntent.getActivity(
-                context, 0, Intent(context, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(open(context))
             .apply {
                 if (total > 0) setProgress(total, done, false)
                 if (action != null) addAction(action)

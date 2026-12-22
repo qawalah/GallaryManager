@@ -166,7 +166,8 @@ private fun Form(model: AppViewModel, r: ToolRun, modifier: Modifier) {
             if (g.name.isBlank()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 shown.forEach { key(it.name) { Field(model, it, r.values) } }
             } else Card(Modifier.fillMaxWidth()) {
-                var open by rememberSaveable { mutableStateOf(!g.advanced && !r.tool.foldGroups) }
+                var open by rememberSaveable { mutableStateOf(
+                    (!g.advanced && !r.tool.foldGroups) || g.name in r.tool.openGroups) }
                 Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(g.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -340,6 +341,11 @@ private fun Outcome(model: AppViewModel, r: ToolRun, res: ToolResult, modifier: 
         }
         items(res.stats) { (what, n) -> Row { Line(what, Modifier.weight(1f)); Line(n) } }
         items(res.details.take(500)) { Text(it, style = MaterialTheme.typography.bodySmall) }
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (res.photosIn.isNotBlank()) OutlinedButton(onClick = { model.seeFolder(res.photosIn) }) { Text("See the photos") }
+        if (res.undo.isNotBlank()) OutlinedButton(onClick = {
+            model.tools.open("undo", mapOf("no" to res.undo), look = true) }) { Text("Put it back") }
     }
     Button(onClick = { model.toolBack() }, modifier = Modifier.fillMaxWidth().padding(14.dp)) { Text("Done") }
 }

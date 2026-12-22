@@ -275,6 +275,19 @@ def by_no(no: int):
     return None
 
 
+def followed(path: str) -> str:
+    """Where a file that was at `path` has been moved to since, or "".
+
+    A chain of runs is followed to its end: sorted into a month, then renamed.
+    Only a place to look: the caller checks that the file there is the one."""
+    at = path
+    for entry in read_lines():                         # oldest first
+        for move in entry.get("moves") or ():
+            if len(move) >= 2 and move[0] == at:
+                at = str(move[1])
+    return at if at != path else ""
+
+
 def forget(task: str = "", days: float = 0.0) -> dict:
     """Throw away log lines. Returns what went and what is left.
 

@@ -66,6 +66,7 @@ class PhoneService : Service() {
     private var settle: Job? = null
     private var working = false
     private var opening = false
+    private val stepping = java.util.concurrent.atomic.AtomicInteger()
     private val arrived = ConcurrentLinkedQueue<File>()
     private val steps = Mutex()
 
@@ -91,7 +92,7 @@ class PhoneService : Service() {
     override fun onDestroy() { shut(); scope.cancel(); super.onDestroy() }
 
     private fun finishIfIdle() {
-        if (ftp != null || opening || working || settle?.isActive == true) return
+        if (ftp != null || opening || working || settle?.isActive == true || stepping.get() > 0) return
         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
 
@@ -123,7 +124,7 @@ class PhoneService : Service() {
         scope.launch {
             val set = TransferStore(this@PhoneService).withPassword()
             if (!Storage.allowed(this@PhoneService)) {
-                _state.update { Receiving(error = "Photo Manager may not save photos on this phone yet.") }
+                _state.update { Receiving(error = "Gallery Manager may not save photos on this phone yet.") }
                 opening = false; finishIfIdle(); return@launch
             }
             val f = FtpServer(Storage.inbox, set.ftpUser, set.ftpPassword, Ears())
@@ -153,6 +154,11 @@ class PhoneService : Service() {
             _state.update { it.copy(now = "", error = "$name did not all arrive ($why). The camera can send it again.") }
             if (arrived.isNotEmpty()) after()
         }
+        override fun renamed(from: File, to: File) {
+            arrived -= from; arrived += to
+            _state.update { it.copy(last = to.name) }
+            after()
+        }
         override fun received(file: File) {
             arrived += file
             _state.update { it.copy(now = "", last = file.name, count = it.count + 1, error = "") }
@@ -167,7 +173,13 @@ class PhoneService : Service() {
             delay(QUIET)
             // Not cancelled by the next photo once it has begun: a step cut in
             // half would leave the rest of the burst out.
-            scope.launch { steps.withLock { process() } }
+            // Counted, so that Stop pressed meanwhile waits for it: the photos
+            // that came were otherwise never looked at nor sent.
+            stepping.incrementAndGet()
+            scope.launch {
+                try { steps.withLock { process() } }
+                finally { stepping.decrementAndGet(); if (ftp == null) finishIfIdle() }
+            }
         }
     }
 
@@ -197,8 +209,6 @@ class PhoneService : Service() {
         doing("")
         Storage.announce(this, new.filter { it.isFile && Backup.isShot(it.name) })
         if (set.sendInbox) BackupWorker.now(this, What.INBOX, byHand = false)
-        _state.update { it.copy(count = it.count) }
-        if (ftp == null) finishIfIdle()
     }
 
     private fun doing(what: String) { _state.update { it.copy(doing = what) }; show() }

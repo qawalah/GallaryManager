@@ -2,6 +2,7 @@ package com.photomanager.client
 
 import android.content.Context
 import com.photomanager.client.data.Api
+import com.photomanager.client.data.ApiError
 import com.photomanager.client.data.Family
 import com.photomanager.client.data.PlanView
 import com.photomanager.client.data.Server
@@ -135,8 +136,14 @@ class ToolsState(
         val api = api() ?: return
         _run.value = r.copy(step = Step.APPLYING, error = "", done = 0)
         watch = scope.launch {
+            try { api.apply(r.id) } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                // Refused before it began (another run holds the folders): the
+                // list is still good, so stay on it.
+                _run.update { it?.copy(step = Step.CHECK, error = e.message ?: "It did not start.") }
+                return@launch
+            }
             try {
-                api.apply(r.id)
                 awakeIfPhone()
                 follow(api, r.id, Step.APPLYING) { it.bool("finished") }?.let { s ->
                     val res = Tools.result(s["result"] as? JsonObject ?: JsonObject(emptyMap()))
@@ -144,9 +151,12 @@ class ToolsState(
                     changed()
                 }
             } catch (e: Exception) {
-                // Refused before it began (another run holds the folders): the
-                // list is still good, so stay on it.
-                _run.update { it?.copy(step = Step.CHECK, error = e.message ?: "It did not start.") }
+                if (e is ApiError && e.code == 0) {
+                    // The phone lost it, not the server: there is nothing here
+                    // to apply a second time.
+                    close(); say("Lost touch with ${r.on}. ${r.tool.title} goes on there. It is under Runs.")
+                } else fail(e)
+                changed()
             }
         }
     }

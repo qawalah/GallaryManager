@@ -18,6 +18,9 @@ enum class Blurry(val words: String) {
 }
 
 @Serializable
+data class LastSent(val words: String, val at: Long, val trouble: Boolean = false)
+
+@Serializable
 data class TransferSettings(
     /** The server photos are sent to. Its id, like everywhere else, never its address. */
     val server: String = "",
@@ -38,6 +41,10 @@ data class TransferSettings(
     val geotag: Boolean = false,
     val blurry: String = Blurry.LEAVE.name,
     val sendInbox: Boolean = false,
+
+    /** How the last sending of each kind ended, by its name. Kept, because the
+     *  one that matters ran in the night and the app has been closed since. */
+    val last: Map<String, LastSent> = emptyMap(),
 ) {
     val onBlurry get() = Blurry.entries.firstOrNull { it.name == blurry } ?: Blurry.LEAVE
 }
