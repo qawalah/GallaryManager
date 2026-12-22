@@ -1,4 +1,4 @@
-# Handover — Photo Manager Android client (→ `qawalah/GallaryManager`)
+# Handover — Gallery Manager Android client (→ `qawalah/GallaryManager`)
 
 ## What it is
 
@@ -40,6 +40,7 @@ NAS) and is **not** in this repo.
 
 | | |
 |---|---|
+| Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
 | `versionCode` | `131` |
 | `versionName` | `1.3.1` |

@@ -1,4 +1,4 @@
-# Photo Manager — Android client 1.3.1
+# Gallery Manager — Android client 1.3.1
 
 A phone client for the Photo Manager server (release 2.0.0 or later, client
 contract `api: 1`; built and checked against 3.7.0). The server owns the files;
