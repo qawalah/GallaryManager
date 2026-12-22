@@ -150,9 +150,8 @@ def said(seen: dict) -> str:
     more = "" if len(seen) <= 6 else f", and {len(seen) - 6} more"
     total = sum(seen.values())
     return (f"LEFT OUT on purpose: {bits}{more} - {total:,} file(s) were not "
-            f"looked at - they are excluded in Setup (Skip everywhere) or on "
-            f"this "
-            f"flow. Every number above is about the rest of the tree.")
+            f"looked at - they are in Skip everywhere in Setup, or in the "
+            f"Skip these folders of this run or flow. Every number above is about the rest of the tree.")
 
 
 def follow(moves) -> int:

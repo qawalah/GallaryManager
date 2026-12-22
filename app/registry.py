@@ -165,6 +165,7 @@ class FilePath(Option):
     kind: str = "file"
     default: str = ""
     suffixes: tuple = ()          # ".zip", ".txt" - what the task can read
+    beside: str = ""              # a bare name is one inside that other box
 
     def describe(self):
         d = super().describe()

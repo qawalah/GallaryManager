@@ -147,6 +147,8 @@ def check_paths(task: R.Task, opts: dict, choosing: bool = False) -> str | None:
             continue
         roots = ALLOWED_ROOTS if (choosing and chooses_fence(task, o)) else None
         for one in paths_in(o, value):
+            if getattr(o, "beside", "") and os.path.basename(one) == one:
+                continue                # only a name, looked for in that box
             if not path_allowed(one, roots):
                 said = ", ".join(roots) if roots is not None else fence_said()
                 how = ("" if ALLOWED_ROOTS or not chooses_fence(task, o) else

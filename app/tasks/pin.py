@@ -60,14 +60,17 @@ def plan(opts) -> Plan:
             already += 1
             p.skipped.append((path, "already has a location"))
             continue
-        if g.has_gps and kind(path) != "jpeg":
+        if g.has_gps and (kind(path) != "jpeg" or opts.get("sidecar_only")):
             # A phone's HEIC carries its own position, and only a JPEG is
             # rewritten here. A sidecar beside it would be read second, after
             # the position in the file, so replacing it that way would only look
             # as if it had worked.
             already += 1
             p.skipped.append((path, "its own location is inside the file, "
-                                    "which this app does not rewrite"))
+                                    "which this app does not rewrite"
+                              if kind(path) != "jpeg" else
+                              "its own location is inside the photo, and Sidecars "
+                              "only would leave that one to be read"))
             continue
         detail = f"{pin.lat:.6f}, {pin.lon:.6f}   from the link you pasted"
         if held:
@@ -117,6 +120,10 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             # gets the sidecar every other program reads for it.
             if sidecar_only or kind(path) != "jpeg":
                 write_gps_sidecar(path, lat, lon)
+                back = coordinates_of(path)
+                if not back or geo.distance_m(*back, lat, lon) > 5:
+                    raise ValueError("another position inside the file is still "
+                                     "the one that is read")
                 sidecars += 1
             else:
                 backup = ""

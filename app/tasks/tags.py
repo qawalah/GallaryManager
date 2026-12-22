@@ -42,6 +42,8 @@ from app.registry import (Choice, Flag, Folder, Number, Option, Plan, Result,
                           Row, Task, register)
 from core import facts, tagwrite, walk
 from core import labels as L
+from core import tags as tagread
+from core.exifwrite import rejected
 from core.photo import kind
 
 WHICH = [
@@ -66,20 +68,6 @@ def _colour_choices():
     for d in L.defined():
         out.append((d.colour, d.title() + ("" if d.defined
                                            else " - not defined yet")))
-    return out
-
-
-def _words(text) -> list:
-    """The tags typed into the box, in the order they were typed.
-
-    Commas or new lines, because both are what people actually type, and a
-    trailing comma is not an empty tag.
-    """
-    out = []
-    for word in str(text or "").replace("\n", ",").split(","):
-        word = word.strip()
-        if word and word.lower() not in {o.lower() for o in out}:
-            out.append(word)
     return out
 
 
@@ -113,6 +101,8 @@ def _wanted(path, opts, facts_for, meanings) -> tuple:
         stars = facts_for.stars(path)
         want = int(opts.get("stars") or 0)
         if which == "unrated":
+            if not stars and rejected(path):
+                return False, "rejected"
             return (not stars), (f"rated {stars}" if stars else "")
         if which == "exact":
             return stars == want, f"rated {stars or 'not at all'}"
@@ -170,11 +160,16 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = f"There is no folder at {missing[0]!r}"
         return p
 
-    typed = _words(opts.get("words"))
+    typed = tagread.wanted_list(opts.get("words"))
     from_colour = bool(opts.get("from_colour"))
     if not typed and not from_colour:
         p.blocked = ("Nothing would be written. Type some tags, or tick 'Add "
                      "the colour's tags' to use what each colour means.")
+        return p
+
+    if str(opts.get("which") or "") == "lens" and \
+            not str(opts.get("lens") or "").strip():
+        p.blocked = "Type part of the lens name in the Lens box."
         return p
 
     files = []
@@ -191,12 +186,13 @@ def plan(opts, progress=None) -> Plan:
     meanings = {d.colour: d for d in L.defined()}
 
     p.columns = ["Photograph", "Already has", "To add", "Why it matched"]
-    passed = complete = 0
+    passed = complete = videos = 0
     total = len(files)
     for i, path in enumerate(sorted(files), 1):
         if progress:
             progress(i, total, os.path.basename(path))
         if kind(path) not in ("jpeg", "image", "raw"):
+            videos += kind(path) == "video"
             continue
         yes, why_not = _wanted(path, opts, facts_for, meanings)
         if not yes:
@@ -245,6 +241,9 @@ def plan(opts, progress=None) -> Plan:
         ("Did not match the rule", f"{passed:,}"),
         ("Folders unreadable", f"{len(p.errors):,}"),
     ]
+    if videos:
+        p.notes.append(f"{videos:,} video(s) passed over. A video is tagged in "
+                       f"the viewer.")
     p.notes.append(
         "Tags are ADDED to whatever the photo already carries. Nothing is "
         "replaced, nothing is removed, and a word already there in any casing "
@@ -307,10 +306,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                     ("  inside the photo", f"{photos:,}"),
                     ("Failed", f"{result.failed:,}")]
     if result.done and not result.failed:
-        result.details.append(
-            "Written in both places: the sidecar, which every editor reads and "
-            "which is all a RAW can carry, and inside the JPEG, where Synology "
-            "Photos and Explorer look for tags.")
+        result.details.append(L.where_it_went(sidecars, photos))
     return result
 
 

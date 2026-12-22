@@ -141,14 +141,17 @@ def plan(opts) -> Plan:
             already += 1
             p.skipped.append((path, "already has a location"))
             continue
-        if g.has_gps and kind(path) != "jpeg":
+        if g.has_gps and (kind(path) != "jpeg" or opts.get("sidecar_only")):
             # A phone's HEIC carries its own position, and only a JPEG is
             # rewritten here. A sidecar beside it would be read second, after
             # the position in the file, so replacing it that way would only look
             # as if it had worked.
             already += 1
             p.skipped.append((path, "its own location is inside the file, "
-                                    "which this app does not rewrite"))
+                                    "which this app does not rewrite"
+                              if kind(path) != "jpeg" else
+                              "its own location is inside the photo, and Sidecars "
+                              "only would leave that one to be read"))
             continue
         if not g.taken:
             no_time += 1
@@ -160,9 +163,11 @@ def plan(opts) -> Plan:
 
     main, fallback = _references(opts, lo, hi, p.notes)
     order = str(opts.get("order") or "timeline")
-    first_name, second_name = (("the Timeline", "the photo folder")
+    mine = "the photo folder" if str(opts.get("phone") or "").strip() \
+        else "your photos"
+    first_name, second_name = (("the Timeline", mine)
                                if order.startswith("timeline")
-                               else ("the photo folder", "the Timeline"))
+                               else (mine, "the Timeline"))
     if main is None and fallback is None:
         p.blocked = ("Nothing to match against. Import a Google Timeline, or point "
                      "the photo-folder box at a folder of photos that already "
@@ -261,6 +266,10 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             # gets the sidecar every other program reads for it.
             if sidecar_only or kind(path) != "jpeg":
                 write_gps_sidecar(path, lat, lon)
+                back = coordinates_of(path)
+                if not back or geo.distance_m(*back, lat, lon) > 5:
+                    raise ValueError("another position inside the file is still "
+                                     "the one that is read")
                 sidecars += 1
             else:
                 backup = ""

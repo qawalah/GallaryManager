@@ -204,6 +204,18 @@ def colour_of(path: str, saved=None) -> str:
 
 # ------------------------------------------------------------------- writing
 
+def where_it_went(sidecars: int, photos: int) -> str:
+    """One sentence for a finished run, from what it counted."""
+    if photos and sidecars:
+        return ("Written in both places: the sidecar, which every editor reads "
+                "and which is all a RAW can carry, and inside the JPEG, where "
+                "Synology Photos and Explorer look.")
+    if photos:
+        return "Written inside the photos."
+    return ("Written into the .xmp sidecars only. Synology Photos and Explorer "
+            "look inside the photo, so they do not show it.")
+
+
 @one_at_a_time
 def set_label(path: str, colour: str, keywords=(), in_file: bool = True,
               in_sidecar: bool = True) -> dict:
