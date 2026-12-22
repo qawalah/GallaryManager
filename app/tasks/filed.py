@@ -87,6 +87,12 @@ def plan(opts, progress=None) -> Plan:
                      "itself. Keep it outside.")
         return p
 
+    if under(library, inbox):
+        p.blocked = ("The library is inside the exports folder, so every original "
+                     "in it would be filed as if it were an export. Choose the "
+                     "folder that holds only the exports.")
+        return p
+
     exports = walk.walk(inbox)
     lib = walk.walk(library)
     for path, why in exports.errors + lib.errors:
@@ -109,7 +115,7 @@ def plan(opts, progress=None) -> Plan:
                             progress=(lambda i, n, x: progress(i, n, x, "OK"))
                             if progress else None)
 
-    filed = lost = ambiguous = again = 0
+    filed = lost = ambiguous = again = unsure = 0
     marks = []
     for path in sorted(exports.files):
         if kind(path) not in ("jpeg", "image"):
@@ -127,6 +133,12 @@ def plan(opts, progress=None) -> Plan:
                 p.skipped.append((path,
                                   "nothing in the library matches it, so it was "
                                   "left where it is"))
+            continue
+
+        if not m.confident:
+            unsure += 1
+            p.skipped.append((path, f"it may come from {m.jpeg}, but that is {m.how}. "
+                                    f"Left where it is"))
             continue
 
         home = os.path.dirname(m.jpeg)
@@ -187,11 +199,12 @@ def plan(opts, progress=None) -> Plan:
     facts_for.save()
     p.stats = [
         ("Files opened", facts_for.said()),
-        ("Exports found", f"{filed + lost + ambiguous + again:,}"),
+        ("Exports found", f"{filed + lost + ambiguous + again + unsure:,}"),
         ("To file", f"{filed:,}"),
         ("Back again from the sync", f"{again:,}"),
         ("No original found", f"{lost:,}"),
         ("Ambiguous - left alone", f"{ambiguous:,}"),
+        ("Matched by name alone - left alone", f"{unsure:,}"),
         ("Already recorded as developed", f"{len(ledger.read()):,}"),
     ]
     p.notes.append("Each export is matched to its original by capture time, camera "

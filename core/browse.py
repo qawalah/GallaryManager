@@ -127,7 +127,9 @@ def matching(cat, ask=None, kinds_default: bool = True, show_all: bool = False) 
     # A search by town or country needs each photograph's coordinates turned
     # into a name. `cat.hit` cannot do it - the index holds numbers - so it is
     # done here, once per coordinate, and ONLY when the question was asked.
-    namer = place_namer() if (ask.country or ask.city) else None
+    by_place = ask.country or ask.city
+    namer = place_namer() if (by_place or ask.text) else None
+    words = find.Words(ask)
     out = []
     for key, path in rows:
         e = cat.entry(path)
@@ -140,14 +142,15 @@ def matching(cat, ask=None, kinds_default: bool = True, show_all: bool = False) 
         # The row answers first, and it is only ever allowed to say no - see
         # `find.cannot_match`. On a typical filter most photographs are ruled
         # out here, and those never become an object at all.
-        if find.cannot_match(e, path, ask):
+        if find.cannot_match(e, path, ask, words):
             continue
         hit = cat.hit(path)
         if hit is None:
             continue
-        if namer is not None and hit.located:
+        if namer is not None and hit.located and (
+                by_place or words.missing(path, hit.camera, hit.lens, hit.tags)):
             hit.place = namer(hit.lat, hit.lon)
-        ok, _unknown = find.matches(hit, ask)
+        ok, _unknown = find.matches(hit, ask, words)
         if ok:
             out.append((key, path))
     return out

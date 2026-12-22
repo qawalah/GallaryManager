@@ -25,6 +25,7 @@ count of those is reported beside the matches.
 
 from __future__ import annotations
 
+import calendar
 import datetime as _dt
 import json
 import os
@@ -90,6 +91,9 @@ class Ask:
     within_km: float | None = None
     # the file itself
     name: str = ""                  # part of the file name
+    # Words, all of which must be somewhere in what is known about the photo: its
+    # name, its folders, camera, lens, tags or place. The box over the grid.
+    text: str = ""
     kinds: tuple = ()               # "jpeg", "raw", "video" - empty is photos
     # What the file must NOT say: names from `UNSAID` below. This is the
     # "not said" row of a chart as a search - the frames with no capture time,
@@ -137,6 +141,8 @@ class Ask:
                        f"{self.near_lat:.4f}, {self.near_lon:.4f}")
         if self.name:
             out.append(f"named like {self.name!r}")
+        if self.text:
+            out.append(f"with the words {self.text!r}")
         if self.kinds:
             out.append("/".join(self.kinds))
         for name in self.missing:
@@ -212,15 +218,21 @@ def _shutter(seconds) -> str:
     return f"{seconds:g}s" if seconds >= 1 else f"1/{round(1 / seconds):g}"
 
 
-def _day(text: str):
+def _day(text: str, last: bool = False):
+    """The day a date means. For the end of a range, `2022` is its last one."""
     text = str(text or "").strip()
     if not text:
         return None
     for shape in ("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%Y-%m", "%Y"):
         try:
-            return _dt.datetime.strptime(text, shape).date()
+            day = _dt.datetime.strptime(text, shape).date()
         except ValueError:
             continue
+        if last and shape == "%Y":
+            return day.replace(month=12, day=31)
+        if last and shape == "%Y-%m":
+            return day.replace(day=calendar.monthrange(day.year, day.month)[1])
+        return day
     raise Refused(f"{text!r} is not a date - write it as 2022-07-14")
 
 
@@ -328,7 +340,41 @@ def about(path: str, reader, table=None, wanted_place: bool = False) -> Hit:
 # Only the fields that are a plain lookup are tested. A camera name goes through
 # `devices.matches` and a date that is missing is a shrug rather than a no, so
 # both are left to `matches`.
-def cannot_match(e, path: str, ask: Ask) -> bool:
+class Words:
+    """The words of `Ask.text`, and which of them one photo does not have.
+
+    Made once for a search, because what it needs - where the library is, and
+    what you call your cameras - is read from Setup.
+    """
+
+    def __init__(self, ask: Ask):
+        self.words = ask.text.casefold().split()
+        self.root, self._mine, self._names = "", {}, {}
+        if self.words:
+            from . import devices
+            home = str(S.load()["library"] or "").strip()
+            if home:
+                self.root = os.path.normcase(os.path.abspath(home)).rstrip(os.sep) + os.sep
+            self._mine = devices.saved()
+
+    def _camera(self, model: str) -> str:
+        if model not in self._names:
+            from . import devices
+            self._names[model] = f"{model} {devices.name_of(model, self._mine)}"
+        return self._names[model]
+
+    def missing(self, path: str, camera="", lens="", tags=(), place="") -> list:
+        if not self.words:
+            return []
+        # From the library down: every photo is somewhere under "Photos".
+        if self.root and os.path.normcase(path).startswith(self.root):
+            path = path[len(self.root):]
+        said = "\n".join([path, self._camera(camera) if camera else "", lens or "",
+                          place or ""] + [str(t) for t in tags or ()]).casefold()
+        return [w for w in self.words if w not in said]
+
+
+def cannot_match(e, path: str, ask: Ask, words: Words | None = None) -> bool:
     """True when this index row cannot match, whatever else is read about it.
 
     `e` is a catalogue row: taken, kind, camera, lens, focal, focal35, fnumber,
@@ -337,6 +383,10 @@ def cannot_match(e, path: str, ask: Ask) -> bool:
     if ask.kinds and kind(path) not in ask.kinds:
         return True
     if ask.name and ask.name.lower() not in os.path.basename(path).lower():
+        return True
+    # A located photo may still have the word in its place, which is not here.
+    if ask.text and e[12] is None and (words or Words(ask)).missing(
+            path, e[2], e[3], e[11]):
         return True
     taken = e[0]
     # A row with NO capture time is not ruled out here: `matches` calls that a
@@ -368,7 +418,7 @@ def cannot_match(e, path: str, ask: Ask) -> bool:
     return False
 
 
-def matches(hit: Hit, ask: Ask) -> tuple:
+def matches(hit: Hit, ask: Ask, words: Words | None = None) -> tuple:
     """(does it match, what it could not answer).
 
     The second half is the point: "no capture time" is not a no, it is a
@@ -379,6 +429,9 @@ def matches(hit: Hit, ask: Ask) -> tuple:
         if kind(hit.path) not in ask.kinds:
             return False, ""
     if ask.name and ask.name.lower() not in hit.name.lower():
+        return False, ""
+    if ask.text and (words or Words(ask)).missing(hit.path, hit.camera, hit.lens,
+                                                  hit.tags, hit.place):
         return False, ""
 
     if ask.since or ask.until:
@@ -512,6 +565,7 @@ def search(folders, ask: Ask, progress=None, cancelled=None, cap: int = CAP,
                 files.append(one)
     files.sort()
     wanted_place = ask.needs_place()
+    words = Words(ask)
     for n, path in enumerate(files, 1):
         if cancelled and cancelled():
             break
@@ -520,11 +574,14 @@ def search(folders, ask: Ask, progress=None, cancelled=None, cap: int = CAP,
         out.looked += 1
         try:
             hit = about(path, reader, table, wanted_place)
+            if table is not None and hit.located and not hit.place and words.missing(
+                    path, hit.camera, hit.lens, hit.tags):
+                hit.place = about(path, reader, table, True).place
         except Exception:                              # noqa: BLE001
             out.unanswerable["could not be read"] = \
                 out.unanswerable.get("could not be read", 0) + 1
             continue
-        ok, why = matches(hit, ask)
+        ok, why = matches(hit, ask, words)
         if ok:
             out.matched += 1
             if len(out.hits) >= cap:
@@ -654,6 +711,6 @@ def from_dict(data: dict) -> Ask:
         else:
             setattr(ask, key, str(value))
     for name in ("since", "until"):
-        day = _day(getattr(ask, name))
+        day = _day(getattr(ask, name), last=name == "until")
         setattr(ask, name, day.isoformat() if day else "")
     return ask

@@ -20,6 +20,7 @@ from core import geo, maplink
 from core.exifwrite import write_gps, write_gps_sidecar
 from core.paths import NO_LOCATION, ensure_folder
 from core.photo import is_picture, kind, read_gps
+from core.places import coordinates_of
 from core import walk
 
 
@@ -52,7 +53,9 @@ def plan(opts) -> Plan:
             continue
         photos += 1
         g = read_gps(path)
-        if g.has_gps and not opts["replace"]:
+        # In the photo, its XMP or its sidecar: all three count as having one.
+        held = coordinates_of(path, g)
+        if held and not opts["replace"]:
             already += 1
             p.skipped.append((path, "already has a location"))
             continue
@@ -66,8 +69,8 @@ def plan(opts) -> Plan:
                                     "which this app does not rewrite"))
             continue
         detail = f"{pin.lat:.6f}, {pin.lon:.6f}   from the link you pasted"
-        if g.has_gps:
-            was = geo.distance_m(g.lat, g.lon, pin.lat, pin.lon)
+        if held:
+            was = geo.distance_m(*held, pin.lat, pin.lon)
             detail += f"   (replacing a fix {was / 1000:.1f} km away)"
         p.rows.append(Row(what="location", name=os.path.basename(path), source=path,
                           target=pin.map_link, detail=detail, approximate=True,

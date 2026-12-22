@@ -10,7 +10,7 @@ So this is the feature that ends them, and it is the only one that can lose a
 photograph. Four things follow from that, and they are the whole design:
 
 **It only ever removes what this app put there.** A folder is a candidate
-because its NAME is one of ours - `_Culled`, `_Duplicates`, `_NoLocation` - not
+because its NAME is one of ours - `_Culled`, `_Duplicates`, `_NoLocation`, `_BeforeRetime` - not
 because of what is in it, and never because it looks unimportant. A folder you
 made and called `old stuff` is not this feature's business at any setting.
 
@@ -41,7 +41,7 @@ import time
 from dataclasses import dataclass
 
 from . import exclude
-from .paths import CULLED, DUPLICATES, LEFTOVERS, NO_LOCATION, under
+from .paths import BEFORE_RETIME, CULLED, DUPLICATES, LEFTOVERS, NO_LOCATION, under
 
 # The piles, by the name this app gives them. Keyed by the option that offers
 # each one, so the task and this module cannot drift apart over a spelling.
@@ -49,6 +49,7 @@ PILES = {
     "culled": CULLED,
     "duplicates": DUPLICATES,
     "nolocation": NO_LOCATION,
+    "beforeretime": BEFORE_RETIME,
 }
 
 RECYCLE = "#recycle"

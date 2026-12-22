@@ -59,7 +59,9 @@ ACTIONS = {
 # that would be the opposite lie from the one being fixed.
 AFTER = {
     ("files", "delete"): "into the recycle folder, where they can be fetched back",
-    ("cleanup", ""): "into the recycle folder",
+    ("cleanup", "recycled"): "into the recycle folder",
+    ("cleanup", "deleted"): "for good",
+    ("cleanup", "mixed"): "- some into the recycle folder, the rest for good",
     ("cull", ""): "into the set-aside folder",
     ("blur", ""): "into the set-aside folder",
     ("duplicates", ""): "into the set-aside folder",
@@ -108,6 +110,8 @@ def said_plainly(run) -> str:
         verb = in_the_past(task.verb if task and task.verb else "Changed")
         unit = (task.unit if task and task.unit else "files")
     said = f"{verb} {done:,} {unit if done != 1 else unit.rstrip('s')}"
+    if name == "cleanup" and not act and run.get("moves"):
+        act = "recycled"               # a run from before it was written down
     where = AFTER.get((name, act)) or AFTER.get((name, ""), "")
     if where and done:
         said += f" {where}"

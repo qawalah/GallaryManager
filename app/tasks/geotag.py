@@ -29,6 +29,7 @@ from core import geo, timeline, walk
 from core.exifwrite import write_gps, write_gps_sidecar
 from core.paths import NO_LOCATION, ensure_folder
 from core.photo import is_picture, kind, read_gps
+from core.places import coordinates_of
 from core.store import store_path
 
 ORPHAN_PAD_MINUTES = 60
@@ -133,7 +134,9 @@ def plan(opts) -> Plan:
             continue
         pictures += 1
         g = read_gps(path)
-        if g.has_gps and not opts["replace"]:
+        # In the photo, its XMP or its sidecar: all three count as having one.
+        held = coordinates_of(path, g)
+        if held and not opts["replace"]:
             already += 1
             p.skipped.append((path, "already has a location"))
             continue

@@ -287,8 +287,12 @@ class SayingWhichProblemItIs(unittest.TestCase):
             os.environ["PM_DATA"] = self._was
         shutil.rmtree(self.dir, ignore_errors=True)
 
-    def raw_at(self, folder, name):
+    def raw_at(self, folder, name, dated=False):
+        """`dated` is a RAW whose clock can be read, as a camera's can."""
         where = os.path.join(folder, name)
+        if dated:
+            shutil.copy(os.path.join(FIX, "plain.jpg"), where)
+            return where
         with open(where, "wb") as fh:
             fh.write(b"raw")
         return where
@@ -325,7 +329,7 @@ class SayingWhichProblemItIs(unittest.TestCase):
     def test_only_these_folders_narrows_what_is_judged(self):
         # one shoot needs re-mirroring, another has a RAW with no photo
         self.jpeg_at(self.italy, "moved.JPG")
-        self.raw_at(os.path.join(self.raw, "2022", "Spain"), "moved.RW2")
+        self.raw_at(os.path.join(self.raw, "2022", "Spain"), "moved.RW2", dated=True)
         self.raw_at(os.path.join(self.raw, "2022", "Italy"), "solo.RW2")
         whole = self.run_plan()
         self.assertEqual(len(whole.skipped), 1)
@@ -336,7 +340,7 @@ class SayingWhichProblemItIs(unittest.TestCase):
 
     def test_and_a_folder_of_the_library_picks_the_same_shoot(self):
         self.jpeg_at(self.italy, "moved.JPG")
-        self.raw_at(os.path.join(self.raw, "2022", "Spain"), "moved.RW2")
+        self.raw_at(os.path.join(self.raw, "2022", "Spain"), "moved.RW2", dated=True)
         p = self.run_plan(only=self.italy)
         self.assertEqual(len(p.rows), 1)
 

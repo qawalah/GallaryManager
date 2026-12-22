@@ -303,6 +303,7 @@ def run(jobs, move: bool, progress=None, cancelled=None) -> dict:
         starts[at] = shot
         at += len(shot)
     lands: list = []
+    going = [src for src, _dst, _why in jobs]
     done = failed = renamed = 0
     moved_bytes = 0
     errors, copied = [], []
@@ -327,7 +328,8 @@ def run(jobs, move: bool, progress=None, cancelled=None) -> dict:
             except OSError:
                 pass
             if move:
-                M.shift(book, src, target)
+                with M.leaving(going):
+                    M.shift(book, src, target)
             elif os.path.isdir(src):
                 shutil.copytree(src, target)
                 copied.append([src, target])
@@ -363,7 +365,8 @@ def _tell(moves=(), copies=(), gone=()) -> None:
 # ------------------------------------------------------- the smaller things
 
 def rename(path: str, name: str) -> dict:
-    """Rename one thing - and its sidecars, which are named after it."""
+    """Rename one thing, and everything found by its name: a photo's RAW, preview
+    and sidecars, or the same folder in the other trees."""
     path = os.path.abspath(str(path or "").strip())
     name = str(name or "").strip()
     if not os.path.exists(path):
@@ -375,18 +378,17 @@ def rename(path: str, name: str) -> dict:
     where = os.path.join(os.path.dirname(path), name)
     if os.path.exists(where) and os.path.normcase(where) != os.path.normcase(path):
         raise Refused(f"{name} is taken in that folder")
-    sides = [] if os.path.isdir(path) else companions(path)
-    stem = os.path.splitext(name)[0]
-    pairs = [[path, where]] + [
-        [side, os.path.join(os.path.dirname(side), stem + os.path.splitext(side)[1])]
-        for side in sides]
+    from . import renames
+    follow = renames.followers(path, name)
     # Every name checked before anything moves. A sidecar is renamed onto
     # whatever has its new name, and on a NAS that silently replaces it: an
     # orphan b.xmp, or the b.xmp holding b.RW2's stars, gone without a word.
-    for was, now in pairs[1:]:
+    for was, now, _shared in follow:
         if os.path.exists(now) and os.path.normcase(now) != os.path.normcase(was):
-            raise Refused(f"{os.path.basename(now)} is already in that folder, "
-                          f"and the sidecar would be renamed over it")
+            place = os.path.dirname(was)
+            raise Refused(f"{os.path.basename(now)} is already in "
+                          + ("that folder" if place == os.path.dirname(path) else place)
+                          + f", and {os.path.basename(was)} would be renamed over it")
     try:
         os.rename(path, where)
     except OSError as exc:
@@ -398,15 +400,20 @@ def rename(path: str, name: str) -> dict:
                       + (" - the Permissions check under Settings fixes the "
                          "usual cause" if getattr(exc, "errno", 0) in (1, 13)
                          else "")) from exc
-    moves = [pairs[0]]
-    for was, now in pairs[1:]:
+    moves, failed, sides = [[path, where]], [], 0
+    for was, now, shared in follow:
         try:
-            os.rename(was, now)
-            moves.append([was, now])
-        except OSError:
-            pass
+            if shared:
+                shutil.copy2(was, now)
+            else:
+                os.rename(was, now)
+                moves.append([was, now])
+            sides += was.lower().endswith(".xmp")
+        except OSError as exc:
+            failed.append(f"{was}: {exc.strerror or exc}")
     _tell(moves=moves)
-    return {"path": where, "sidecars": len(moves) - 1, "moves": moves}
+    return {"path": where, "sidecars": sides, "followed": len(follow) - len(failed),
+            "failed": failed, "moves": moves}
 
 
 def make_folder(inside: str, name: str) -> dict:
@@ -456,7 +463,8 @@ def delete(paths, with_raw: bool = False, with_previews: bool = False) -> dict:
                 bytes_ = os.path.getsize(one) if os.path.isfile(one) else 0
             except OSError:
                 bytes_ = 0
-            M.shift(book, one, C.recycle_target(one, bin_folder))
+            with M.leaving(f for f, _bin in going):
+                M.shift(book, one, C.recycle_target(one, bin_folder))
             size += bytes_
     except OSError as exc:
         _deleted(book.moves)

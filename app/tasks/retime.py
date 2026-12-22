@@ -26,7 +26,9 @@ recoverable without knowing which half moved.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import json
 import os
 import shutil
 
@@ -35,10 +37,15 @@ from core import perms
 from core import walk
 from core.exifwrite import set_datetime
 from core.pairs import build_index, find_partner
-from core.paths import ensure_folder, is_ours
+from core.paths import BEFORE_RETIME, ensure_folder, safe_target, under
 from core.photo import is_picture, kind, read_capture
+from core.store import store_path, write_text
 
-BACKUP = "_BeforeRetime"
+BACKUP = BEFORE_RETIME
+
+# What a correction still had to do, written down before it starts. A shoot
+# corrected half way is in two times at once, and only this says which half.
+UNFINISHED = "retime-unfinished.json"
 
 MODES = [
     ("photo", "From one photo's real time"),
@@ -109,6 +116,65 @@ def _reference(opts, pictures, p: Plan):
     return min(dated, key=lambda pc: pc[1].taken)
 
 
+def _near(a, b) -> bool:
+    if a is None or b is None:
+        return a is b
+    return abs((a - b).total_seconds()) <= 1
+
+
+def _unfinished() -> dict:
+    try:
+        with open(store_path(UNFINISHED), encoding="utf-8") as fh:
+            got = json.load(fh)
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _still_to_do(folder: str) -> list:
+    """The rows a stopped correction of this folder never reached.
+
+    Only files that still say what they said then. One already corrected, or
+    changed since by something else, is not touched again.
+    """
+    note = _unfinished()
+    home = str(note.get("folder") or "")
+    if not home or not (under(folder, home) or under(home, folder)):
+        return []
+    out = []
+    for row in note.get("rows") or []:
+        try:
+            when = dt.datetime.fromisoformat(row["when"])
+            was = dt.datetime.fromisoformat(row["was"]) if row.get("was") else None
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not os.path.isfile(row["path"]):
+            continue
+        now = read_capture(row["path"]).taken
+        if _near(now, was) and not _near(now, when):
+            out.append((row["path"], was, when))
+    return out
+
+
+def _finish(p: Plan, folder: str, left: list) -> Plan:
+    for path, was, when in left:
+        said = f"{was:%Y-%m-%d %H:%M:%S}" if was else "no time"
+        p.rows.append(Row(
+            what="photo" if is_picture(path) else "RAW",
+            name=os.path.basename(path), source=path,
+            target=f"{when:%Y-%m-%d %H:%M:%S}",
+            detail=f"{said}  ->  {when:%Y-%m-%d %H:%M:%S}",
+            data={"path": path, "when": when.isoformat(),
+                  "was": was.isoformat() if was else ""}))
+    p.stats = [("Files left to correct", f"{len(left):,}")]
+    p.notes.append(
+        "The last correction of this folder did not finish, so this list finishes "
+        "it: the files it never reached, and the times it was giving them. The "
+        "correction set above is not used this time. The files already corrected "
+        "are not touched again.")
+    return p
+
+
 def plan(opts) -> Plan:
     p = Plan(task="retime")
     folder = opts["folder"]
@@ -118,6 +184,10 @@ def plan(opts) -> Plan:
     if not os.path.isdir(folder):
         p.blocked = f"There is no folder at {folder!r}"
         return p
+
+    left = _still_to_do(folder)
+    if left:
+        return _finish(p, folder, left)
 
     found = walk.walk(folder)
     for path, why in found.errors:
@@ -187,16 +257,22 @@ def plan(opts) -> Plan:
             what="photo", name=os.path.basename(path), source=path,
             target=f"{after:%Y-%m-%d %H:%M:%S}",
             detail=f"{cap.taken:%Y-%m-%d %H:%M:%S}  ->  {after:%Y-%m-%d %H:%M:%S}",
-            data={"path": path, "when": after.isoformat()}))
+            data={"path": path, "when": after.isoformat(),
+                  "was": cap.taken.isoformat()}))
         if raw_index is not None:
             m = find_partner(path, cap, raw_index)
-            if m.jpeg:
+            if m.jpeg and not m.confident:
+                p.skipped.append((path, f"{os.path.basename(m.jpeg)} may not be its "
+                                        f"RAW ({m.how}), so that file was left"))
+            elif m.jpeg:
                 raws += 1
+                says = raw_index.captures[m.jpeg].taken
                 p.rows.append(Row(
                     what="RAW", name=os.path.basename(m.jpeg), source=m.jpeg,
                     target=f"{after:%Y-%m-%d %H:%M:%S}",
                     detail=f"follows {os.path.basename(path)}  (into the .xmp beside it)",
-                    data={"path": m.jpeg, "when": after.isoformat()}))
+                    data={"path": m.jpeg, "when": after.isoformat(),
+                          "was": says.isoformat() if says else ""}))
             elif m.candidates > 1:
                 p.skipped.append((path,
                                   f"its RAW is ambiguous - {m.how}, so it was left"))
@@ -234,6 +310,12 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
     keep = bool(plan.opts.get("keep_originals"))
     photos = sidecars = 0
+    # Before the first file, not when Stop is pressed: a restart half way leaves
+    # the shoot in two times just the same.
+    with contextlib.suppress(OSError):
+        write_text(store_path(UNFINISHED), json.dumps(
+            {"folder": plan.opts.get("folder") or "",
+             "rows": [r.data for r in plan.rows]}))
 
     for i, row in enumerate(plan.rows, 1):
         if cancelled and cancelled():
@@ -246,7 +328,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             if keep and kind(path) == "jpeg":
                 spare = os.path.join(os.path.dirname(path), BACKUP)
                 ensure_folder(spare)
-                kept = os.path.join(spare, os.path.basename(path))
+                # Numbered when there is one: a second correction kept its own
+                # "original" over the only copy of the real one.
+                kept = safe_target(os.path.join(spare, os.path.basename(path)))
                 shutil.copy2(path, kept)
                 perms.like(kept, path)
             where = set_datetime(path, when)
@@ -261,15 +345,25 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         if progress:
             progress(i, len(plan.rows), row.name, status)
 
+    # Failures are kept for the next run as well. Only a run that stopped or
+    # failed leaves the note; a file that fails every time has failed on its own.
+    if not result.cancelled and (not result.failed or not result.done):
+        with contextlib.suppress(OSError):
+            os.remove(store_path(UNFINISHED))
+
     result.stats = [("Times written into photos", f"{photos:,}"),
                     ("Times written into a .xmp", f"{sidecars:,}"),
                     ("Failed", f"{result.failed:,}")]
     if result.cancelled and result.done:
         result.details.insert(0, (
             "STOPPED PART WAY. This folder is now in two different times: the first "
-            f"{result.done} file(s) were corrected and the rest were not. Run the same "
-            "correction again to finish it - the ones already done will show the new "
-            "time and can be left out."))
+            f"{result.done} file(s) were corrected and the rest were not. Check "
+            "this folder again and the list will hold only the files left to do. "
+            "Apply it to finish."))
+    elif result.failed and result.done:
+        result.details.insert(0, (
+            f"{result.failed} file(s) could not be corrected and still have the old "
+            "time. Check this folder again to list only those."))
     elif not result.details:
         result.details.append(
             "Every capture time was read back from the file after it was written. The "

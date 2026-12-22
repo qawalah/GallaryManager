@@ -56,13 +56,13 @@ function drawPhotos(){
   drawQuick();
   const box = document.getElementById("findshots");
   let typing = 0;
-  box.value = FILTER.name || "";
+  box.value = FILTER.text || "";
   box.addEventListener("input", () => {
     clearTimeout(typing);
     typing = setTimeout(() => {
       const said = box.value.trim();
       FILTER = Object.assign({}, FILTER);
-      if (said) FILTER.name = said; else delete FILTER.name;
+      if (said) FILTER.text = said; else delete FILTER.text;
       loadShots(true);
     }, 280);
   });
@@ -192,7 +192,7 @@ function anyFilter(){ return filterCount() > 0; }
 function filterCount(){
   return Object.entries(FILTER)
     .filter(([k, v]) => v !== "" && v != null
-      && !["name", "near_lon", "within_km", "all_tags"].includes(k)).length;
+      && !["text", "near_lon", "within_km", "all_tags"].includes(k)).length;
 }
 
 /* Criteria that have no box in the panel, and what each is called as a chip. A
@@ -202,10 +202,11 @@ const UNSEEN = [
   [["near_lat", "near_lon", "within_km"], "chipPlace"],
   [["all_tags"], "chipAllTags"], [["focal35"], "chipFullFrame"],
   [["faster_than"], "chipFaster"], [["slower_than"], "chipSlower"],
+  [["name"], "chipName"],
 ];
 
 function unseenAsks(ask){
-  const out = {}, seen = FILTERS.map(f => f[0]).concat(["name"]);
+  const out = {}, seen = FILTERS.map(f => f[0]).concat(["text"]);
   for (const [k, v] of Object.entries(ask || {}))
     if (seen.indexOf(k) < 0 && v !== "" && v != null && v !== false) out[k] = v;
   return out;
@@ -242,9 +243,9 @@ async function filterPanel(){
 
 function applyFilters(){
   const box = document.getElementById("filters");
-  const was = FILTER.name;
+  const was = FILTER.text;
   FILTER = unseenAsks(FILTER);
-  if (was) FILTER.name = was;
+  if (was) FILTER.text = was;
   box.querySelectorAll("[data-f]").forEach(el => {
     const v = String(el.value || "").trim();
     if (v) FILTER[el.dataset.f] = v;

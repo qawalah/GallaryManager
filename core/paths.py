@@ -12,9 +12,11 @@ import shutil
 CULLED = "_Culled"           # things put aside, recoverable
 NO_LOCATION = "_NoLocation"  # originals kept before a location was written
 DUPLICATES = "_Duplicates"
+BEFORE_RETIME = "_BeforeRetime"  # originals kept before a clock was corrected
 
 # Folders this app made, which should never be scanned as if they held originals
-OURS = {CULLED.lower(), NO_LOCATION.lower(), DUPLICATES.lower()}
+OURS = {CULLED.lower(), NO_LOCATION.lower(), DUPLICATES.lower(),
+        BEFORE_RETIME.lower()}
 
 
 def is_ours(name: str) -> bool:

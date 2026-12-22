@@ -42,7 +42,7 @@ from app.registry import (Choice, Flag, Folder, Number, Plan, Result, Row, Task,
                           register)
 from core import moves
 from core import shoots, survey as SV, video, walk
-from core.paths import (mirror_anchor, ensure_folder, mirror, relative_under,
+from core.paths import (companions, mirror_anchor, ensure_folder, mirror, relative_under,
                         safe_target, tidy_empty_folders, roots_of, under)
 from core.photo import VIDEO_COMPANION_EXTS, is_video, kind
 from core.store import store_path
@@ -93,7 +93,8 @@ def companions_of(path: str, everything) -> list[str]:
         base, ext = os.path.splitext(other)
         if base == stem and ext.lower() in VIDEO_COMPANION_EXTS:
             out.append(other)
-    return out
+    # And its sidecar, which is where its stars and tags are.
+    return out + [side for side in companions(path) if side not in out]
 
 
 def shoot_windows(library: str, progress=None):

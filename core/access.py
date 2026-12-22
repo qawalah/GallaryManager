@@ -55,6 +55,10 @@ DAYS = 30                       # how long a ticket lasts before you sign in aga
 # reason. Every write goes through here, so the copy cannot go stale.
 _HELD: dict = {}
 
+# What tickets are signed with when it cannot be written down: a data folder
+# nobody may write to. Made up new each start, so a restart signs everybody out.
+_SPARE: list = []
+
 
 def _path() -> str:
     try:
@@ -64,6 +68,7 @@ def _path() -> str:
 
 
 def _read() -> dict:
+    global _HELD
     if _HELD:
         return _HELD
     where = _path()
@@ -71,15 +76,25 @@ def _read() -> dict:
     if where and os.path.exists(where):
         try:
             with open(where, "r", encoding="utf-8") as fh:
-                got = json.load(fh) or {}
+                got = json.load(fh)
+            if not isinstance(got, dict):
+                raise ValueError("not a password file")
         except Exception:                              # noqa: BLE001
-            got = {}
-    _HELD.clear()
-    _HELD.update(got)
+            # There WAS a password, or there would be no file. Which one cannot
+            # be said, and "none" is the one answer that opens the door. Not
+            # kept, so a file put right is noticed.
+            return {"damaged": True}
+    _HELD = got
     return _HELD
 
 
+def damaged() -> bool:
+    """Is there a password file that cannot be read?"""
+    return not from_environment() and bool(_read().get("damaged"))
+
+
 def _write(what: dict) -> bool:
+    global _HELD
     where = _path()
     if not where:
         return False
@@ -94,8 +109,7 @@ def _write(what: dict) -> bool:
             os.chmod(where, 0o600)
         except OSError:
             pass
-        _HELD.clear()
-        _HELD.update(what)
+        _HELD = dict(what)
         return True
     except OSError:
         return False
@@ -103,7 +117,9 @@ def _write(what: dict) -> bool:
 
 def forget() -> None:
     """Only for tests: drop the copy held in memory."""
-    _HELD.clear()
+    global _HELD
+    _HELD = {}
+    _SPARE.clear()
 
 
 # ------------------------------------------------------------ is there a lock
@@ -112,7 +128,8 @@ def is_on() -> bool:
     """Is a password set? The environment counts, and wins."""
     if os.environ.get("PM_PASSWORD"):
         return True
-    return bool(_read().get("hash"))
+    held = _read()
+    return bool(held.get("hash") or held.get("damaged"))
 
 
 def from_environment() -> bool:
@@ -185,13 +202,20 @@ def _secret() -> bytes:
     if not held.get("secret"):
         fresh = dict(held)
         fresh["secret"] = secrets.token_hex(32)
-        _write(fresh)
-    return _read().get("secret", "").encode("ascii")
+        if _SPARE or held.get("damaged") or not _write(fresh):
+            # Never an empty key: anybody can sign with that.
+            if not _SPARE:
+                _SPARE.append(fresh["secret"])
+            return _SPARE[0].encode("ascii")
+    return _read()["secret"].encode("ascii")
 
 
 def sign_out_everywhere() -> bool:
     """Rotate the secret: every ticket ever issued stops being genuine."""
     held = dict(_read())
+    if _SPARE:
+        _SPARE[:] = [secrets.token_hex(32)]
+        return True
     if not held:
         return False
     held["secret"] = secrets.token_hex(32)

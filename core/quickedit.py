@@ -15,9 +15,12 @@ offer Undo. Nothing is ever removed for good here.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import shutil
+import threading
+import zlib
 
 from . import cleanup as C
 from . import facts
@@ -166,6 +169,26 @@ def shot(path: str) -> dict:
     return out
 
 
+# One edit to a shot at a time. Stars, a colour and a tag sent close together
+# each read the file, changed their own part and put it back, and the last one
+# won: 4 in 18 lost something. By name, because the copies of a shot share it.
+_LOCKS = [threading.RLock() for _ in range(64)]
+
+
+def _lock(path: str):
+    stem = os.path.splitext(os.path.basename(str(path or "")))[0].lower()
+    return _LOCKS[zlib.crc32(stem.encode("utf-8", "replace")) % len(_LOCKS)]
+
+
+def _one_at_a_time(work):
+    @functools.wraps(work)
+    def inner(path, *args, **kw):
+        with _lock(path):
+            return work(path, *args, **kw)
+    return inner
+
+
+@_one_at_a_time
 def _each(path: str, write) -> dict:
     """Write to every copy; the one on screen must work, the others try."""
     path = _check(path)
@@ -194,14 +217,7 @@ def set_stars(path: str, stars) -> dict:
         try:
             set_rating(one, stars)
         except ValueError:
-            # A JPEG with no EXIF block at all (a messenger app stripped it)
-            # has nowhere inside to hold stars - the sidecar still can.
-            write_rating_sidecar(one, stars)
-            return
-        # A JPEG is rated inside the file - but a sidecar beside it that also
-        # carries a rating would still win when it is read back.
-        if kind(one) == "jpeg" and beside(one):
-            write_rating_sidecar(one, stars)
+            write_rating_sidecar(one, stars)     # the photo refused; this can hold it
     return _each(path, write)
 
 
@@ -247,6 +263,7 @@ def remove_tag(path: str, word: str) -> dict:
     return out
 
 
+@_one_at_a_time
 def unlocate(path: str) -> dict:
     """Take the location off this shot - out of every copy of it.
 
@@ -310,12 +327,11 @@ def about(path: str) -> dict:
     except Exception:                                  # noqa: BLE001
         out["taken"] = out["camera"] = out["lens"] = ""
     try:
-        from .photo import read_gps
-        where = read_gps(path)
-        out["located"] = bool(where and where.has_gps)
-        if out["located"]:
-            out["lat"] = round(float(where.lat), 6)
-            out["lon"] = round(float(where.lon), 6)
+        from .places import coordinates_of
+        where = coordinates_of(path)
+        out["located"] = bool(where)
+        if where:
+            out["lat"], out["lon"] = (round(float(v), 6) for v in where)
     except Exception:                                  # noqa: BLE001
         out["located"] = False
     beside_it = []
@@ -334,6 +350,7 @@ def about(path: str) -> dict:
     return out
 
 
+@_one_at_a_time
 def delete(path: str) -> dict:
     """Every copy and its sidecars into the Recycle Bin. Returns the moves.
 
@@ -361,8 +378,9 @@ def delete(path: str) -> dict:
     from . import moves as M
     book = _Book()
     try:
-        for f, bin_folder in going:
-            M.shift(book, f, C.recycle_target(f, bin_folder))
+        with M.leaving(f for f, _bin in going):
+            for f, bin_folder in going:
+                M.shift(book, f, C.recycle_target(f, bin_folder))
     except OSError as exc:
         _gone(book.moves)
         raise Partly(f"{os.path.basename(f)} could not be moved to the Recycle "

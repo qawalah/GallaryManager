@@ -37,7 +37,7 @@ import zipfile
 
 from . import countries, iptc, jpegseg
 from . import sidecar as sc
-from .photo import read_gps, sane_coordinate
+from .photo import kind, read_gps, sane_coordinate
 
 STORE_HEADER = "#photo-manager place index v2"
 # v1 held no population, so it cannot answer "only towns over 50,000". A v1 store
@@ -480,6 +480,9 @@ def coordinates_of(path: str, loc=None):
     if loc.has_gps and sane_coordinate(loc.lat, loc.lon):
         return loc.lat, loc.lon
     got = sc.read(path)
+    if "exif:GPSLatitude" not in got and kind(path) == "jpeg":
+        # Last, the photo's own XMP packet: Lightroom's map writes it there.
+        got = sc.values_in(jpegseg.xmp_packet(path))
     lat = _dms(got.get("exif:GPSLatitude"))
     lon = _dms(got.get("exif:GPSLongitude"))
     if lat is None or lon is None or not sane_coordinate(lat, lon):

@@ -3,7 +3,8 @@
 What the app is like today, before making it leaner: every bug found, what a
 first-time user trips on, and a suggestion for each tool. Release 4.0.1, on
 Linux, with the 400-photo sample library. Fixed since: the
-sample library, everything in the table of section 1, and causes A, B and C of section 2.
+sample library, everything in the table of section 1, and causes A, B and C of section 2,
+and every other bug marked high. Medium and low bugs are still open.
 
 Eight separate audits ran. Their full reports, with steps, causes, fixes and
 tests to add, are in [`docs/audit/2026-12-22/`](audit/2026-12-22/). An id such as RM1 points into them.
@@ -43,7 +44,8 @@ then reproduced a second time, separately. The rest were not rechecked.
 
 All fixed, each with a test in `tests/test_data_loss.py`. So are RM6, PL5 and PL10.
 
-Close behind, all high:
+Close behind, all high, and **all fixed** (tests: `tests/test_high_files.py`,
+`test_high_metadata.py` and `test_high_rest.py`):
 
 - **RM5 (R)**: Cull and Thin put a good photo's RAW aside because another photo
   shares its file name. Followed by Clean up, it is gone.
@@ -98,9 +100,9 @@ Ranked by how many people each would stop.
 1. **The sample was built and then invisible.** Fixed here: the form now shows it
    in the app. Still worth doing: one "Try it with sample photos" button.
 2. **Search does not find what people type.** "Canon" and "Cape Town" find
-   nothing, because only file names are searched (ND5, R).
+   nothing, because only file names are searched (ND5, R). Fixed.
 3. **Marks seem not to work**, from cause A. The Undo message is also hidden
-   behind the photo (ND3, NP1).
+   behind the photo (ND3, NP1). Fixed.
 4. **Sort into folders opens on the tidy library**, not the Inbox, and would
    flatten named trips into months.
 5. **Cull by rating moves no photos by default**, only RAWs, and hides the limit
@@ -117,7 +119,7 @@ Ranked by how many people each would stop.
 |---|---|---|
 | See your own photos | 2 | Yes. The best journey in the app |
 | Try the sample | about 9 | No. Yes since the fix here |
-| Find lighthouses in Cape Town | 4 | By folder. Not by search |
+| Find lighthouses in Cape Town | 4 | By folder. By search too since the fix |
 | Rate and tag one photo | 5 | Yes, but it looks unsaved |
 | Sort the Inbox | about 16 | No, it sorts the wrong folder |
 | Cull low-rated photos | 7 | No, it moves no photo |

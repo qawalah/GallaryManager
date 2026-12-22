@@ -150,6 +150,7 @@ def plan(opts, progress=None) -> Plan:
         "duplicates": "Copies this app moved out of the way. The one it kept "
                       "is still in the library.",
         "nolocation": "Originals kept before a location was written over them.",
+        "beforeretime": "Originals kept before their time was corrected.",
     }
     for pile in cleanup.piles_under(library, list(WHY)):
         if pile.bytes:

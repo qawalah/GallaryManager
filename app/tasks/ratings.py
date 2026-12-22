@@ -348,7 +348,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 sidecars += 1 if where == "sidecar" else 0
                 back = rating_of(path)
                 if back != stars:
-                    raise ValueError(f"read back {back!r} instead of {stars}")
+                    raise ValueError(f"it reads back as {back or 0} stars, not {stars}")
                 stars_done += 1
             if colour:
                 got = L.set_label(path, colour, row.data.get("keywords") or [],

@@ -56,8 +56,9 @@ from app.registry import (Choice, Flag, Folder, Number, Option, Pattern, Plan,
 from core import moves
 from core import naming, places, shoots, video, walk
 from core import settings as _S
-from core.pairs import build_index, find_partner
+from core.pairs import Claims, build_index, find_partner, why_left
 from core.paths import (common_root, companions, developed_beside,
+                        preview_for,
                         developed_name, developed_target, ensure_folder, mirror,
                         number_together, relative_under, skip_folder,
                         tidy_empty_folders, roots_of, under, without_nested)
@@ -259,7 +260,9 @@ def plan(opts, progress=None) -> Plan:
     anchor = scan
     if opts.get("mirror"):
         lib_root = str(_S.load()["library"] or "").strip()
-        if lib_root and under(scan, lib_root):
+        # An Inbox outside the library, filed into it, is measured from the
+        # library too: its RAWs went to Photos Raw/05 with 2024 lost.
+        if lib_root and (under(scan, lib_root) or (into and under(into, lib_root))):
             anchor = lib_root
     for root, label in ((raw_root, "RAW tree"), (prev_root, "previews tree")):
         if root and any(under(one, root) or under(root, one) for one in picked):
@@ -418,6 +421,8 @@ def plan(opts, progress=None) -> Plan:
     # {range} names a folder by the whole shoot, and a shoot is only known once
     # every photograph in it is.
     landed: dict = {}                  # what moved, and into which folder
+    sorting = {os.path.normcase(t[0]) for t in todo}
+    claims = None                      # who else each RAW belongs to, if asked
     spans = (naming.shoots_of([t[2].taken for t in todo],
                               float(opts.get("range_gap_hours") or 24))
              if naming.needs_range(pattern) else {})
@@ -450,7 +455,19 @@ def plan(opts, progress=None) -> Plan:
         # the rest of the shot follows it
         if k != "raw" and raw_index is not None:
             m = find_partner(path, cap, raw_index)
-            if m.jpeg and os.path.normcase(m.jpeg) not in seen_raw:
+            if claims is None:
+                claims = Claims(files if scan == anchor
+                                else walk.walk(anchor).files, raw_index, read_capture)
+            # A RAW already standing where another photo of it says it should is
+            # that one's: a copy in the Inbox must not pull it away.
+            theirs = [o for o in claims.others(m.jpeg, path)
+                      if os.path.normcase(o) not in sorting
+                      and os.path.normcase(os.path.dirname(mirror(
+                          o, anchor, raw_root)))
+                      == os.path.normcase(os.path.dirname(m.jpeg))] if m.jpeg else []
+            if m.jpeg and (theirs or not m.confident):
+                p.skipped.append((path, why_left(m, theirs)))
+            elif m.jpeg and os.path.normcase(m.jpeg) not in seen_raw:
                 seen_raw.add(os.path.normcase(m.jpeg))
                 raws += 1
                 _move(p, m.jpeg,
@@ -459,8 +476,12 @@ def plan(opts, progress=None) -> Plan:
                       f"the RAW file of {os.path.basename(path)}", claimed,
                       _shot(path))
         if k != "raw" and prev_root and os.path.isdir(prev_root):
-            was = mirror(path, anchor, prev_root)
-            if os.path.isfile(was):
+            # Always .jpg in lower case, whatever the photo is called. One made by
+            # hand under the photo's own name is taken too.
+            was = preview_for(path, anchor, prev_root)
+            if not os.path.isfile(was):
+                was = mirror(path, anchor, prev_root)
+            if under(path, anchor) and os.path.isfile(was):
                 previews += 1
                 _move(p, was,
                       os.path.join(mirror(home, anchor, prev_root),

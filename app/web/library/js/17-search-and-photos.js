@@ -17,7 +17,7 @@ function searchInstead(){
   const box = document.getElementById("filters");
   const album = ALBUM && ALBUMS.find(a => a.key === ALBUM);
   const ask = Object.assign({}, album ? album.ask : {}, unseenAsks(FILTER));
-  if (FILTER.name) ask.name = FILTER.name;
+  if (FILTER.text) ask.text = FILTER.text;
   if (box) box.querySelectorAll("[data-f]").forEach(el => {
     const v = String(el.value || "").trim();
     if (v) ask[el.dataset.f] = v;

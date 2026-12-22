@@ -208,6 +208,10 @@ def write_gps(path: str, lat: float, lon: float, altitude: float | None = None,
         payload = block_gps_only(lat, lon, altitude)
 
     rewritten = _splice(original, payload)
+    # A position in the photo's XMP packet as well would go on saying the old one.
+    packet = jpegseg.packet_to_edit(original)
+    if "exif:GPSLatitude" in sc.values_in(packet):
+        rewritten = _with_packet(rewritten, sc.merge(packet, _gps_values(lat, lon)))
 
     ok, why = jpegseg.picture_unchanged(original, rewritten)
     if not ok:
@@ -245,7 +249,29 @@ def write_gps(path: str, lat: float, lon: float, altitude: float | None = None,
     # app. A library quietly re-owned to root is one Synology Drive - which
     # reads it as you - stops syncing, without either of them saying a word.
     perms.restore(path, stamp, acl)
+    if "exif:GPSLatitude" in sc.read(path):        # and so would a sidecar
+        write_gps_sidecar(path, lat, lon)
     return True
+
+
+def _gps_values(lat: float, lon: float) -> dict:
+    return {"exif:GPSLatitude": sc.dms_text(lat, "N", "S"),
+            "exif:GPSLongitude": sc.dms_text(lon, "E", "W"),
+            "exif:GPSVersionID": "2.3.0.0"}
+
+
+def _with_packet(buf: bytes, packet: str) -> bytes:
+    """This JPEG with its XMP packet replaced by this one."""
+    from . import tagwrite
+    return tagwrite._replace_segment(
+        buf, 0xE1, jpegseg.XMP_NS + b"\x00" + packet.encode("utf-8"),
+        lambda d: d.startswith(jpegseg.XMP_NS))
+
+
+def packet_has_gps(path: str) -> bool:
+    """Does a JPEG's own XMP packet say where it was taken? Lightroom and phones
+    write it there as well as in the EXIF."""
+    return sc.without(jpegseg.xmp_packet(path), "exif:GPS")[1] > 0
 
 
 def block_without_gps(tiff: bytes) -> bytes | None:
@@ -326,13 +352,13 @@ def strip_gps(path: str) -> bool:
     if not jpegseg.is_jpeg(original):
         raise ValueError(f"not a JPEG: {path}")
     at, length, _ = _find_exif_segment(original)
-    if at < 0:
+    payload = block_without_gps(original[at + 4 + 6:at + length]) if at >= 0 else None
+    rewritten = original if payload is None else _splice(original, payload)
+    packet, held = sc.without(jpegseg.packet_to_edit(original), "exif:GPS")
+    if held:
+        rewritten = _with_packet(rewritten, packet)
+    if rewritten == original:
         return False
-    tiff = original[at + 4 + 6:at + length]
-    payload = block_without_gps(tiff)
-    if payload is None:
-        return False
-    rewritten = _splice(original, payload)
     ok, why = jpegseg.picture_unchanged(original, rewritten)
     if not ok:
         raise ValueError(f"refusing to write: {why}")
@@ -400,11 +426,8 @@ def write_rating(path: str, stars: int) -> bool:
     # one and not the other and Lightroom goes on showing the old stars.
     packet = jpegseg.packet_to_edit(rewritten)
     if packet.strip():
-        from . import tagwrite
-        body = sc.merge(packet, {"xmp:Rating": str(int(stars))}).encode("utf-8")
-        rewritten = tagwrite._replace_segment(
-            rewritten, 0xE1, jpegseg.XMP_NS + b"\x00" + body,
-            lambda d: d.startswith(jpegseg.XMP_NS))
+        rewritten = _with_packet(
+            rewritten, sc.merge(packet, {"xmp:Rating": str(int(stars))}))
 
     ok, why = jpegseg.picture_unchanged(original, rewritten)
     if not ok:
@@ -583,10 +606,7 @@ read_datetime_sidecar = sc.read_datetime
 
 def write_gps_sidecar(image_path: str, lat: float, lon: float) -> str:
     """A location in an .xmp beside the photo, touching nothing else."""
-    return sc.write(image_path,
-                    **{"exif:GPSLatitude": sc.dms_text(lat, "N", "S"),
-                       "exif:GPSLongitude": sc.dms_text(lon, "E", "W"),
-                       "exif:GPSVersionID": "2.3.0.0"})
+    return sc.write(image_path, **_gps_values(lat, lon))
 
 
 def write_rating_sidecar(image_path: str, stars: int) -> str:
@@ -636,9 +656,19 @@ def set_rating(path: str, stars: int) -> str:
     A JPEG is rated in place, where Windows Explorer and Synology Photos look. A
     RAW gets a sidecar: this app never opens a negative for writing, and every
     tool that matters reads the .xmp anyway.
+
+    A sidecar beside a JPEG is rated too: its rating wins when they are read, so
+    changing only the photo's changed nothing anybody could see. And a JPEG with
+    no EXIF block (a messenger app stripped it) has nowhere inside to hold stars.
     """
-    if kind(path) in ("jpeg",):
+    if kind(path) == "jpeg" and jpegseg.is_jpeg(jpegseg.read_header(path, 4)) \
+            and E.exif_block(path) is None:
+        write_rating_sidecar(path, stars)
+        return "sidecar"
+    if kind(path) == "jpeg":
         write_rating(path, stars)
+        if sc.beside(path):
+            write_rating_sidecar(path, stars)
         return "photo"
     write_rating_sidecar(path, stars)
     return "sidecar"

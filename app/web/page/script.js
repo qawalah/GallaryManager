@@ -2643,7 +2643,8 @@ async function viewerRename(path){
     delete VIEW.items[path];
   }
   delete VABOUT[path];
-  toast(got.sidecars ? say("renamedWithSidecars", {n: got.sidecars}) : "Renamed", 3000);
+  toast((got.failed || []).length ? say("renamedNotAll", {file: got.failed[0]})
+        : got.followed ? say("renamedWithFiles", {n: got.followed}) : "Renamed", 4000);
   viewerShow(0);
   gridTouched();
   if (document.getElementById("fileman")) fmRefresh();
@@ -5768,7 +5769,8 @@ async function fmRename(){
   if (!name || name === was) return;
   const got = await fmPost({do: "rename", path: path, name: name});
   if (!got) return;                      // fmPost has already said why
-  toast(got.sidecars ? say("renamedWithSidecars", {n: got.sidecars}) : "Renamed", 3000);
+  toast((got.failed || []).length ? say("renamedNotAll", {file: got.failed[0]})
+        : got.followed ? say("renamedWithFiles", {n: got.followed}) : "Renamed", 4000);
   /* The thing that was picked no longer exists under that name, and a pane
      standing in a folder that has just been renamed must follow it rather than
      read a path that is gone. */
@@ -7067,7 +7069,7 @@ async function cameraName(model, name, box){
 
 let KEPTSEARCH = [];
 
-const SEARCHKEYS = ["kinds", "name", "since", "until", "camera", "lens",
+const SEARCHKEYS = ["kinds", "text", "name", "since", "until", "camera", "lens",
   "focal_from", "focal_to", "focal35", "f_from", "f_to", "iso_from", "iso_to",
   "faster_than", "slower_than", "stars_from", "stars_to", "colour", "tags",
   "all_tags", "located", "missing"];

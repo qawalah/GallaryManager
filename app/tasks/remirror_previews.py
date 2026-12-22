@@ -28,7 +28,7 @@ from app.registry import Choice, Flag, Folder, Plan, Result, Row, Task, register
 from core import moves
 from core import walk
 from core.pairs import base_name, build_index, find_partner
-from core.paths import (CULLED, ensure_folder, mirror, relative_under,
+from core.paths import (CULLED, companions, ensure_folder, mirror, relative_under,
                         safe_target, tidy_empty_folders, roots_of, under)
 from core.photo import kind, read_capture
 
@@ -67,7 +67,18 @@ def plan(opts, progress=None) -> Plan:
                             progress=(lambda i, n, x: progress(i, n, x, "OK"))
                             if progress else None)
 
-    moved = already = orphaned = 0
+    moved = already = orphaned = unsure = 0
+
+    def also(path, target, why):
+        """Its sidecar goes along: the stars given on a tablet can be in it."""
+        for side in companions(path):
+            to = os.path.splitext(target)[0] + os.path.splitext(side)[1]
+            p.rows.append(Row(
+                what="sidecar", name=os.path.basename(side), source=side, target=to,
+                detail=f"travels with {os.path.basename(path)}",
+                cells=[f"travels with {os.path.basename(path)}", why],
+                data={"from": side, "to": to}))
+
     p.columns = ["Preview", "Its photo", "Why there"]
     for i, path in enumerate(sorted(mine), 1):
         if progress:
@@ -86,6 +97,7 @@ def plan(opts, progress=None) -> Plan:
                     cells=["none - it is a preview of nothing",
                            "moved aside inside the previews tree"],
                     data={"from": path, "to": target}))
+                also(path, target, "moved aside inside the previews tree")
             else:
                 p.skipped.append((
                     path,
@@ -93,9 +105,15 @@ def plan(opts, progress=None) -> Plan:
                     "where it is - a preview is disposable, and Make previews "
                     "will simply not make it again."))
             continue
+        if not m.confident:
+            unsure += 1
+            p.skipped.append((path, f"left alone - it may be the preview of "
+                                    f"{m.jpeg}, but that is {m.how}"))
+            continue
 
         target = mirror(m.jpeg, library, previews)
-        target = os.path.join(os.path.dirname(target), os.path.basename(path))
+        target = safe_target(os.path.join(os.path.dirname(target),
+                                          os.path.basename(path)))
         if os.path.normcase(os.path.dirname(target)) == \
                 os.path.normcase(os.path.dirname(path)):
             already += 1
@@ -106,12 +124,14 @@ def plan(opts, progress=None) -> Plan:
             detail=f"follows {os.path.basename(m.jpeg)}  ({m.how})",
             cells=[os.path.basename(m.jpeg), m.how],
             data={"from": path, "to": target}))
+        also(path, target, m.how)
 
     p.stats = [
         ("Previews found", f"{len(mine):,}"),
         ("Already in the right place", f"{already:,}"),
         ("TO MOVE", f"{moved:,}"),
         ("Orphaned - no photo any more", f"{orphaned:,}"),
+        ("Matched by name alone - left alone", f"{unsure:,}"),
         ("Folders unreadable", f"{len(prev_walk.errors) + len(lib_walk.errors):,}"),
     ]
     p.notes.append(

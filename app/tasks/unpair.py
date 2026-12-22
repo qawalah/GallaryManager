@@ -164,13 +164,18 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 raise FileNotFoundError("it is no longer there")
             dst = safe_target(dst)
             ensure_folder(os.path.dirname(dst))
+            shared = moves.stays_needed(src)      # the JPEG staying needs it too
             shutil.copy2(src, dst)
             meter.copied(row.size)
             if os.path.getsize(dst) != os.path.getsize(src):
                 os.remove(dst)
                 raise OSError("the copy came out a different size - nothing was removed")
-            if not copy_only:
-                os.remove(src)
+            if not copy_only and not shared:
+                try:
+                    os.remove(src)
+                except OSError:
+                    os.remove(dst)           # one copy, not one more every run
+                    raise
                 # The copy-check-remove above IS the move, done the careful
                 # way; written down the moment it is whole, as core.moves.shift
                 # does for every other mover, so History can put it back.

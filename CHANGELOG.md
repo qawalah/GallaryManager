@@ -3,6 +3,68 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## Unreleased
+
+Every remaining high bug of the December audit.
+
+### Changed
+
+- **The search box in Photos finds words anywhere**: file name, folders, camera,
+  lens, tags and place. "canon cape town" works. Search has the same, as Words.
+- **Renaming a photo renames its RAW, preview and sidecars**, and a folder takes
+  the same folder in the other trees. File explorer, the viewer and Power rename
+  all do it, and Undo puts every one back.
+- Clean up can empty `_BeforeRetime`, the originals Fix the clock keeps. Off by
+  default.
+- Emptying Exposure's or Find blurry's tag box makes a report, as the help said.
+
+### Fixed
+
+Files:
+
+- **A JPEG and a RAW side by side share one sidecar.** Moving, culling or deleting
+  one took it from the other. The one that stays now keeps it.
+- **A RAW is no longer moved on its file name alone.** Cull, Thin brackets, Find
+  blurry, Re-mirror and File developed list it instead. A RAW that two photos
+  share stays while one of them does.
+- Videos and previews moved to their place bring their sidecar.
+- Sort into folders brings the preview of a photo ending in `.JPG`, and puts the
+  RAWs of an Inbox outside the library where the photo went.
+- A move refused half way leaves no copy behind.
+- File developed refuses an exports folder that holds the library.
+
+Metadata:
+
+- **Removing the location removes it everywhere**, from the photo's own XMP too.
+  Geotag and Pin see a location held only there, or in the sidecar.
+- Removing the last tag, or adding a tag of one character, wrote a garbage tag.
+- An empty or unusual sidecar is written or refused, never "saved" for nothing. A
+  full disk no longer cuts one short.
+- Two edits to one photo at the same moment both count.
+- Apply label leaves the colour a RAW or preview has, unless Replace is on.
+- Copy ratings works on a photo whose sidecar already holds a rating.
+
+Time and place:
+
+- **Fix the clock, stopped half way, can be finished.** Running it again moved the
+  first photos twice. Its kept originals are never written over.
+- Geotag places photos taken during a long stay, and across the 180th meridian.
+  Import your timeline again for the long stays.
+- An iPhone Timeline export can be imported. An old Takeout is called by its name.
+- A HEIC whose clock was fixed is placed by the new time.
+
+Everywhere else:
+
+- **Undo can be seen and pressed** over an open photo and on a scrolled page.
+- **An emptied box on Setup or Colour meanings stays empty.**
+- **Automation shows in the list of runs**, can be stopped, and waits its turn. It
+  ran where nothing else could see it.
+- Automation runs only the flow it showed you, as it was then.
+- A damaged password file locks the app instead of opening it.
+- "Taken on or before 2022" means all of 2022.
+- Library and Storage count the RAWs, previews and videos as they are now.
+- History says when a pile was deleted for good.
+
 ## 4.0.4 - 2026-12-22
 
 What one screen does now shows on the others.
