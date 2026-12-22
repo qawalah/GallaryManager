@@ -2,6 +2,13 @@ package com.photomanager.client
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import android.os.Looper
+import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -9,6 +16,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -34,6 +46,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 
 /**
  * The screens, composed and driven with synthetic touches against a REAL
@@ -64,8 +77,23 @@ class ScreensTest {
         assumeTrue("no PM_TEST_SERVER given", server.isNotBlank())
         vm = ViewModelProvider(ui.activity)[AppViewModel::class.java]
         vm.connect(server, "")
-        ui.waitUntil(30_000) { vm.home.value.board != null }
+        until(30_000) { vm.home.value.board != null }
+        // The server is remembered from the test before, and saying so covers the
+        // buttons at the bottom for as long as it is said.
+        until(30_000) { !vm.busy.value }
+        vm.note.value?.let { vm.clearNote(it) }
+        ui.waitForIdle()
     }
+
+    /** An answer from the network waits in the main thread's queue; Compose's own wait does not run it, nor move the clock
+     *  a delay is waiting on. */
+    private fun until(millis: Long, what: () -> Boolean) =
+        ui.waitUntil(millis) { shadowOf(Looper.getMainLooper()).idleFor(20, TimeUnit.MILLISECONDS); what() }
+
+    /** One of the library's pages, on the row under its name. */
+    private fun page(words: String) =
+        ui.onNode(hasText(words) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+                  and hasAnyAncestor(hasTestTag("pages"))).performScrollTo().performClick()
 
     private fun photo(path: String): JsonObject {
         val c = URL("$server/api/photo?path=" + URLEncoder.encode(path, "UTF-8")).openConnection()
@@ -83,57 +111,57 @@ class ScreensTest {
     private fun tags(path: String) = photo(path)["tags"]!!.jsonArray.map { it.jsonPrimitive.content }
 
     @Test fun homeShowsTheLibrary() {
-        ui.onNodeWithText("Photographs").assertExists()
+        ui.onNodeWithText("Everything, all trees").assertExists()
         ui.onAllNodesWithText("Which camera").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
     }
 
     @Test fun aBarOnHomeAsksThePhotosGrid() {
         ui.onNodeWithText("Lumix GH4 (DMC-GH4)", useUnmergedTree = true).performClick()
-        ui.waitUntil(15_000) { vm.grid.value.items.isNotEmpty() && !vm.grid.value.loading }
+        until(15_000) { vm.grid.value.items.isNotEmpty() && !vm.grid.value.loading }
         assertEquals(Where.PHOTOS, vm.where.value)
         assertEquals("DMC-GH4", vm.grid.value.ask["camera"])
     }
 
     @Test fun photosAlbumsAndFoldersEachShowSomething() {
-        ui.onNodeWithText("Photos").performClick()
-        ui.waitUntil(15_000) { vm.grid.value.items.isNotEmpty() }
+        page("Photos")
+        until(15_000) { vm.grid.value.items.isNotEmpty() }
         val first = vm.grid.value.items.first()
-        ui.waitUntil(5_000) { ui.onAllNodes(hasContentDescription(first.name)).fetchSemanticsNodes().isNotEmpty() }
+        until(5_000) { ui.onAllNodes(hasContentDescription(first.name)).fetchSemanticsNodes().isNotEmpty() }
 
-        ui.onNodeWithText("Albums").performClick()
-        ui.waitUntil(15_000) { vm.albums.value.isNotEmpty() }
+        page("Albums")
+        until(15_000) { vm.albums.value.isNotEmpty() }
         ui.onNodeWithText(vm.albums.value.first().title).assertExists()
 
-        ui.onNodeWithText("Folders").performClick()
-        ui.waitUntil(15_000) { vm.inside.value.inside != null }
+        page("Folders")
+        until(15_000) { vm.inside.value.inside != null }
         val f = vm.inside.value.inside!!.folders.first()
         ui.onNodeWithText(f.name).performClick()
-        ui.waitUntil(15_000) { vm.inside.value.inside?.where == f.path }
+        until(15_000) { vm.inside.value.inside?.where == f.path }
         // Back to where it was with the up arrow.
         ui.onNodeWithContentDescription("Up a folder").performClick()
-        ui.waitUntil(15_000) { vm.inside.value.inside?.where != f.path }
+        until(15_000) { vm.inside.value.inside?.where != f.path }
     }
 
     /** Drag up on a photograph, and the stars land on THAT photograph, on the server. */
     @Test fun draggingUpRatesThePhotographUnderTheFinger() {
-        ui.onNodeWithText("Photos").performClick()
-        ui.waitUntil(15_000) { vm.grid.value.items.size >= 2 }
+        page("Photos")
+        until(15_000) { vm.grid.value.items.size >= 2 }
         val pic = vm.grid.value.items[0]
         val had = stars(pic.path)
         try {
             ui.onNode(hasContentDescription(pic.name)).performClick()
-            ui.waitUntil(5_000) { vm.viewer.value != null }
+            until(5_000) { vm.viewer.value != null }
             ui.waitForIdle()
             ui.onNodeWithTag("page:" + pic.name).performTouchInput {
                 // ~40% of the height: five stars arrive at 45%, so four or five.
                 swipeUp(startY = height * 0.75f, endY = height * 0.35f, durationMillis = 400)
             }
-            ui.waitUntil(10_000) { stars(pic.path) >= 4 }
+            until(10_000) { stars(pic.path) >= 4 }
             assertTrue(stars(pic.path) >= 4)
             // A sideways swipe turns the page and rates nothing.
             val now = stars(pic.path)
             ui.onNodeWithTag("page:" + pic.name).performTouchInput { swipeLeft() }
-            ui.waitUntil(5_000) { ui.onAllNodes(hasText("2 of ", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            until(5_000) { ui.onAllNodes(hasText("2 of ", substring = true)).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(now, stars(pic.path))
         } finally {
             post("""{"do":"stars","path":${Json.encodeToString(kotlinx.serialization.serializer(), pic.path)},"value":$had}""")
@@ -142,44 +170,45 @@ class ScreensTest {
 
     /** Cull mode: right keeps and moves on, left rejects with its own word, Undo puts it back. */
     @Test fun cullModeJudgesAndUndoes() {
-        ui.onNodeWithText("Photos").performClick()
-        ui.waitUntil(15_000) { vm.grid.value.items.size >= 3 }
+        page("Photos")
+        until(15_000) { vm.grid.value.items.size >= 3 }
         val items = vm.grid.value.items
         val keep = items[0]; val reject = items[1]
         ui.onNode(hasContentDescription(keep.name)).performClick()
-        ui.waitUntil(5_000) { vm.viewer.value != null }
+        until(5_000) { vm.viewer.value != null }
         ui.onNodeWithText("Cull").performClick()
-        ui.waitUntil(5_000) { vm.culling.value }
+        until(5_000) { vm.culling.value }
 
         ui.onNodeWithTag("page:" + keep.name).performTouchInput { swipeRight() }
-        ui.waitUntil(5_000) { vm.culled.value.size == 1 }
+        until(5_000) { vm.culled.value.size == 1 }
         assertTrue(vm.culled.value.single().did == Marking.Judgement.Keep)
-        ui.waitUntil(5_000) { ui.onAllNodes(hasText("1 judged", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        until(5_000) { ui.onAllNodes(hasText("1 judged", substring = true)).fetchSemanticsNodes().isNotEmpty() }
 
         ui.waitForIdle()
         ui.onNodeWithTag("page:" + reject.name).performTouchInput { swipeLeft() }
-        ui.waitUntil(10_000) { tags(reject.path).any { it.equals(Marking.REJECT_WORD, true) } }
+        until(10_000) { tags(reject.path).any { it.equals(Marking.REJECT_WORD, true) } }
         assertEquals(reject.path, vm.culled.value.last().path)
 
         ui.onNodeWithContentDescription("Undo the last one").performClick()
-        ui.waitUntil(10_000) { tags(reject.path).none { it.equals(Marking.REJECT_WORD, true) } }
+        until(10_000) { tags(reject.path).none { it.equals(Marking.REJECT_WORD, true) } }
         assertEquals(1, vm.culled.value.size)
     }
 
     /** Two photographs picked from the grid, rated together, and checked on the server. */
     @Test fun aSelectionIsRatedTogether() {
-        ui.onNodeWithText("Photos").performClick()
-        ui.waitUntil(15_000) { vm.grid.value.items.size >= 2 }
+        page("Photos")
+        until(15_000) { vm.grid.value.items.size >= 2 }
         val a = vm.grid.value.items[0]; val b = vm.grid.value.items[1]
         val had = listOf(stars(a.path), stars(b.path))
         try {
             ui.onNode(hasContentDescription(a.name)).performTouchInput { longClick() }
-            ui.waitUntil(3_000) { vm.selected.value.size == 1 }
+            until(3_000) { vm.selected.value.size == 1 }
             ui.onNode(hasContentDescription(b.name)).performClick()
-            ui.waitUntil(3_000) { vm.selected.value.size == 2 }
+            until(3_000) { vm.selected.value.size == 2 }
             ui.onNodeWithText("Stars").performClick()
+            until(5_000) { ui.onAllNodesWithText("2 stars").fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithText("2 stars").performClick()
-            ui.waitUntil(15_000) { vm.batch.value?.running == false }
+            until(15_000) { vm.batch.value?.running == false }
             assertEquals(2, stars(a.path)); assertEquals(2, stars(b.path))
             assertTrue(vm.selected.value.isEmpty())
         } finally {
@@ -190,25 +219,76 @@ class ScreensTest {
     }
 
     @Test fun theDetailsPanelOpensFromTheViewer() {
-        ui.onNodeWithText("Photos").performClick()
-        ui.waitUntil(15_000) { vm.grid.value.items.isNotEmpty() }
+        page("Photos")
+        until(15_000) { vm.grid.value.items.isNotEmpty() }
         val pic = vm.grid.value.items[0]
         ui.onNode(hasContentDescription(pic.name)).performClick()
-        ui.waitUntil(5_000) { vm.viewer.value != null }
+        until(5_000) { vm.viewer.value != null }
         ui.onNodeWithContentDescription("Details").performClick()
-        ui.waitUntil(10_000) { vm.detail.value != null }
-        ui.waitUntil(5_000) { ui.onAllNodesWithText("Camera").fetchSemanticsNodes().isNotEmpty() }
+        until(10_000) { vm.detail.value != null }
+        until(5_000) { ui.onAllNodesWithText("Camera").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun theFilterSheetNarrowsTheGrid() {
-        ui.onNodeWithText("Photos").performClick()
-        ui.waitUntil(15_000) { vm.grid.value.items.isNotEmpty() }
+        page("Photos")
+        until(15_000) { vm.grid.value.items.isNotEmpty() }
         val all = vm.grid.value.total
         ui.onNodeWithContentDescription("Filter").performClick()
         ui.onNodeWithText("Everything").performClick()
         ui.onNodeWithText("Not rated yet").performClick()
-        ui.waitUntil(15_000) { !vm.grid.value.loading && vm.grid.value.show == Show.UNRATED }
+        until(15_000) { !vm.grid.value.loading && vm.grid.value.show == Show.UNRATED }
         assertTrue(vm.grid.value.total < all)
         assertTrue(vm.grid.value.items.all { it.stars == 0 })
+    }
+
+    /** Every page there was before the three modes is still a press or two away. */
+    @Test fun theThreeModesReachEveryPage() {
+        for ((words, at) in listOf("Search" to Where.SEARCH, "Files" to Where.FILES, "Albums" to Where.ALBUMS)) {
+            page(words)
+            until(5_000) { vm.where.value == at }
+        }
+        ui.onNodeWithText("Transfer").performClick()
+        ui.onNodeWithText("Phone backup").performClick()
+        assertEquals(Where.BACKUP, vm.where.value)
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Camera").performClick()
+        ui.onNodeWithText("Start receiving").assertExists()
+        ui.onNodeWithText("2121").assertExists()
+        ui.onNodeWithText("View").performClick()
+        ui.waitForIdle()
+        assertEquals("a seat goes back to the page it was left on", Where.ALBUMS, vm.where.value)
+        ui.waitForIdle()                 // Back is only heard once the page is drawn
+        ui.activity.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
+        until(5_000) { vm.where.value == Where.HOME }
+        ui.onNodeWithContentDescription("Change library").performClick()
+        until(5_000) { ui.onAllNodesWithText("This phone").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Servers…").performClick()
+        until(5_000) { vm.where.value == Where.SERVERS }
+        ui.waitForIdle()                 // Back is only heard once the page is drawn
+        ui.activity.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
+        until(5_000) { vm.where.value == Where.HOME }
+    }
+
+    /** Form, list, back to the form with everything still in it. Nothing is applied. */
+    @Test fun aToolIsFoundFilledInAndItsListLookedAt() {
+        ui.onNodeWithText("Tools").performClick()
+        until(15_000) { vm.tools.list.value.families.isNotEmpty() }
+        val blur = vm.tools.list.value.families.flatMap { it.tools }.first { it.name == "blur" }
+        ui.onNodeWithText("Find a tool").performTextInput(blur.title)
+        ui.onAllNodesWithText(blur.title).filterToOne(hasClickAction() and !hasSetTextAction()).performClick()
+        until(10_000) { vm.tools.run.value?.tool?.name == "blur" }
+        until(15_000) { vm.grid.value.items.isNotEmpty() }
+        vm.tools.set("folder", vm.grid.value.items.first().path.substringBeforeLast('/'))
+        ui.onNodeWithText("Check the list").performClick()
+        until(60_000) { vm.tools.run.value?.step == Step.CHECK || vm.tools.run.value?.error?.isNotBlank() == true }
+        assertEquals("", vm.tools.run.value!!.error)
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription("Back").performClick()
+        assertEquals(Step.SET_UP, vm.tools.run.value!!.step)
+        ui.onNodeWithContentDescription("Back").performClick()
+        assertEquals(null, vm.tools.run.value)
+        assertEquals(Where.TOOLS, vm.where.value)
+        ui.onNodeWithText("Runs").performClick()
+        assertEquals(Where.RUNS, vm.where.value)
     }
 }

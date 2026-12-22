@@ -295,6 +295,20 @@ First-time setup, on Windows and on the NAS, and a new icon.
   container with a mapped port; the compose file now uses the NAS's own network.
   An installed NAS needs the new compose file for this.
 - A container no longer introduces itself to a phone by its Docker id.
+## 4.1.0 - 2026-12-22
+
+For the Android app 2.0.0, which can now back up to a server and carries this
+same server inside it for the photos on the phone. Nothing on the page changed.
+
+### Added
+
+- **Receiving files.** `POST /api/upload` saves one file into a folder of the
+  library, checks its SHA-256 as it lands, and never replaces a different file
+  that has the same name: that one gets a number. A file that is already there
+  is said to be there and not written again. `POST /api/upload/have` answers
+  which of a list are there already. Only photos, RAWs, videos and the small
+  files cameras put beside them are taken, only into the folders the page may
+  use, and only from somebody signed in. `/api/client` lists it as `upload`.
 
 ## 4.0.0 - 2026-10-21
 

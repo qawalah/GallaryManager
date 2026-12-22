@@ -1,0 +1,182 @@
+package com.photomanager.client.data
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/** One thing a tool asks, as the server describes it. Values travel as text both ways. */
+data class ToolOption(
+    val name: String, val label: String, val kind: String, val default: String,
+    val help: String = "", val choices: List<Triple<String, String, String>> = emptyList(),
+    val min: Double? = null, val max: Double? = null, val many: Boolean = false,
+    val suffixes: List<String> = emptyList(), val needsOff: String = "", val onlyWhen: String = "",
+    val variables: List<Pair<String, String>> = emptyList(),
+) {
+    val isOn get() = default == "true"
+
+    /** Shown only while another choice has a value it belongs to ("what=restore"). */
+    fun shown(values: Map<String, String>): Boolean {
+        if (onlyWhen.isBlank()) return true
+        return values[onlyWhen.substringBefore('=')] == onlyWhen.substringAfter('=')
+    }
+
+    fun locked(values: Map<String, String>) = needsOff.isNotBlank() && values[needsOff] == "true"
+}
+
+data class ToolGroup(val name: String, val advanced: Boolean, val options: List<ToolOption>)
+
+data class Tool(
+    val name: String, val title: String, val line: String, val summary: String,
+    val writes: Boolean, val settings: Boolean, val inline: Boolean, val editor: String,
+    val runLabel: String, val foldGroups: Boolean, val groups: List<ToolGroup>,
+) {
+    val options get() = groups.flatMap { it.options }
+    fun defaults() = options.associate { it.name to it.default }
+}
+
+data class Family(val label: String, val note: String, val tools: List<Tool>)
+
+/** A row's own button: "Put it back" opens Undo with that run filled in. */
+data class RowAct(val label: String, val task: String, val option: String, val value: String)
+
+data class PlanRow(val name: String, val detail: String, val source: String, val target: String,
+                   val act: RowAct?)
+
+data class PlanView(
+    val title: String, val blocked: String, val writes: Boolean, val headline: String,
+    val from: String, val into: List<Pair<String, String>>, val risk: String, val undo: String,
+    val stats: List<Pair<String, String>>, val notes: List<String>, val rows: List<PlanRow>,
+    val skipped: List<Pair<String, String>>, val errors: List<String>, val button: String,
+    /** Charts, a tree or an editor: drawn by the server's own page, not here. */
+    val moreOnPage: Boolean,
+)
+
+data class ToolResult(val done: Int, val failed: Int, val cancelled: Boolean,
+                      val stats: List<Pair<String, String>>, val details: List<String>)
+
+/**
+ * The tools a server offers, read off its own description of them.
+ *
+ * Nothing here names a tool. The server declares each with its options, its web
+ * page draws a form from that, and so does this app - so a tool added to the
+ * server is in the phone app the same day, on the NAS and on the phone alike.
+ */
+object Tools {
+    /** `/api/tasks`, as the groups the web page shows, settings and hidden ones after them. */
+    fun families(o: JsonObject): List<Family> {
+        val all = o.list("tasks").map(::tool).associateBy { it.name }
+        val out = o.list("families").mapNotNull { f ->
+            val tools = f.words("tasks").mapNotNull { all[it] }.filterNot { it.inline }
+            if (tools.isEmpty()) null else Family(f.str("label"), f.str("note"), tools)
+        }.toMutableList()
+        val filed = out.flatMap { it.tools }.mapTo(HashSet()) { it.name }
+        val settings = o.words("settings_tasks").mapNotNull { all[it] }
+            .filterNot { it.inline || it.name in filed }
+        if (settings.isNotEmpty()) out += Family("Settings", "How this library is set up", settings)
+        filed += settings.map { it.name }
+        // Anything the server forgot to file is still a tool somebody can use.
+        val rest = all.values.filterNot { it.inline || it.name in filed }
+        if (rest.isNotEmpty()) out += Family("Other", "", rest)
+        return out
+    }
+
+    fun byName(o: JsonObject): Map<String, Tool> = o.list("tasks").map(::tool).associateBy { it.name }
+
+    fun tool(o: JsonObject) = Tool(
+        name = o.str("name"), title = o.str("title"), line = o.str("line"),
+        summary = o.str("summary"), writes = o.bool("writes"), settings = o.bool("settings"),
+        inline = o.bool("inline"), editor = o.str("editor"), runLabel = o.str("run_label"),
+        foldGroups = o.bool("fold_groups"),
+        groups = o.list("groups").map { g ->
+            ToolGroup(g.str("name"), g.bool("advanced"), g.list("options").map(::option))
+        },
+    )
+
+    private fun option(o: JsonObject) = ToolOption(
+        name = o.str("name"), label = o.str("label"), kind = o.str("kind"),
+        default = text(o["default"]), help = o.str("help"),
+        choices = o.list("choices").map { Triple(it.str("value"), it.str("label"), it.str("group")) },
+        min = text(o["min"]).toDoubleOrNull(), max = text(o["max"]).toDoubleOrNull(),
+        many = o.bool("many"), suffixes = o.words("suffixes"),
+        needsOff = o.str("needs_off"), onlyWhen = o.str("only_when"),
+        variables = o.list("variables").map { it.str("name") to it.str("label") },
+    )
+
+    private fun text(e: Any?): String = when (e) {
+        null, JsonNull -> ""
+        is JsonPrimitive -> e.contentOrNull.orEmpty()
+        is JsonArray -> e.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.joinToString("\n")
+        else -> ""
+    }
+
+    fun plan(p: JsonObject): PlanView {
+        val impact = p["impact"] as? JsonObject
+        val count = impact.int("count")
+        val verb = impact.str("verb").ifBlank { "Apply" }
+        val unit = impact.str("unit").ifBlank { "files" }
+        return PlanView(
+            title = p.str("title"), blocked = p.str("blocked"),
+            writes = p.bool("writes"),
+            headline = "$verb ${"%,d".format(count)} ${one(unit, count)}",
+            from = impact.str("from"),
+            into = impact.list("into").map { it.str("label") to it.str("path") },
+            risk = impact.str("risk"), undo = impact.str("undo"),
+            stats = pairs(p["stats"]), notes = p.words("notes"),
+            rows = p.list("rows").map { r ->
+                val a = r["act"] as? JsonObject
+                PlanRow(r.str("name"),
+                        r.str("detail").ifBlank { r.words("cells").filter { it.isNotBlank() }.joinToString("  ·  ") },
+                        r.str("source"), r.str("target"),
+                        a?.takeIf { it.str("task").isNotBlank() }?.let {
+                            RowAct(it.str("label"), it.str("task"), it.str("option"), text(it["value"])) })
+            },
+            skipped = pairs(p["skipped"]), errors = p.words("errors"),
+            button = "$verb ${"%,d".format(count)}",
+            moreOnPage = (p["charts"] as? JsonObject)?.isNotEmpty() == true ||
+                (p["tree"] as? JsonArray)?.isNotEmpty() == true || p.str("editor").isNotBlank() ||
+                (p["picks"] as? JsonObject)?.isNotEmpty() == true,
+        )
+    }
+
+    fun result(r: JsonObject) = ToolResult(r.int("done"), r.int("failed"), r.bool("cancelled"),
+                                           pairs(r["stats"]), r.words("details"))
+
+    private fun one(unit: String, n: Int) =
+        if (n == 1 && unit.endsWith("s") && !unit.endsWith("ss")) unit.dropLast(1) else unit
+
+    private fun pairs(e: Any?): List<Pair<String, String>> = (e as? JsonArray).elements().mapNotNull {
+        val a = it as? JsonArray ?: return@mapNotNull null
+        text(a.getOrNull(0)) to text(a.getOrNull(1))
+    }
+
+    /**
+     * Look, then do, then say what happened - without a person in between.
+     * Only for the camera inbox's own steps, which were switched on by hand.
+     */
+    suspend fun runNow(api: Api, task: String, opts: Map<String, String>): ToolResult {
+        val id = api.plan(task, opts).let { got ->
+            got.str("blocked").takeIf { it.isNotBlank() }?.let { throw ApiError(it, 400) }
+            got.str("id")
+        }
+        val ready = until(api, id) { it.str("phase") != "planning" }
+        val p = ready["plan"] as? JsonObject
+        p.str("blocked").takeIf { it.isNotBlank() }?.let { throw ApiError(it, 400) }
+        if (p.list("rows").isEmpty()) return ToolResult(0, 0, false, emptyList(), emptyList())
+        api.apply(id)
+        val done = until(api, id) { it.bool("finished") }
+        return result(done["result"] as? JsonObject ?: JsonObject(emptyMap()))
+    }
+
+    private suspend fun until(api: Api, id: String, enough: (JsonObject) -> Boolean): JsonObject {
+        while (true) {
+            val s = api.progress(id)
+            s.str("error").takeIf { it.isNotBlank() }?.let {
+                throw ApiError(it.trim().lines().last(), 500)
+            }
+            if (enough(s)) return s
+            kotlinx.coroutines.delay(300)
+        }
+    }
+}

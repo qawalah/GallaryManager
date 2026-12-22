@@ -1,0 +1,318 @@
+package com.photomanager.client.phone
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import com.photomanager.client.R
+import com.photomanager.client.data.Backup
+import com.photomanager.client.data.FtpServer
+import com.photomanager.client.data.Tools
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentLinkedQueue
+
+data class Receiving(
+    val on: Boolean = false, val port: Int = 0, val addresses: List<String> = emptyList(),
+    val cameras: Int = 0, val count: Int = 0, val now: String = "", val last: String = "",
+    val error: String = "", val doing: String = "", val positions: Int = 0,
+)
+
+/**
+ * What keeps going when the screen goes off: receiving from a camera, and a
+ * tool working through the phone's photos.
+ *
+ * Started only by a button and stopped by one, in the app or in the
+ * notification. It never starts itself: a phone that opens a door on every
+ * Wi-Fi it joins is not one to carry around.
+ */
+class PhoneService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var ftp: FtpServer? = null
+    private var awake: PowerManager.WakeLock? = null
+    private var wifi: WifiManager.WifiLock? = null
+    private var listener: LocationListener? = null
+    private var settle: Job? = null
+    private var working = false
+    private var opening = false
+    private val arrived = ConcurrentLinkedQueue<File>()
+    private val steps = Mutex()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
+        when (intent?.action) {
+            RECEIVE -> receive()
+            STOP -> { shut(); finishIfIdle() }
+            WORK -> { working = true; show(); watchWork() }
+            else -> { show(); finishIfIdle() }
+        }
+        return START_NOT_STICKY
+    }
+
+    /** Android gives this kind of work six hours a day, then calls here. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        working = false
+        // Showing again without that kind of work is what Android is asking for.
+        if (ftp != null) show() else { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+    }
+
+    override fun onDestroy() { shut(); scope.cancel(); super.onDestroy() }
+
+    private fun finishIfIdle() {
+        if (ftp != null || opening || working || settle?.isActive == true) return
+        stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+    }
+
+    private fun show() {
+        val r = state.value
+        val n: Notification = if (ftp != null || r.on)
+            Notices.quiet(this, "Ready for the camera",
+                r.doing.ifBlank { r.now.ifBlank { "${r.count} received  ·  ${r.addresses.firstOrNull() ?: "no Wi-Fi"}" } },
+                action = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_notice), "Stop",
+                    PendingIntent.getService(this, 1, Intent(this, PhoneService::class.java).setAction(STOP),
+                                             PendingIntent.FLAG_IMMUTABLE)).build())
+        else Notices.quiet(this, "Working on the phone's photos", r.doing)
+        if (Build.VERSION.SDK_INT >= 29) {
+            var type = 0
+            if (ftp != null || opening) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            if (listener != null) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            if (working || type == 0) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            startForeground(Notices.PHONE, n, type)
+        } else startForeground(Notices.PHONE, n)
+    }
+
+    // ---------------------------------------------------------------- the camera
+
+    private fun receive() {
+        val already = ftp != null || opening
+        if (!already) opening = true
+        show()                      // within five seconds of being started, always
+        if (already) return
+        scope.launch {
+            val set = TransferStore(this@PhoneService).withPassword()
+            if (!Storage.allowed(this@PhoneService)) {
+                _state.update { Receiving(error = "Photo Manager may not save photos on this phone yet.") }
+                opening = false; finishIfIdle(); return@launch
+            }
+            val f = FtpServer(Storage.inbox, set.ftpUser, set.ftpPassword, Ears())
+            try { f.start(set.ftpPort) } catch (e: Exception) {
+                _state.update { Receiving(error = "Port ${set.ftpPort} is taken by another app. Choose another.") }
+                opening = false; finishIfIdle(); return@launch
+            }
+            ftp = f; opening = false
+            _state.update { Receiving(on = true, port = f.port, addresses = addresses()) }
+            stayAwake()
+            launch(Dispatchers.Main) { if (set.track) writeTrack(); show() }
+            while (ftp === f) {             // the hotspot comes on, the Wi-Fi changes
+                delay(3000)
+                val now = addresses()
+                if (now != state.value.addresses) { _state.update { it.copy(addresses = now) }; show() }
+            }
+        }
+    }
+
+    private inner class Ears : FtpServer.Events {
+        override fun connected(who: String) = _state.update { it.copy(cameras = it.cameras + 1, error = "") }
+        override fun left(who: String) = _state.update { it.copy(cameras = (it.cameras - 1).coerceAtLeast(0)) }
+        override fun receiving(name: String, bytes: Long) {
+            if (state.value.now != name) { settle?.cancel(); _state.update { it.copy(now = name) }; show() }
+        }
+        override fun failed(name: String, why: String) {
+            _state.update { it.copy(now = "", error = "$name did not all arrive ($why). The camera can send it again.") }
+            if (arrived.isNotEmpty()) after()
+        }
+        override fun received(file: File) {
+            arrived += file
+            _state.update { it.copy(now = "", last = file.name, count = it.count + 1, error = "") }
+            show(); after()
+        }
+    }
+
+    /** A burst is one arrival: wait until the camera has been quiet for a moment. */
+    @Synchronized private fun after() {
+        settle?.cancel()
+        settle = scope.launch {
+            delay(QUIET)
+            // Not cancelled by the next photo once it has begun: a step cut in
+            // half would leave the rest of the burst out.
+            scope.launch { steps.withLock { process() } }
+        }
+    }
+
+    private suspend fun process() {
+        val new = generateSequence { arrived.poll() }.filter { it.isFile }.toList()
+        if (new.isEmpty()) return
+        val set = TransferStore(this).now()
+        try {
+            val api = PhoneLibrary.api(this)
+            if (api != null) {
+                PhoneLibrary.changed()
+                if (set.onBlurry != Blurry.LEAVE) {
+                    doing("Looking for blurry photos")
+                    Tools.runNow(api, "blur", mapOf("folder" to Storage.inbox.path,
+                        "do" to if (set.onBlurry == Blurry.TAG) "tag" else "aside"))
+                }
+                if (set.geotag) {
+                    doing("Adding locations")
+                    PhoneLibrary.takeTrack(track(this))
+                    Tools.runNow(api, "geotag", mapOf("folder" to Storage.inbox.path,
+                                                      "order" to "timeline_only"))
+                }
+            }
+        } catch (e: Exception) {
+            _state.update { it.copy(error = e.message ?: "The photos arrived, but the next step did not run.") }
+        }
+        doing("")
+        Storage.announce(this, new.filter { it.isFile && Backup.isShot(it.name) })
+        if (set.sendInbox) BackupWorker.now(this, What.INBOX, byHand = false)
+        _state.update { it.copy(count = it.count) }
+        if (ftp == null) finishIfIdle()
+    }
+
+    private fun doing(what: String) { _state.update { it.copy(doing = what) }; show() }
+
+    @Suppress("DEPRECATION")
+    @SuppressLint("WakelockTimeout")                // held while receiving, which a person ends
+    private fun stayAwake() {
+        awake = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "photomanager:camera").apply { acquire() }
+        wifi = (applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+            ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "photomanager:camera")?.apply { acquire() }
+    }
+
+    private fun shut() {
+        ftp?.stop(); ftp = null
+        awake?.takeIf { it.isHeld }?.release(); awake = null
+        wifi?.takeIf { it.isHeld }?.release(); wifi = null
+        listener?.let { getSystemService(LocationManager::class.java).removeUpdates(it) }; listener = null
+        _state.update { it.copy(on = false, cameras = 0, now = "") }
+    }
+
+    // ---------------------------------------------------------------- where the phone was
+
+    @SuppressLint("MissingPermission")              // checked on the first line
+    private fun writeTrack() {
+        if (ftp == null || !canLocate(this)) return
+        val m = getSystemService(LocationManager::class.java)
+        val l = object : LocationListener {
+            private var last = 0L
+            override fun onLocationChanged(at: Location) {
+                if (at.time - last < 30_000 || (at.hasAccuracy() && at.accuracy > 200)) return
+                last = at.time
+                scope.launch { note(this@PhoneService, at) }
+                _state.update { it.copy(positions = it.positions + 1) }
+            }
+            // Called by older Androids, where they have no body to fall back on.
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+            @Deprecated("Android 9 and earlier")
+            override fun onStatusChanged(p: String?, s: Int, e: android.os.Bundle?) {}
+        }
+        for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER))
+            if (p in m.allProviders) m.requestLocationUpdates(p, 60_000L, 0f, l, Looper.getMainLooper())
+        listener = l
+    }
+
+    // ---------------------------------------------------------------- a tool at work
+
+    private var watching: Job? = null
+    private fun watchWork() {
+        if (watching?.isActive == true) return
+        watching = scope.launch {
+            delay(3000)
+            while (working && PhoneLibrary.busy()) delay(2000)
+            working = false
+            if (ftp != null) show() else finishIfIdle()
+        }
+    }
+
+    companion object {
+        private const val RECEIVE = "receive"
+        private const val STOP = "stop"
+        private const val WORK = "work"
+        private const val QUIET = 8000L
+
+        private val _state = MutableStateFlow(Receiving())
+        val state: StateFlow<Receiving> = _state.asStateFlow()
+
+        private fun go(context: Context, action: String) = context.startForegroundService(
+            Intent(context, PhoneService::class.java).setAction(action))
+
+        fun receive(context: Context) = go(context, RECEIVE)
+        /** Nothing to stop when it is not running, and starting it to stop it would show a notification. */
+        fun stop(context: Context) { if (state.value.on) go(context, STOP) }
+        fun work(context: Context) { try { go(context, WORK) } catch (e: IllegalStateException) { } }
+
+        fun canLocate(context: Context) =
+            Storage.has(context, android.Manifest.permission.ACCESS_FINE_LOCATION) ||
+            Storage.has(context, android.Manifest.permission.ACCESS_COARSE_LOCATION)
+
+        /** The newest position the phone has, as "lat, lon". It does not wake the GPS for it. */
+        @SuppressLint("MissingPermission")
+        fun lastPosition(context: Context): String? {
+            if (!canLocate(context)) return null
+            val m = context.getSystemService(LocationManager::class.java)
+            val at = try { m.allProviders.mapNotNull { m.getLastKnownLocation(it) }.maxByOrNull { it.time } }
+                     catch (e: SecurityException) { null } ?: return null
+            // "Now" has to mean it: an hour-old fix is another town.
+            if (System.currentTimeMillis() - at.time > 15 * 60_000) return null
+            return "%.6f, %.6f".format(java.util.Locale.US, at.latitude, at.longitude)
+        }
+
+        fun track(context: Context) = File(context.filesDir, "track.tsv")
+
+        /** One position, as wall-clock time where the phone is: that is what a camera records. */
+        @Synchronized fun note(context: Context, at: Location) {
+            val t = ZonedDateTime.ofInstant(Instant.ofEpochMilli(at.time), ZoneId.systemDefault())
+            track(context).appendText(listOf(
+                DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).format(t),
+                t.offset.totalSeconds / 60,
+                "%.7f".format(java.util.Locale.US, at.latitude),
+                "%.7f".format(java.util.Locale.US, at.longitude),
+                "%.1f".format(java.util.Locale.US, if (at.hasAccuracy()) at.accuracy else 0f),
+            ).joinToString("\t") + "\n")
+        }
+
+        /** Every address a camera could reach, the phone's own hotspot included. */
+        fun addresses(): List<String> = try {
+            NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.isLoopback && !it.name.startsWith("rmnet") && !it.name.startsWith("ccmni") &&
+                          !it.name.startsWith("tun") }
+                .flatMap { it.inetAddresses.toList() }
+                .filter { it is Inet4Address && it.isSiteLocalAddress }
+                .map { it.hostAddress.orEmpty() }.distinct()
+        } catch (e: Exception) { emptyList() }
+    }
+}

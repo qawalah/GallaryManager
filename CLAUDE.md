@@ -52,7 +52,7 @@ same code serves both.
 | Page-to-server API | `app/server.py` (`do_GET` / `do_POST`, routes under `/api/`) and the page code that calls it, in one PR | | `test_server`, `test_web` |
 | NAS deployment | `nas/` | | `test_startup` |
 | Windows program | `windows/`, `core/desktop.py` | | `test_desktop` |
-| Android client | `android/` (read `android/CLAUDE.md` and `android/HANDOVER.md` first) | `app/`, `core/` (a client change never needs a server change) | `./gradlew assembleDebug testDebugUnitTest lintDebug` from `android/` |
+| Android client | `android/` (read `android/CLAUDE.md` and `android/HANDOVER.md` first) | `app/`, `core/` (a client change never needs a server change; `app/` and `core/` are built into the APK, so a server change reaches phones with the next Android release) | `./gradlew assembleDebug testDebugUnitTest lintDebug` from `android/` |
 
 Import direction: `core` imports nothing from `app` (three deliberate lazy
 exceptions inside functions in `core/flows.py`, `core/identity.py`,
@@ -92,8 +92,9 @@ windows/         PC program: PhotoManager.pyw, tray.py, Install/Stop/
                  Uninstall.bat, wheels/ (bundled Pillow, pi-heif), README.md
 scripts/         check.sh (build page + JS parse), doctor.py (environment),
                  *.bat double-click wrappers
-android/         Android client (Kotlin, Jetpack Compose, module :app):
-                 browses and marks the library through /api/; its own
+android/         Android client (Kotlin, Jetpack Compose, module :app): View,
+                 Tools and Transfer, on a server or on the phone itself, where
+                 it runs app/ and core/ inside the APK (Chaquopy); its own
                  CLAUDE.md, HANDOVER.md (contract, decisions not to undo),
                  LESSONS.md. Built by .github/workflows/android.yml
 tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
@@ -112,6 +113,12 @@ DESIGN.md        the visual system as tokens and rules (4.0, the catalogue);
                  file as docs/DESIGN.md, which explains behaviour
 CHANGELOG.md     what each release (RELEASE in app/version.py) changed
 ```
+
+`core/receive.py` is the receiving end of `/api/upload`: it never overwrites
+and checks every file's SHA-256 as it lands. `app/` and `core/` also run inside
+the Android app (`android/app/src/main/python/pm_phone.py` starts them, with
+Python 3.13 and Pillow, no ffmpeg), so nothing they import at start may need a
+package that is not in the standard library. `tests/test_phone.py` covers it.
 
 ## How a feature works
 
