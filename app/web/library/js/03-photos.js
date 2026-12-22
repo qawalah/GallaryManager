@@ -206,7 +206,7 @@ const UNSEEN = [
 ];
 
 function unseenAsks(ask){
-  const out = {}, seen = FILTERS.map(f => f[0]).concat(["text"]);
+  const out = {}, seen = FILTERS.map(f => f[0]);
   for (const [k, v] of Object.entries(ask || {}))
     if (seen.indexOf(k) < 0 && v !== "" && v != null && v !== false) out[k] = v;
   return out;
@@ -243,9 +243,7 @@ async function filterPanel(){
 
 function applyFilters(){
   const box = document.getElementById("filters");
-  const was = FILTER.text;
   FILTER = unseenAsks(FILTER);
-  if (was) FILTER.text = was;
   box.querySelectorAll("[data-f]").forEach(el => {
     const v = String(el.value || "").trim();
     if (v) FILTER[el.dataset.f] = v;

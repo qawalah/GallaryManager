@@ -2910,6 +2910,13 @@ class InABrowser(unittest.TestCase):
             for said, n in (("lisbon gh4", 2), ("PORTO Links-c", 1), ("lisbon porto", 0)):
                 pg.fill("#findshots", said)
                 pg.wait_for_function("n => !LOADING && TOTAL === n", arg=n, timeout=8000)
+            # an album kept from it keeps the words, through an edit too
+            pg.evaluate("() => goScreen('albums')")
+            pg.wait_for_selector("#albummaker", state="attached", timeout=8000)
+            pg.evaluate("() => albumMake({text: 'porto gh4', stars_from: '1'}, 'x')")
+            pg.wait_for_function("() => albumAsk().text === 'porto gh4'", timeout=8000)
+            pg.evaluate("() => goScreen('photos', {filter: {}, album: '', by: 'date'})")
+            self.settled(pg)
             # and Search is given the same words, and hands them back
             pg.fill("#findshots", "porto")
             pg.wait_for_function("() => !LOADING && TOTAL === 3", timeout=8000)
@@ -3098,10 +3105,10 @@ class InABrowser(unittest.TestCase):
             pg.evaluate("openAlbum('kept:By the river')")
             self.assertEqual(self.settled(pg)["shots"], [at["c"]])
             pg.fill("#findshots", "Links-c")
-            pg.wait_for_function("() => FILTER.name === 'Links-c'", timeout=5000)
+            pg.wait_for_function("() => FILTER.text === 'Links-c'", timeout=5000)
             self.settled(pg)
             pg.evaluate("searchInstead()")
-            pg.wait_for_function("() => (document.getElementById('o_name') || {})"
+            pg.wait_for_function("() => (document.getElementById('o_text') || {})"
                                  ".value === 'Links-c'", timeout=8000)
             self.assertEqual(pg.input_value("#o_tags"), "Links")
             # and See all photos is all of them
