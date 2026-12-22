@@ -176,6 +176,27 @@ def folder_for(taken, shape: str, starts_on: str = "monday", place=None,
     return rel.replace("/", os.sep) if rel else ""
 
 
+def _in_inbox(folder: str) -> bool:
+    """Is this the Inbox, outside the library, where nothing shows in Photos?"""
+    saved = _S.load()
+    inbox = str(saved["inbox"] or "").strip()
+    library = str(saved["library"] or "").strip()
+    return bool(inbox and library and not under(folder, library)
+                and (folder == inbox or under(folder, inbox)))
+
+
+def opens_with() -> dict:
+    """What the form opens on when photos wait in the Inbox: those, into the
+    library. It opened on the library, already in order, and a first press
+    offered to take five hundred photos out of the folders somebody named."""
+    from core import browse
+    if not browse.waiting()["photos"]:
+        return {}
+    saved = _S.load()
+    return {"folder": str(saved["inbox"]).strip(),
+            "into": str(saved["library"]).strip()}
+
+
 def plan(opts, progress=None) -> Plan:
     p = Plan(task="bydate")
     picked = without_nested(
@@ -264,6 +285,10 @@ def plan(opts, progress=None) -> Plan:
         dest = into
         p.notes.append(f"The new folders are built in {into}, not in the folder "
                        f"being sorted.")
+    elif _in_inbox(scan):
+        p.notes.append("The Destination folder is blank, so the new folders are "
+                       "built inside the Inbox. Photos does not show them there. "
+                       "Choose the library to file them into it.")
     # What the other trees are a mirror OF. With Setup's trees mirrored, that
     # is the library itself - not the folder being sorted. It used to be the
     # folder being sorted, which is only the same thing when the whole library
@@ -625,6 +650,7 @@ def plan(opts, progress=None) -> Plan:
 
     p.columns = ["File", "Taken", "Where it was"]
     p.stats = [
+        ("New folders built in", dest),
         ("Photos examined", f"{moved + settled + undated + unplaced:,}"),
         ("To move", f"{moved:,}"),
         ("  their RAW files", f"{raws:,}"),
@@ -982,6 +1008,7 @@ register(Task(
     summary="Moves photos into folders by date or place: year, month, week, "
             "day, country or city.",
     icon="calendar",
+    opens_with=opens_with,
     # now the heap can be broken into folders
     order=20,
     options=[

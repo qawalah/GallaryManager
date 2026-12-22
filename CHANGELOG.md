@@ -3,6 +3,46 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## Unreleased
+
+What stopped a first-time user in the December audit. Saved flows and the
+command line run exactly as before.
+
+### Added
+
+- **Get started builds the sample in one press**, in a folder of its own, and
+  shows it.
+- **Home and Photos say how many photos wait in the Inbox.**
+- **Put it back** and **See the photos** on the result of a run that moved files.
+- **Ready-made flows** on the Flows page: sort the Inbox, look for duplicates,
+  make previews, the developing loop. Each is added switched off. A step's boxes
+  have their help and a Browse button.
+- A filtered grid says "Showing 16 of 316 photos", with Show everything.
+- Places offers town names. Without them a place is named after its folder.
+- The guide has a page of the words used in the app.
+
+### Changed
+
+- **Sort into folders opens on the Inbox** when photos wait there, with the
+  library as the destination. The folder you last used still comes first. The
+  plan says where the new folders are built.
+- **Cull by rating asks its two questions in the open**, in words: which RAW
+  files to move, and which photos. The defaults are the same.
+- After Check the list, the page moves to the answer, and the button to apply it
+  is above the list.
+- History lists its runs when it opens.
+- **Photos with no date come last**, under "No date", rather than as this month's.
+- The charts on Home are folded under Library details.
+- The viewer's tag list starts with the tags your library uses most.
+- On a phone: one row for the selection bar and one for search, the date under
+  the photo's number, Setup folded to its trees, larger touch areas, and Flows in
+  the header only while one is on. What left a bar is in its More menu.
+
+### Fixed
+
+- Save flows says "Saved." The word was wiped as it was written.
+- A long path in a box shows its end.
+
 ## 4.0.6 - 2026-12-22
 
 Every medium and low bug of the December audit: 133 findings.

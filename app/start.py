@@ -24,6 +24,7 @@ from core import settings as S
 # chosen: the person presses it.
 LIKELY = ("photos", "photo", "pictures", "images")
 MOST = 3
+SAMPLE = "Gallery Manager sample"
 
 # What can wait, what it is for, and the tool that sets it up.
 LATER = [
@@ -81,6 +82,31 @@ def suggestions(roots: list, on_pc: bool, env=None) -> list:
     return out[:MOST]
 
 
+def sample_folder(roots: list) -> str:
+    """A new folder the sample library can be built in, or "" with nowhere.
+
+    So that trying the app out is one press: the form asked a person who had
+    never seen it to type a path. Beside the photos and never inside a library
+    already chosen. On a PC that is the person's own folder."""
+    from core import demo
+    from core.paths import under
+    built = str(S.load()["demo_folder"] or "").strip()
+    if built and demo.built(built):
+        return built
+    library = str(S.load()["library"] or "").strip()
+    for root in roots or [os.path.expanduser("~")]:
+        if library and (under(root, library) or
+                        os.path.realpath(root) == os.path.realpath(library)):
+            continue
+        if not os.path.isdir(root) or not os.access(root, os.W_OK):
+            continue
+        for n in range(1, 10):
+            path = os.path.join(root, SAMPLE + (f" {n}" if n > 1 else ""))
+            if not demo.buildable(path):
+                return path
+    return ""
+
+
 def status(roots: list, port: int, public_port: int,
            may_choose: bool = True) -> dict:
     """Everything the Get started screen draws, in one answer."""
@@ -98,6 +124,7 @@ def status(roots: list, port: int, public_port: int,
         # On a PC another device may not choose the folders until a password
         # is set. Said up front rather than after the press.
         "may_choose": bool(may_choose) or not on_pc,
+        "sample": _sample(roots, library),
         "password": {"on": access.is_on(), "fixed": access.from_environment()},
         "phone": {
             "name": identity.name(),
@@ -114,6 +141,15 @@ def status(roots: list, port: int, public_port: int,
         "later": [{"title": t, "what": w, "tool": tool}
                   for t, w, tool in LATER if R.get(tool)],
     }
+
+
+def _sample(roots: list, library: str) -> dict:
+    from core import demo
+    folder = sample_folder(roots) if demo.have_pillow() else ""
+    built = bool(folder) and demo.built(folder)
+    return {"folder": folder, "built": built,
+            # Is the app showing it now, rather than the person's own photos?
+            "shown": built and library == os.path.join(folder, demo.LIBRARY)}
 
 
 def _through(task_name: str, raw: dict, refuse=None) -> str:

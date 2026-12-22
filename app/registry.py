@@ -605,6 +605,9 @@ class Result:
     # Which of the things its tool can do this run did, where one name covers
     # more than one: deleted for good, or into the Recycle Bin.
     action: str = ""
+    # A folder of photos worth going to see afterwards, where `moves` does not
+    # already say so: the sample library is made, not moved.
+    photos_in: str = ""
 
     def blame(self, path: str, why) -> str:
         """Record one failure and return the line to show beside its row.
@@ -746,6 +749,14 @@ class Task:
     # Which tree a flow should watch for changes, when the first folder option
     # is not it. Blank means "work it out" - see core/flows.watched_key.
     watches: str = ""
+    # Values the page's form opens with, worked out when it is opened: {option:
+    # value}. For the form alone. The command line and a flow keep the defaults
+    # they always had, so nothing that runs by itself changes under anybody. A
+    # folder this tool was last used on still wins.
+    opens_with: Callable | None = None
+    # Groups of a folded form that start open, because what is in them decides
+    # what the tool does.
+    open_groups: tuple = ()
     # Names an editor the page draws for this tab, above everything else and
     # as soon as the tab is opened rather than after a plan.
     #
@@ -883,8 +894,15 @@ class Task:
         no longer exists.
         """
         out = {}
+        kept = {o.name: self._remembered(o) for o in self.options}
+        first = {}
+        if self.opens_with is not None and not any(kept.values()):
+            try:
+                first = dict(self.opens_with() or {})
+            except Exception:                              # noqa: BLE001
+                first = {}
         for o in self.options:
-            out[o.name] = self._remembered(o) or o.saved_default()
+            out[o.name] = kept[o.name] or first.get(o.name) or o.saved_default()
         return out
 
     def _remembered(self, o) -> str:
@@ -925,6 +943,7 @@ class Task:
                "watchable": _wants_progress(self.plan),
                "editor": self.editor,
                "fold_groups": self.fold_groups,
+               "open_groups": list(self.open_groups),
                "inline": self.inline,
                "verb": self.verb, "unit": self.unit,
                "line": self.one_line(),

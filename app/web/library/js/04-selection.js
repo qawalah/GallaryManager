@@ -142,20 +142,44 @@ const PICKBAR = [
    S.selMoreTip],
 ];
 
+/* What the bar keeps on a phone, where all of it was four rows over the
+   photos. The rest is in More, drawn by the same table. */
+const PICKSMALL = ["Rate", "Tag", "More"];
+
+function pickOverflow(){
+  if (!isPhone()) return "";
+  return `<button class="vopt vopt2" onclick="closePageMenu(); pickAll()">${icon("select")}
+      <span><b>All on screen</b></span></button>`
+    + PICKBAR.filter(b => PICKSMALL.indexOf(b[2]) < 0).map(([, glyph, label, go, why]) =>
+    `<button class="vopt vopt2" onclick="${label === "Tools" ? "toolsFromMore()" : go}">${icon(glyph)}
+      <span><b>${esc(label)}</b><span>${esc(why)}</span></span></button>`).join("")
+    + `<div class="vsep"></div>`;
+}
+
+/* A menu opened from a row of another one has nothing to hang on: the row is
+   gone by then. So it hangs on the More button. */
+function toolsFromMore(){
+  toolsMenu({currentTarget: document.querySelector('#picked [data-act="More"]')});
+}
+
 function drawPickBar(){
   const bar = document.getElementById("picked");
   if (!bar) return;
   const n = PICK.size;
   bar.innerHTML = `
     <b>${n ? `${num(n)} selected` : esc(S.selectPhotos)}</b>
-    <button type="button" class="fchip" onclick="pickAll()">All on screen</button>
+    <button type="button" class="fchip bigonly" onclick="pickAll()">All on screen</button>
     <span class="spacer"></span>`
     + PICKBAR.map(([tone, glyph, label, go, why]) =>
-      `<button type="button" class="pillbtn${tone ? " act-" + tone : ""}"
-        ${n ? "" : "disabled"} onclick="${go}"
+      `<button type="button" class="pillbtn${tone ? " act-" + tone : ""}${
+          PICKSMALL.indexOf(label) < 0 ? " bigonly" : ""}"
+        ${n ? "" : "disabled"} onclick="${go}" data-act="${esc(label)}"
         data-tip="${esc(why)}" data-tipnoclick
-        >${icon(glyph)} ${esc(label)}</button>`).join("")
-    + `<button type="button" class="fchip" onclick="pickClear()">${
+        aria-label="${esc(label)}">${icon(glyph)} <span class="pl">${esc(label)}</span></button>`).join("")
+    + `<button type="button" class="pillbtn smallonly" ${n ? "" : "disabled"}
+        onclick="deletePicked()" aria-label="Delete to the Recycle Bin"
+        data-tip="${esc(S.selDeleteTip)}" data-tipnoclick>${icon("trash")}</button>
+      <button type="button" class="fchip" onclick="pickClear()">${
         typeof WORDS === "object" ? WORDS.done : "Done"}</button>`;
   /* Tips are not bound here. The bubble is one set of document listeners bound
      once at boot, delegated on [data-tip], so these buttons are already
@@ -196,7 +220,7 @@ function toolsMenu(ev){
 /* More is the overflow, and the last thing in it is the one that cannot be
    taken back - named in red, with what it actually does to the files. */
 function moreMenu(ev){
-  pageMenu(ev, `<div class="mhead">${num(PICK.size)} selected</div>
+  pageMenu(ev, `<div class="mhead">${num(PICK.size)} selected</div>${pickOverflow()}
     <button class="vopt vopt2" onclick="pickToFiles()">${icon("folder")}
       <span><b>Show in File explorer</b>
       <span>The folders themselves, with these picked out.</span></span></button>

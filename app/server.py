@@ -988,6 +988,7 @@ class Job:
         # goes through - a task cannot forget to be measured.
         from core import load as _load
         self.before = _load.snapshot()
+        self.logged = 0             # the number History gives this run
         from core import runlog as _log
         _log.began(self.id, self.task.name, self.task.loggable(self.plan.opts),
                    self.by)
@@ -1006,8 +1007,6 @@ class Job:
             self.error = traceback.format_exc(limit=4)
         finally:
             release_trees(self)
-            self.finished = True
-            self.phase = "done"
             # Whatever just ran, it may have moved or rewritten photographs -
             # that is what this app is for. The index is marked stale rather
             # than rebuilt here: a rebuild inside the run would make every task
@@ -1029,9 +1028,10 @@ class Job:
                 from core import runlog
                 self.cost = _load.since(self.before)
                 got = self.result or _Failed(self.error)
-                runlog.record(self.task.name,
-                              self.task.loggable(self.plan.opts), got,
-                              time.time() - began, by=self.by, cost=self.cost)
+                self.logged = int(runlog.record(
+                    self.task.name, self.task.loggable(self.plan.opts), got,
+                    time.time() - began, by=self.by,
+                    cost=self.cost).get("no") or 0)
                 if self.by == "automation" and (getattr(got, "done", 0)
                                                 or getattr(got, "failed", 0)):
                     note_automation_result(time.time(), self.task.name,
@@ -1040,6 +1040,10 @@ class Job:
                                            getattr(got, "failed", 0))
             except Exception:                      # noqa: BLE001
                 pass
+            # Only now: a page that hears "finished" asks for what the lines
+            # above have just written, the run's number among it.
+            self.finished = True
+            self.phase = "done"
             _log.ended(self.id)
             # And what Synology has not been told about yet. Here for the same
             # reason as the log: one place, so no task can forget - and after a
@@ -1100,8 +1104,36 @@ class Job:
                 "done": self.result.done, "failed": self.result.failed,
                 "cancelled": self.result.cancelled,
                 "stats": [list(x) for x in self.result.stats],
-                "details": self.result.lines()[:60]}
+                "details": self.result.lines()[:60],
+                # What can be done about it from the result itself: which run
+                # History knows it as, how much it moved, where the photos are.
+                "no": self.logged, "moved": len(self.result.moves or ()),
+                "photos_in": (self.result.photos_in
+                              or photos_in(self.result.moves or ()))}
         return out
+
+
+def photos_in(moves) -> str:
+    """The folder in the library that holds what a run moved, or "".
+
+    A pile such as _Culled is not a place to go and look at photos, so what
+    went into one does not count."""
+    from core import settings as _s
+    home = str(_s.load()["library"] or "").strip()
+    if not home:
+        return ""
+    folders = set()
+    for one in moves:
+        folder = os.path.dirname(str(one[1]))
+        if folder in folders or not path_allowed(folder, [os.path.realpath(home)]):
+            continue
+        inside = os.path.relpath(folder, home).split(os.sep)
+        if not any(part.startswith(("_", "#", "@")) for part in inside):
+            folders.add(folder)
+    try:
+        return os.path.commonpath(sorted(folders)) if folders else ""
+    except ValueError:
+        return ""
 
 
 # When the automation last actually DID something.
@@ -1792,6 +1824,11 @@ class Handler(BaseHTTPRequestHandler):
             if (q.get("named") or [""])[0]:
                 out["named"] = _b.named_places(_cat.shared())
             return self._json(out)
+        if route == "/api/waiting":
+            # Photos in the Inbox are not in the library yet, so no screen
+            # that reads the index can count them.
+            from core import browse as _b
+            return self._json(_b.waiting())
         if route == "/api/dashboard":
             # The same numbers until the index or a setting moves, which is what
             # makes Home a screen you look at rather than one you wait for.
@@ -1997,7 +2034,9 @@ class Handler(BaseHTTPRequestHandler):
                 out = QE.state(wanted)
             except QE.Refused as exc:
                 return self._json({"error": str(exc)}, 404)
-            out["vocab"] = QE.vocabulary(out["tags"])
+            from core import browse as _b, catalogue as _cat
+            cat = _cat.shared()
+            out["vocab"] = QE.vocabulary(out["tags"], _b.used_tags(cat))
             out["colours"] = QE.colours()
             # How it was exposed, on the same request that fetches the marks:
             # the viewer asks for this on every photograph it opens, and two
@@ -2031,7 +2070,8 @@ class Handler(BaseHTTPRequestHandler):
                                "catalogue": _flows.catalogue(),
                                "trees": [list(t) for t in _FLOWS.TREES],
                                "fired_by": [list(x) for x in _FLOWS.FIRED_BY],
-                               "do": [list(x) for x in _FLOWS.DO]})
+                               "do": [list(x) for x in _FLOWS.DO],
+                               "recipes": _flows.recipes()})
         if route == "/api/browse":
             q = parse_qs(urlparse(self.path).query)
             wanted = (q.get("path") or [""])[0]

@@ -711,14 +711,22 @@ class Catalogue:
         return dict(self.last) if not self.busy() else {}
 
 
+# What the sort key of a photo with no date starts with: below every real year.
+UNDATED = "0000-00"
+
+
 def key_of(entry) -> str:
     """Where a photograph sorts. One function, because everything that orders
     photographs has to agree: the grid put the EXIF-less scan at the top (by
     its file date) while an album used its blank capture time and put it last,
-    so the album's cover was not the first thing in the album."""
+    so the album's cover was not the first thing in the album.
+
+    A photo with no date of its own sorts after every dated one. Its file date
+    is the day it was copied, which put a box of old scans at the top of the
+    library as this month's photos. Among themselves they keep that order."""
     taken = entry[_AT["taken"]]
-    return taken or time.strftime("%Y-%m-%d %H:%M:%S",
-                                  time.localtime(entry[_AT["when"]] or 0))
+    return taken or UNDATED + time.strftime(" %Y-%m-%d %H:%M:%S",
+                                            time.localtime(entry[_AT["when"]] or 0))
 
 
 def _seconds_of(shutter: str):

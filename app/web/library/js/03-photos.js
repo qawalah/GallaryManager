@@ -35,16 +35,17 @@ function drawPhotos(){
             onclick="viewBy('folder')">${icon("folder")}<span>Folders</span></button>
         </div>
         <button type="button" class="fchip${anyFilter() ? " on" : ""}" id="filtbtn"
-          onclick="filterPanel()">${icon("find")} Filters${
+          aria-label="Filters" onclick="filterPanel()">${icon("find")} <span class="cw">Filters</span>${
             anyFilter() ? ` <span class="n">${filterCount()}</span>` : ""}</button>
-        <button type="button" class="fchip" id="selmode" onclick="pickMode()"
-          >${icon("select")} Select</button>
+        <button type="button" class="fchip" id="selmode" aria-label="Select" onclick="pickMode()"
+          >${icon("select")} <span class="cw">Select</span></button>
         <button type="button" class="fchip" id="hidebtn" hidden
           onclick="hiddenPanel()"></button>
       </div>
     </div>
     <div class="indexing" id="idxbar" hidden></div>
     <div class="fchips" id="quickchips"></div>
+    <div class="showline" id="showline" hidden></div>
     <div id="filters" hidden></div>
     <div id="hiddenbox" hidden></div>
     <div id="wherebar" hidden></div>
@@ -54,6 +55,7 @@ function drawPhotos(){
     <div id="more" style="height:60px"></div>`;
   drawIndexing();
   drawQuick();
+  askWaiting();
   if (!LANDAT) window.scrollTo({top: 0, behavior: "instant"});
   const box = document.getElementById("findshots");
   let typing = 0;
@@ -325,6 +327,7 @@ async function loadShots(reset){
   HIDDEN = page.hidden || [];
   drawHideChip();
   TOTAL = page.total || 0;
+  drawShowing(page.whole);
   GROUPS = page.groups || [];
   SHOTS = reset ? (page.items || []) : SHOTS.concat(page.items || []);
   OFFSET = BASE + SHOTS.length;
@@ -556,10 +559,10 @@ function drawScrub(){
         <span style="opacity:.55">${num(m.count)}</span></button>`;
       continue;
     }
-    const y = m.key.slice(0, 4);
+    const y = m.key.startsWith("0000") ? S.noDate : m.key.slice(0, 4);
     if (y !== year){ year = y; html += `<div class="yr">${esc(year)}</div>`; }
     html += `<button type="button" onclick="jumpGroup('${q}')"
-      title="${esc(m.label)} - ${num(m.count)}">${esc(m.label.split(" ")[0].slice(0, 3))}
+      title="${esc(m.label)} - ${num(m.count)}">${esc(m.key.startsWith("0000") ? "-" : m.label.split(" ")[0].slice(0, 3))}
       <span style="opacity:.55">${num(m.count)}</span></button>`;
   }
   box.innerHTML = html;

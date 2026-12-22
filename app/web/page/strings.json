@@ -182,5 +182,20 @@
   "keepInAlbum": "This is already inside an album. Close the album first, then keep your filters.",
   "stepWatches": "watches {tree}",
   "stepNotSetUp": "watches {tree}, which is not set up in Setup",
-  "stepNoFolder": "no folder yet: choose one in Settings"
+  "stepNoFolder": "no folder yet: choose one in Settings",
+  "sampleWhere": "The sample is several hundred made-up photos, built in a new folder: {folder}",
+  "sampleAsk": "It makes several hundred photos in {folder} and shows them instead of yours. No photo of yours is touched. Remove it any time under Settings, Sample library.",
+  "sampleBuilding": "Building the sample. This takes a minute or two.",
+  "sampleDone": "Building the sample: {n} of {total}",
+  "sampleShown": "This is the sample. Remove it to have your own folders back:",
+  "waiting": "{n} {n:photo waits|photos wait} in {inbox}",
+  "waitingWhy": "They are not in the library yet. Sort into folders puts them there, and shows the list first.",
+  "showingSome": "Showing {n} of {all} photos.",
+  "noDate": "No date",
+  "selDeleteTip": "Moves the selected photos into the Recycle Bin, with their RAW files and previews.",
+  "noTowns": "These places have no town names yet.",
+  "recipesNote": "Each is added switched off. Turn it on, then press Save flows.",
+  "recipeNeeds": "It needs this in Setup first: {trees}.",
+  "recipeAdded": "Added. Turn it on, then press Save flows.",
+  "keysTouch": "Keys, for a tablet with a keyboard"
 }

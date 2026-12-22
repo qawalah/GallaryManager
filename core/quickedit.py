@@ -461,10 +461,11 @@ def remember(word: str) -> None:
         pass
 
 
-def vocabulary(extra=()) -> list:
-    """Tags to offer: recent ones first, then the colours' words, then these."""
+def vocabulary(extra=(), used=()) -> list:
+    """Tags to offer: recent ones first, then the library's own as `used` has
+    them (most used first), then the colours' words, then these."""
     out = []
-    words = list(recent())
+    words = list(recent()) + list(used)
     for d in L.defined():
         words += [d.name] + list(d.keywords)
     words += list(extra)

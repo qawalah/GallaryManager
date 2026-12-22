@@ -30,7 +30,7 @@ import os
 import shutil
 
 from app.grouping import sets_for
-from app.registry import Flag, Folder, Number, Plan, Result, Row, Task, register
+from app.registry import Choice, Flag, Folder, Plan, Result, Row, Task, register
 from core import moves
 from core import walk
 from core.exifwrite import rating_of
@@ -41,6 +41,9 @@ from core.paths import (mirror_anchor, CULLED, companions, ensure_folder, mirror
 from core.photo import kind, read_capture
 
 NEVER = -1
+RATED = [(NEVER, "None"), (0, "Rated 0 stars"), (1, "Rated 1 star or fewer"),
+         (2, "Rated 2 stars or fewer"), (3, "Rated 3 stars or fewer"),
+         (4, "Rated 4 stars or fewer"), (5, "Every rated one")]
 
 
 
@@ -170,9 +173,9 @@ def plan(opts) -> Plan:
 
         why = []
         if cull_jpeg:
-            why.append(f"JPEG at or below {jpeg_at}")
+            why.append(f"photos rated {jpeg_at} or fewer")
         if cull_raw:
-            why.append(f"RAW at or below {raw_at}")
+            why.append(f"RAW files rated {raw_at} or fewer")
         if from_bracket:
             why.append(f"rating from its bracket ({from_bracket})")
         reason = f"{stars} star - " + " + ".join(why)
@@ -333,6 +336,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 register(Task(
     name="cull",
     fold_groups=True,
+    open_groups=("Thresholds",),
     line="Move the low-rated photos aside, into a folder you can empty "
          "later. Nothing is deleted.",
     verb="Move aside",
@@ -356,18 +360,22 @@ register(Task(
         Folder("folder", "Folder to cull", setting="library",
                help="The folder to read ratings from, a shoot or the whole "
                     "library."),
-        Number("jpeg_at_or_below", "JPEG at or below", default=NEVER,
-               minimum=-1, maximum=5, group="Thresholds",
-               help="A JPEG rated this many stars or fewer is moved to "
-                    "_Culled. -1 to 5, default -1, which never moves a JPEG. "
-                    "An unrated photo is never moved."),
-        Number("raw_at_or_below", "RAW at or below", default=2,
-               minimum=-1, maximum=5, group="Thresholds",
-               help="A RAW file whose photo is rated this many stars or "
-                    "fewer is moved to _Culled. -1 to 5, default 2. -1 never "
-                    "moves a RAW file. The usual choice keeps every JPEG and "
-                    "only the RAW files of photos you liked. An unrated "
-                    "photo is never moved."),
+        # In `open_groups`: folded, it hid that a cull as it opens moves RAW
+        # files and no photo at all.
+        Choice("raw_at_or_below", "RAW files to move", default=2,
+               choices=RATED, group="Thresholds",
+               help="Which RAW files go to _Culled, by the stars on their "
+                    "photo. The usual choice keeps every photo and only the "
+                    "RAW files of photos you liked. On the command line it is "
+                    "a number of stars, and -1 moves none. An unrated photo "
+                    "is never moved."),
+        Choice("jpeg_at_or_below", "Photos to move", default=NEVER,
+               choices=RATED, group="Thresholds",
+               help="Which photos go to _Culled themselves, with their "
+                    "previews. None by default, so a cull as it opens moves "
+                    "RAW files only. On the command line it is a number of "
+                    "stars, and -1 moves none. An unrated photo is never "
+                    "moved."),
 
         Flag("mirror", "Trees from Setup", default=True,
              group="Companion files",

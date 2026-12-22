@@ -58,8 +58,14 @@ async function drawPlaces(){
   drawMap(pins.map(p => [p.lat, p.lon, say("nPhotos", {n: p.count}), p.count]),
           {interactive: true, pick: one => openPlace(one[0], one[1])});
   const list = document.getElementById("placelist");
-  list.innerHTML = (got.named || []).map(one => `
-    <button type="button" class="placecard" onclick="openPlace(${one.lat}, ${one.lon})">
+  const names = got.named || [];
+  /* No town table yet: the cards wear their folder's name, and this is where
+     to get the towns. */
+  if (names.length && !names.some(one => one.named) && byName("import-places"))
+    list.insertAdjacentHTML("beforebegin", `<div class="showline" id="townnames">${esc(S.noTowns)}
+      <button type="button" class="fchip" onclick="openFeature('import-places')">Show town names</button></div>`);
+  list.innerHTML = names.map(one => `
+    <button type="button" class="placecard" title="${esc(one.at || "")}" onclick="openPlace(${one.lat}, ${one.lon})">
       <img loading="lazy" alt="" src="${thumbSrc(one.cover, "s")}"
         onerror="coverNoPic(this)">
       <span><b>${esc(one.name)}</b><span>${say("nPhotos", {n: one.count})}</span></span>

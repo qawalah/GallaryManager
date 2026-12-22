@@ -99,22 +99,29 @@ right and the screen wrong. The full matrices are in both links reports.
 Ranked by how many people each would stop.
 
 1. **The sample was built and then invisible.** Fixed here: the form now shows it
-   in the app. Still worth doing: one "Try it with sample photos" button.
+   in the app, and Get started builds it in one press.
 2. **Search does not find what people type.** "Canon" and "Cape Town" find
    nothing, because only file names are searched (ND5, R). Fixed.
 3. **Marks seem not to work**, from cause A. The Undo message is also hidden
    behind the photo (ND3, NP1). Fixed.
 4. **Sort into folders opens on the tidy library**, not the Inbox, and would
-   flatten named trips into months.
+   flatten named trips into months. Fixed: it opens on the Inbox when photos wait.
 5. **Cull by rating moves no photos by default**, only RAWs, and hides the limit
-   in a closed group.
+   in a closed group. The two questions are in the open now; the default is the
+   same.
 6. **After Check the list, nothing seems to happen.** Apply is two to four
-   screens down.
-7. **Undo is hard to find.** It is not on the result, and History opens empty.
-8. **Flows ask for the app's own model**: tree, step, watches, fired by.
-9. **Unexplained words**: tree, mirror, sidecar, bracket, develop, index.
+   screens down. Fixed: the page goes to the answer, with the button on top.
+7. **Undo is hard to find.** Fixed: Put it back is on the result, and History
+   lists itself.
+8. **Flows ask for the app's own model**: tree, step, watches, fired by. Four
+   ready-made flows now; the editor is the same.
+9. **Unexplained words**: tree, mirror, sidecar, bracket, develop, index. The
+   guide has a page of them; the labels are unchanged.
 10. **Two or three doors to one thing**: Search and Filters, Library and Home,
     Automation and Flows and Runs, Storage and Clean-up status and Clean up.
+    Open: see section 5, the owner decides.
+
+The clicks below are from before these fixes and have not been counted again.
 
 | Job | Clicks | Finished with the defaults? |
 |---|---|---|

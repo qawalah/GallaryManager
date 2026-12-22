@@ -756,6 +756,9 @@ function drawAuto(state, live){
   const busy = (live || []).filter(j => j.by === "automation");
   bar.classList.toggle("busy", busy.length > 0);
   bar.classList.toggle("on", !busy.length && !!(state && state.on));
+  /* No flow is on, here or in DSM: on a phone the pill gives its room up. */
+  bar.classList.toggle("idle", !busy.length && !!state && !state.on
+                       && !(state.by_dsm || []).length);
   let word, tip;
   if (busy.length){
     word = `<b>Running</b>${busy.length > 1 ? ` <span>${busy.length}</span>` : ""}`;
@@ -1326,7 +1329,12 @@ function formGroups(t){
      are not folded at all, which comes to the same thing. The Advanced ones
      stay under the one Advanced, folded or not. */
   const body = t.fold_groups
-    ? plain.map((g, i) => group(g, true, false, i === 0)).join("")
+    ? plain.map((g, i) => group(g, true, false,
+        i === 0 || (t.open_groups || []).indexOf(g.name) >= 0)).join("")
+    /* Setup is some thirty boxes: on a phone its groups start folded, all but
+       the trees, which are the ones that matter. */
+    : t.name === "setup" && isPhone()
+    ? plain.map(g => group(g, !!g.name, false, g.name === "Trees")).join("")
     : plain.map(g => group(g, false)).join("");
   if (!extra.length) return body;
   const n = extra.reduce((k, g) => k + g.options.length, 0);
@@ -1549,7 +1557,8 @@ function show(name){
            : "Put this on the main list, beside Home and Photos"}"
          aria-label="Pin to the main list">${icon("pin")}</button>
        ${wanted.settings ? '<span class="tag">settings</span>'
-         : (wanted.writes || wanted.name === "files" || TAB_EDITORS[wanted.editor] ? ""
+         : (wanted.writes || wanted.name === "files"
+            || wanted.editor === "flows" || wanted.editor === "flowsummary" || TAB_EDITORS[wanted.editor] ? ""
             : '<span class="tag">only ever reports</span>')}</h2>
      ${stepStrip(wanted)}
      ${editor}
@@ -1569,8 +1578,9 @@ function show(name){
        wanted.editor === "files"
          ? `<div hidden>${formGroups(wanted)}</div>`
          : `${formGroups(wanted)}
-            <div class="act">${buttons}<span class="note" id="saidsaved"></span></div>`}
-     <div class="note" id="followed" style="margin-top:8px"></div>`;
+            <div class="note" id="followed" style="margin-top:8px"></div>
+            <div class="act">${buttons}<span class="note" id="saidsaved"></span></div>`}`;
+  pathEnds();
   for (const o of wanted.options) if (o.kind === "pattern") patCheck(o.name);
   const go = document.getElementById("go");
   if (go) go.onclick = run;
@@ -1584,6 +1594,8 @@ function show(name){
   /* A tab that IS the thing it shows: there is nothing to fill in and nothing
      to decide, so making you press "Have a look" at an empty form to see your
      own settings would be a step that exists for the machine. */
+  if (wanted.name === "history") setTimeout(() => {
+    if (CURRENT && CURRENT.name === "history") run(true); }, 0);
   if (wanted.editor === "bands")
     setTimeout(() => { const b = document.getElementById("go"); if (b) b.click(); }, 0);
   if (wanted.editor === "flows"){ FLOWS = null; loadFlows(); }
@@ -1928,7 +1940,8 @@ function viewerBuild(){
     <div class="vzoom" id="vzoom" hidden>100%</div>
     <div class="vtop">
       <button type="button" class="vbtn" id="vclose" aria-label="Close">${icon("cross")}</button>
-      <div class="vtitle"><div id="vname"></div><div class="vdim" id="vcount"></div></div>
+      <div class="vtitle"><div id="vname"></div><div class="vdim" id="vcount"></div>
+        <div class="vdim" id="vday"></div></div>
       <button type="button" class="vbtn" id="vshotb" aria-label="Exposure details"
         title="How it was exposed${KEYS.info ? ` (${KEYS.info.toUpperCase()})` : ""}"
         >${icon("info")}</button>
@@ -2209,6 +2222,7 @@ async function viewerShow(dir){
   document.getElementById("vname").textContent = basename(path);
   document.getElementById("vcount").textContent =
     VIEW.list.length > 1 ? `${VIEW.at + 1} of ${VIEW.list.length}` : "";
+  viewerDay(path);
   const many = VIEW.list.length > 1;
   document.getElementById("vprev").hidden = !many;
   document.getElementById("vnext").hidden = !many;
@@ -2573,6 +2587,12 @@ function drawMore(){
           <span class="vdim">${about ? (about.located ? "has one" : "none") : ""}</span></button>
        <button type="button" class="vopt" onclick="copyPath('${q}')" id="copyb">
          <span class="vgrow">Copy folder path</span></button>
+       <div class="vsmall"><div class="vhead">On the screen</div><button type="button" class="vopt" onclick="vmoreDo('vshotb')"
+         ><span class="vgrow">Exposure</span></button>
+       <button type="button" class="vopt" onclick="vmoreDo('vhistb')"
+         ><span class="vgrow">Histogram</span></button>
+       <button type="button" class="vopt" onclick="vmoreDo('vfullb')"
+         ><span class="vgrow">Full size</span></button></div>
        <div class="vhead">The folder it is in</div>
        <button type="button" class="vopt" onclick="viewerInFiles('${q}')"
          ><span class="vgrow">Show it in File explorer</span></button>
@@ -3418,11 +3438,16 @@ function lockLocked(){
 
 /* --------------------------------------------------------------- plan + apply */
 
-async function run(){
+let LOOKING = false;           // this plan was just asked for, not redrawn
+/* `opening`: a tool that lists itself as it opens. Nobody pressed the button,
+   so it says what it always says and the page stays at the top. */
+async function run(opening){
+  opening = opening === true;
   const btn = document.getElementById("go");
   const was = btn.textContent;
   const task = CURRENT.name;
-  btn.disabled = true; btn.textContent = "Looking...";
+  btn.disabled = true;
+  if (!opening) btn.textContent = "Looking...";
   const out = document.getElementById("out");
   out.innerHTML = `<div class="card"><b>Looking...</b>
     <div class="bar"><i id="lookfill"></i></div>
@@ -3436,7 +3461,7 @@ async function run(){
       headers:{"Content-Type":"application/json"},
       body: JSON.stringify({task: task, options: values()})});
     const started = await r.json();
-    if (!started.id){ PLAN = started; render(started); return; }
+    if (!started.id){ PLAN = started; LOOKING = true; render(started); return; }
     pollJobs();
 
     const stopLook = document.getElementById("lookstop");
@@ -3453,7 +3478,9 @@ async function run(){
     const plan = await waitForPlan(started.id, task);
     if (plan === null) return;                  // the tab moved on; it is stored
     PLAN = plan;
+    LOOKING = !opening;
     if (CURRENT && CURRENT.name === task) render(plan);
+    LOOKING = false;
   }catch(e){
     out.innerHTML = `<div class="card bad">Could not reach the app: ${esc(e)}</div>`;
   }finally{
@@ -3997,6 +4024,10 @@ function render(p){
       p.notes.map(n => `<div style="margin-bottom:3px">${esc(n)}</div>`).join("") + `</div>`;
     h += `</div>`;
   }
+  /* What it would do and the button for it, before the list of every file: it
+     came after, two to four screens down, and the page looked as if nothing
+     had happened. */
+  if (p.writes && p.rows.length && p.id && !p.blocked) h += changingCard(p);
 
   /* The plan's own buttons: things you do FROM this list rather than to one row
      of it. Same machinery as a row's button - open that feature with that one
@@ -4050,7 +4081,6 @@ function render(p){
       <div class="scroll" style="margin-top:10px"><pre>` +
       p.errors.map(esc).join("\n") + `</pre></div></div>`;
   }
-  if (p.writes && p.rows.length && p.id && !p.blocked) h += changingCard(p);
   /* A plan that found nothing said so only in the arithmetic: a stats grid of
      zeroes, no table, and nothing anywhere on the screen using the word
      nothing. You pressed the button, the page changed almost not at all, and
@@ -4064,6 +4094,7 @@ function render(p){
   if (p.tree && p.tree.length) drawTree(p.tree);
   const go = document.getElementById("doit");
   if (go) go.onclick = apply;
+  if (LOOKING){ LOOKING = false; seeResult(); }
 }
 
 /* ------------------------------------------------------- a flow, as a picture */
@@ -4125,7 +4156,8 @@ async function loadSummary(){
       FLOWS = got.flows || [];
     FLOWSAT = got.at || "";
       FLOWCAT = got.catalogue || [];
-      FLOWMETA = {fired_by: got.fired_by || [], do: got.do || []};
+      FLOWMETA = {fired_by: got.fired_by || [], do: got.do || [],
+                recipes: got.recipes || []};
     }catch(e){ FLOWS = []; }
   }
   drawSummary();
@@ -7359,7 +7391,8 @@ async function loadFlows(){
     FLOWS = got.flows || [];
     FLOWSAT = got.at || "";
     FLOWCAT = got.catalogue || [];
-    FLOWMETA = {fired_by: got.fired_by || [], do: got.do || []};
+    FLOWMETA = {fired_by: got.fired_by || [], do: got.do || [],
+                recipes: got.recipes || []};
   }catch(e){ FLOWS = []; }
   drawFlows();
 }
@@ -7381,8 +7414,8 @@ async function saveFlows(){
   if (got.saved){
     FLOWS = got.flows || FLOWS;
     FLOWSAT = got.at || "";
-    flowSaid("Saved.");
     drawFlows();
+    flowSaid("Saved.");           // after the redraw, which draws an empty line
     /* The Automation tab's dropdown is built from the flows, so it has to be
        re-read - otherwise a flow you just made is not there to choose. */
     await refreshTasks();
@@ -7398,6 +7431,7 @@ function drawFlows(){
   let h = FLOWS.length > 1 ? `<div class="flowfoldall">
       <button class="ghost" onclick="foldAllFlows(true)">Fold all flows</button>
       <button class="ghost" onclick="foldAllFlows(false)">Open all flows</button></div>` : "";
+  h = recipeCard() + h;
   FLOWS.forEach((f, i) => { h += flowCard(f, i); });
   h += `<div class="card"><div class="act">
       <button id="addflow" class="ghost">${icon("auto")} Add a flow</button>
@@ -7583,6 +7617,8 @@ function stepSettings(i, s, j, lock){
                       : (eff.from === "setup" ? "from Setup" : "the default");
     h += `<div class="stepopt">
       <div class="lab"><label style="margin:0">${esc(o.label)}</label>
+        ${o.help ? `<button class="info" type="button" aria-label="${esc(o.label)}: help"
+           data-tip="${esc(o.help)}">i</button>` : ""}
         <span class="fromsetup">(${came})</span>
         ${mine ? `<button class="ghost" onclick="clearOpt(${i},${j},'${quoted(o.name)}')"
              >use Setup</button>` : ""}</div>`;
@@ -7601,8 +7637,9 @@ function stepSettings(i, s, j, lock){
     else
       h += `<input type="text" value="${esc(value == null ? "" : value)}"${off}
              onchange="setOpt(${i},${j},'${quoted(o.name)}',this.value)">`;
-    // the same bubble the rest of the app uses, rather than a wall of prose
-    // under every one of a step's fifteen settings
+    if (o.kind === "folder" || o.kind === "folders")
+      h += `<button type="button" class="ghost"${off}
+             onclick="browseOpt(${i},${j},'${quoted(o.name)}')">${icon("folder")} Browse</button>`;
     h += `</div>`;
   });
   h += `</div>`;
@@ -7696,20 +7733,27 @@ function addStep(i){
   if (!pick) return;
   const cat = FLOWCAT.find(c => c.name === pick.value);
   if (!cat) return;
-  FLOWS[i].steps.push({
+  FLOWS[i].steps.push(newStep(cat));
+  drawFlows();
+}
+
+/* A step as the page holds it before it is saved. `from` is a ready-made one
+   (addRecipe), which says what it does and where. */
+function newStep(cat, from){
+  from = from || {};
+  return {
     id: "", task: cat.name, on: true,
     /* A step that WRITES starts as "just tell me". Adding a feature to a flow
        from a dropdown and having it start moving photographs on the next pass
        is not a thing anybody should be able to do by accident. */
-    do: cat.writes ? "report" : "run",
-    watch: "", opts: {}, title: cat.title,
+    do: from.do || (cat.writes ? "report" : "run"),
+    watch: from.watch || "", opts: Object.assign({}, from.opts), title: cat.title,
     watches: cat.watches, watches_label: cat.watches_label,
     watches_path: cat.watches_path, missing: false,
     /* What it would really use, as the server will say once it is saved. */
     effective: Object.fromEntries((cat.options || []).map(o => [o.name,
       {value: o.default, from: o.setting && o.default !== "" && o.default != null
-        ? "setup" : "default", label: o.label}]))});
-  drawFlows();
+        ? "setup" : "default", label: o.label}]))};
 }
 
 function dropStep(i, j){
@@ -8347,10 +8391,11 @@ function finish(s){
     + r.details.map(esc).join("\n") + `</pre></div>`;
   const said = nextStep(s);
   if (said) h += `<div class="note" style="margin-top:10px">${esc(said)}</div>`;
-  h += `<div class="act" style="margin-top:12px">
+  h += `<div class="act" style="margin-top:12px">${resultActs(r)}
         <button class="ghost" id="again">${WORDS.again}</button></div>`;
   card.innerHTML = h;
   document.getElementById("again").onclick = run;
+  bindResultActs(r);
   repoint();
 }
 
@@ -8573,6 +8618,7 @@ function mapGrips(box, points, opts){
    from Welcome every time is one you stop opening. */
 let GPAGE = 0;
 function guideOpen(){
+  closeDrawer();                 // or it opened over the menu it came from
   try{ GPAGE = Math.min(GUIDE.length - 1,
                         Math.max(0, +localStorage.getItem("pm-guide") || 0)); }
   catch(e){ GPAGE = 0; }
@@ -8635,7 +8681,11 @@ function drawGuide(){
   document.getElementById("gtitle").textContent = g.title;
   document.getElementById("gbody").innerHTML =
     (g.svg ? `<div class="gart"><svg viewBox="0 0 320 130" aria-hidden="true">${g.svg}</svg></div>` : "")
-    + g.body.map(b => `<p>${esc(b)}</p>`).join("");
+    + g.body.map(b => `<p>${esc(b)}</p>`).join("")
+    /* The menu does not offer Keys to a finger, so the tour does. */
+    + (g.spot === "#rail" && matchMedia("(hover: none)").matches
+       ? `<button type="button" class="glink" onclick="guideClose(); shortcutCard()">${
+           esc(S.keysTouch)}</button>` : "");
   document.getElementById("gdots").innerHTML = GUIDE.map((_, i) =>
     `<button type="button" class="gdot${i === GPAGE ? " on" : ""}"
        aria-label="Page ${i + 1}" onclick="guideGo(${i})"></button>`).join("");

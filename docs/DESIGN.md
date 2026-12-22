@@ -275,7 +275,7 @@ shortcut: this app cannot read EXIF out of a real RW2 either, so a sample
 negative behaves exactly like a real one - matched to its JPEG by name and
 position, never by what is inside it - while still drawing a thumbnail.
 
-"Point Setup at it" borrows the tree boxes and writes down where yours were;
+"Show the sample" borrows the tree boxes and writes down where yours were;
 removing the sample puts them back. It never overwrites a file, so building twice
 costs nothing, and it will only DELETE a folder carrying the marker it wrote
 itself - pointed at your library, Remove does nothing and says why.
@@ -923,8 +923,19 @@ kept as the screen to come back to: once there is a library the app opens where
 you left it, and Setup links back here.
 
 Setup says that only Library is required and marks it (`Option.required`). It
-stays unfolded, because it is read through rather than filled in once. In the Checklist a part never set up that
+stays unfolded at a desk, because it is read through rather than filled in once.
+On a phone all but the trees start folded. In the Checklist a part never set up that
 nothing is waiting for is "Optional" rather than "Worth a look".
+
+**The sample is one press** and a yes, in a new folder named on the button's own
+line (`start.sample_folder`). It is the Sample library tool that runs, so its
+History entry and its Remove are the usual ones.
+
+**A form may open on something other than its defaults.** Sort into folders opens
+on the Inbox when photos wait there (`Task.opens_with`). Only the page's form
+does: a flow and the command line keep the defaults they had, because a saved
+flow that starts moving other files after an update is the worst surprise this
+app could give. Choose another folder and the destination goes back to blank.
 
 A phone app can tell a server that is not set up yet from an empty library:
 `GET /api/client`, once signed in, has no `library` entry in `trees`.

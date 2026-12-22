@@ -217,6 +217,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.details.append(
             "Every tool opens on the sample now. Remove it when you are "
             "finished and your own folders come back.")
+        result.photos_in = os.path.join(root, demo.LIBRARY)
     else:
         S.save({"demo_folder": root})
     result.details.append(
@@ -254,8 +255,8 @@ register(Task(
                help="Full is several hundred photos of things you can tell "
                     "apart, over seven years of trips. Small is 32 photos, "
                     "with one or two of each kind of problem."),
-        Flag("point", "Point Setup at it", default=True,
-             help="Writes the sample's folders into Setup, so every tool "
+        Flag("point", "Show the sample", default=True,
+             help="Points Setup at the sample. It writes the sample's folders into Setup, so every tool "
                   "opens on the sample. Your own folders are saved first and "
                   "put back when you remove the sample. With it off, Photos "
                   "and Home do not show the sample."),

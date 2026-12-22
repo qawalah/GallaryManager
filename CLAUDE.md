@@ -100,7 +100,7 @@ tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,
                  merge_wording.py (an exported wording.json into app/tasks),
                  audit_results.py (audit runs as data; compares two)
-tests/           about 2,980 unittest tests in 102 modules; fixtures/ committed
+tests/           about 3,010 unittest tests in 103 modules; fixtures/ committed
 docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned),
                  AUDIT.md (the December 2026 baseline: bugs by id, first-time
                  user, leaner suggestions), audit/ (its reports, results as
@@ -185,6 +185,10 @@ login.html (standalone)
   so a fill on a card uses `--wash`, never `var(--bg)`. `test_design.TheCatalogue`
   holds these. The look before 4.0 is the Original palette with the Blue
   accent under Appearance.
+- What a new user needs first is in `library/js/26-first-use.js`: the one-press
+  sample, photos waiting in the Inbox (`/api/waiting`), the buttons on a result,
+  ready-made flows (`RECIPES` in `core/flows.py`). `Task.opens_with` fills the
+  page's form only, never a flow or the command line.
 - Lists of tools shown to the user (menus, selection bar, Tools cards) are
   built from the registry (`/api/tasks`), not written by hand.
 - Going somewhere is `goScreen` / `show` / `openPhotos`, each of which is one

@@ -297,6 +297,34 @@ FIRST = [
 ]
 
 
+# Flows ready to be added: what each is for in a sentence, the Setup trees it
+# needs, and its steps. `opts` names a Setup key, turned into its folder when
+# the flow is added. All arrive switched off, and are saved like any other.
+RECIPES = [
+    {"key": "inbox", "name": "Sort new photos from the Inbox", "every": 15,
+     "line": "When photos arrive in the Inbox, moves them into year and month "
+             "folders in the library.",
+     "needs": ("library", "inbox"),
+     "steps": [{"task": "bydate", "do": "run", "watch": "inbox",
+                "opts": {"folder": "inbox", "into": "library"}}]},
+    {"key": "duplicates", "name": "Look for duplicates", "every": 1440,
+     "line": "Once a day, if the library changed, says how many photos you "
+             "have twice. It moves nothing.",
+     "needs": ("library",),
+     "steps": [{"task": "duplicates", "do": "report"}]},
+    {"key": "previews", "name": "Make previews of new photos", "every": 30,
+     "line": "When photos are added to the library, makes the smaller copies "
+             "a tablet is synced with.",
+     "needs": ("library", "previews"),
+     "steps": [{"task": "previews", "do": "run"}]},
+    {"key": DEVELOPING, "name": "Developing loop", "every": 15,
+     "line": "For rating on a tablet and editing in Lightroom: brings stars "
+             "home, sends the best to be edited, files what comes back.",
+     "needs": ("library", "previews", "develop", "inbox"),
+     "steps": FIRST},
+]
+
+
 def _first_time() -> list:
     """The developing loop, carried over from whatever the old settings said.
 
