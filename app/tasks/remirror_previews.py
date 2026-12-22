@@ -25,11 +25,12 @@ import os
 import shutil
 
 from app.registry import Choice, Flag, Folder, Plan, Result, Row, Task, register
+from app.tasks.remirror import _names_everywhere, in_culled
 from core import moves
 from core import walk
 from core.pairs import base_name, build_index, find_partner
 from core.paths import (CULLED, companions, ensure_folder, mirror, relative_under,
-                        safe_target, tidy_empty_folders, roots_of, under)
+                        tidy_empty_folders, roots_of, under)
 from core.photo import kind, read_capture
 
 ORPHANS = [
@@ -68,11 +69,13 @@ def plan(opts, progress=None) -> Plan:
                             if progress else None)
 
     moved = already = orphaned = unsure = 0
+    elsewhere = None                 # names in the folders a walk skips, read once
 
     def also(path, target, why):
         """Its sidecar goes along: the stars given on a tablet can be in it."""
         for side in companions(path):
-            to = os.path.splitext(target)[0] + os.path.splitext(side)[1]
+            stem = os.path.splitext(path)[0]          # p.jpg.xmp keeps its .jpg
+            to = os.path.splitext(target)[0] + side[len(stem):]
             p.rows.append(Row(
                 what="sidecar", name=os.path.basename(side), source=side, target=to,
                 detail=f"travels with {os.path.basename(path)}",
@@ -86,10 +89,18 @@ def plan(opts, progress=None) -> Plan:
         m = find_partner(path, read_capture(path), originals)
         if not m.jpeg:
             orphaned += 1
+            if elsewhere is None:
+                elsewhere = _names_everywhere(library)
+            found = elsewhere.get(base_name(path), "")
+            if found and not in_culled(found):
+                p.skipped.append((path, f"its photo may be {found}, which this run "
+                                        f"was told to skip or could not be sure of. "
+                                        f"Left where it is."))
+                continue
             if str(opts.get("orphans") or "leave") == "aside":
                 rel = relative_under(os.path.dirname(path), previews)
-                target = safe_target(os.path.join(previews, CULLED, rel,
-                                                  os.path.basename(path)))
+                target = os.path.join(previews, CULLED, rel,
+                                      os.path.basename(path))
                 p.rows.append(Row(
                     what="moved aside", name=os.path.basename(path), source=path,
                     target=target, approximate=True,
@@ -112,8 +123,8 @@ def plan(opts, progress=None) -> Plan:
             continue
 
         target = mirror(m.jpeg, library, previews)
-        target = safe_target(os.path.join(os.path.dirname(target),
-                                          os.path.basename(path)))
+        target = os.path.join(os.path.dirname(target),
+                              os.path.basename(path))
         if os.path.normcase(os.path.dirname(target)) == \
                 os.path.normcase(os.path.dirname(path)):
             already += 1
@@ -154,6 +165,7 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = (f"{len(p.errors)} folder(s) could not be read. A preview "
                      f"might look orphaned only because its photo is in one "
                      f"of them, so nothing will be moved until that is fixed.")
+    moves.number(p.rows)
     return p
 
 
@@ -163,19 +175,22 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.details.append(plan.blocked)
         return result
     touched: set = set()
+    shots = moves.Shots(plan.rows)
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if shots.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
         src, dst = row.data["from"], row.data["to"]
         status = "OK"
         try:
+            shots.check(row)
             if not os.path.exists(src):
                 raise FileNotFoundError("it is no longer there")
-            dst = moves.shift(result, src, dst)
+            dst = moves.shift(result, src, shots.to(row))
             touched.add(os.path.dirname(src))
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
+            shots.stayed(row)
             status = result.blame(src, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)

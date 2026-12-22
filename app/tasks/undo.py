@@ -114,6 +114,7 @@ def plan(opts) -> Plan:
     # Handed to apply exactly as the run recorded it: `put_back` is the one
     # place that knows a chain of moves has to be reversed backwards.
     p.data["moves"] = made
+    p.data["copies"] = run.get("copies") or []
     p.stats = [
         ("Putting back", _said(run)),
         ("Files it moved", f"{len(made) + more:,}"),
@@ -147,7 +148,8 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.details.append(plan.blocked)
         return result
     made = plan.data.get("moves") or []
-    out = M.put_back(made, result=result, progress=progress, cancelled=cancelled)
+    out = M.put_back(made, result=result, progress=progress, cancelled=cancelled,
+                     copies=plan.data.get("copies") or ())
     result.done = out["done"]
     result.cancelled = bool(out.get("stopped"))
     result.stats = [("Put back", f"{out['done']:,}"),

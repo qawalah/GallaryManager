@@ -43,7 +43,7 @@ from app.registry import (Choice, Flag, Folder, Number, Plan, Result, Row, Task,
 from core import moves
 from core import shoots, survey as SV, video, walk
 from core.paths import (companions, mirror_anchor, ensure_folder, mirror, relative_under,
-                        safe_target, tidy_empty_folders, roots_of, under)
+                        tidy_empty_folders, roots_of, under)
 from core.photo import VIDEO_COMPANION_EXTS, is_video, kind
 from core.store import store_path
 
@@ -307,6 +307,7 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = (f"{len(p.errors)} folder(s) could not be read, so this is not "
                      f"all the video there is. Moving half of it leaves the two "
                      f"trees describing different libraries.")
+    moves.number(p.rows)
     return p
 
 
@@ -328,8 +329,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
     touched: set = set()
     total = len(plan.rows)
+    shots = moves.Shots(plan.rows)
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if shots.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
         status = "OK"
@@ -345,15 +347,18 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 progress(at, total, f"{name} - {_gb(done)} of {_gb(size)}")
 
         try:
+            shots.check(row)
             if not os.path.isfile(src):
                 raise FileNotFoundError("it is no longer there")
-            moves.shift(result, src, dst, on_bytes=copying, cancelled=cancelled)
+            moves.shift(result, src, shots.to(row), on_bytes=copying,
+                        cancelled=cancelled if src == shots.first else None)
             touched.add(os.path.dirname(src))
             result.done += 1
         except moves.Interrupted:
             result.cancelled = True
             break
         except Exception as exc:                    # noqa: BLE001
+            shots.stayed(row)
             status = result.blame(row.name, exc)
         if progress:
             progress(i, total, row.name, status)

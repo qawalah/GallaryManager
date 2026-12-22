@@ -49,6 +49,29 @@ def read() -> dict:
     return {k: v for k, v in _all().items() if not v.get("again")}
 
 
+_FOLDERS: dict = {}
+
+
+def folders() -> list:
+    """What the folders of finished exports have been called, ever. A name typed
+    for one run, or changed in Setup since, still holds the exports it was given."""
+    try:
+        st = os.stat(_path())
+    except OSError:
+        return []
+    mark = (_path(), st.st_size, st.st_mtime_ns)
+    if _FOLDERS.get("mark") != mark:
+        names = set()
+        for one in _all().values():
+            filed, original = str(one.get("filed") or ""), str(one.get("original") or "")
+            here = os.path.dirname(filed)
+            # Only a folder made beside the photo; not the shoot itself.
+            if here and os.path.dirname(here) == os.path.dirname(original):
+                names.add(os.path.basename(here))
+        _FOLDERS.update(mark=mark, names=sorted(names))
+    return list(_FOLDERS["names"])
+
+
 def again() -> set:
     """The photos you asked to develop again, and have not been filed since.
 

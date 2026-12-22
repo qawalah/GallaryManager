@@ -22,13 +22,13 @@ without it.
 from __future__ import annotations
 
 import os
-import shutil
 
 from app.registry import Flag, Folder, Plan, Result, Row, Task, register
 from core import meter, moves
 from core import walk
-from core.paths import (already_at, companions, mirror_anchor, ensure_folder, relative_under, safe_target, tidy_empty_folders, roots_of,
-                        under)
+from core.paths import (already_at, companions, mirror_anchor, ensure_folder,
+                        relative_under, safe_target, same_content, shot_of,
+                        tidy_empty_folders, roots_of, under)
 from core.pairs import base_name
 from core.photo import kind
 
@@ -112,12 +112,26 @@ def plan(opts) -> Plan:
 
         rel = relative_under(g["folder"], library)
         named = [s for r in g["raw"] for s in companions(r) if s not in g["sidecar"]]
+        # Already copied by an earlier run: the original only has to go.
+        copies = {r: already_at(r, os.path.join(raw_root, rel, os.path.basename(r)))
+                  for r in g["raw"]}
+        # Its sidecar lands beside that copy, so it takes the copy's name.
+        beside = next((c for c in copies.values() if c), "")
         for path in g["raw"] + g["sidecar"] + named:
-            if copy_only and already_at(path, os.path.join(
-                    raw_root, rel, os.path.basename(path))):
-                there += 1                    # copied by an earlier run
+            target = os.path.join(raw_root, rel, os.path.basename(path))
+            copy = copies.get(path, "")
+            if beside and path not in copies:
+                stem = shot_of(path)
+                target = shot_of(beside) + path[len(stem):]
+                copy = target if same_content(path, target) else ""
+                if os.path.exists(target) and not copy:
+                    p.skipped.append((path, f"{target} says something else about "
+                                            f"the same RAW file, so neither was "
+                                            f"changed"))
+                    continue
+            if copy and copy_only:
+                there += 1
                 continue
-            target = safe_target(os.path.join(raw_root, rel, os.path.basename(path)))
             size = os.path.getsize(path) if os.path.exists(path) else 0
             total += size
             p.rows.append(Row(
@@ -127,10 +141,15 @@ def plan(opts) -> Plan:
                        else "no JPEG - moved because you asked",
                 approximate=not has_jpeg,
                 data={"from": path, "to": target}))
+            if copy:
+                there += 1
+                p.rows[-1].target = copy
+                p.rows[-1].detail += ", already copied there"
+                p.rows[-1].data = {"from": path, "there": copy}
 
     p.stats = [
         ("Shots with both a JPEG and a RAW", f"{pairs:,}"),
-        ("Files to move", f"{len(p.rows):,}"),
+        ("Files to " + ("copy" if copy_only else "move"), f"{len(p.rows):,}"),
         ("Size", f"{total / 1e9:.2f} GB" if total > 1e9 else f"{total / 1e6:.0f} MB"),
         ("Lone RAWs", f"{lone:,}"),
         ("Already copied", f"{there:,}"),
@@ -142,6 +161,7 @@ def plan(opts) -> Plan:
     if lone and not move_lone:
         p.notes.append(f"{lone} RAW(s) have no JPEG beside them and were left alone. "
                        f"They are the only copy of those shots.")
+    moves.number(p.rows)
     return p
 
 
@@ -160,28 +180,36 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     copy_only = bool(plan.opts.get("copy"))
     touched: set[str] = set()
     moved = 0
+    shots = moves.Shots(plan.rows)
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if shots.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
-        src, dst = row.data["from"], row.data["to"]
+        src, copy = row.data["from"], row.data.get("there") or ""
         status = "OK"
         try:
+            shots.check(row)
             if not os.path.exists(src):
                 raise FileNotFoundError("it is no longer there")
-            dst = safe_target(dst)
-            ensure_folder(os.path.dirname(dst))
             shared = moves.stays_needed(src)      # the JPEG staying needs it too
-            shutil.copy2(src, dst)
-            meter.copied(row.size)
-            if os.path.getsize(dst) != os.path.getsize(src):
-                os.remove(dst)
-                raise OSError("the copy came out a different size - nothing was removed")
+            if copy:
+                dst = copy
+                if not same_content(src, dst):
+                    raise RuntimeError("the copy made earlier has changed since the "
+                                       "list was made")
+            else:
+                dst = safe_target(shots.to(row))
+                ensure_folder(os.path.dirname(dst))
+                moves.copy_whole(src, dst)
+                meter.copied(row.size)
+                if shared and not copy_only:
+                    result.copies.append([src, dst])
             if not copy_only and not shared:
                 try:
                     os.remove(src)
                 except OSError:
-                    os.remove(dst)           # one copy, not one more every run
+                    if not copy:
+                        os.remove(dst)       # one copy, not one more every run
                     raise
                 # The copy-check-remove above IS the move, done the careful
                 # way; written down the moment it is whole, as core.moves.shift
@@ -191,6 +219,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             moved += 1
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
+            shots.stayed(row)
             status = result.blame(src, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)

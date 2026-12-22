@@ -419,23 +419,14 @@ def _gone(moves) -> None:
 
 def undo(moves) -> dict:
     """Put deleted files back - only out of a Recycle Bin, only where empty."""
-    put: list = []
-    asked, moves = moves or [], []
-    for pair in asked:
-        try:
-            src_was, now = str(pair[0]), str(pair[1])
-        except (TypeError, IndexError):
-            continue
-        if C.RECYCLE not in now.split(os.sep) or not os.path.isfile(now):
-            continue
-        if os.path.exists(src_was):
-            continue
-        ensure_folder(os.path.dirname(src_was))
-        shutil.move(now, src_was)
-        put.append(src_was)
-        moves.append([now, src_was])
-    _forget(put)
-    return {"restored": len(put), "moves": moves}
+    from . import moves as M
+    asked = [m for m in moves or [] if isinstance(m, (list, tuple)) and len(m) == 2
+             and C.RECYCLE in str(m[1]).split(os.sep) and os.path.isfile(str(m[1]))]
+    book = _Book()
+    out = M.put_back(asked, result=book)
+    _forget([back for _now, back in book.moves])
+    return {"restored": out["done"], "moves": book.moves,
+            "left": [f"{os.path.basename(t)}: {why}" for t, why in out["refused"]]}
 
 
 # ------------------------------------------------------------ recent tags

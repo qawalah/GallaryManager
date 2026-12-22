@@ -167,14 +167,15 @@ def _tree_of(path: str) -> tuple:
     return "", ""
 
 
-def partners(path: str, with_raw: bool = True, with_previews: bool = True) -> list:
+def partners(path: str, with_raw: bool = True, with_previews: bool = True,
+             with_library: bool = False) -> list:
     """The same shot in the other trees - the rule that earns this feature.
 
     Only the same name in the same position in a tree named in Setup. A file
     outside the trees, or renamed since, has no partner and gets none: a guess
     here moves somebody's photograph somewhere they did not put it.
     """
-    want = {"raw": with_raw, "previews": with_previews}
+    want = {"raw": with_raw, "previews": with_previews, "library": with_library}
     out = []
     for one in QE.copies(path):
         if one == path:
@@ -183,6 +184,18 @@ def partners(path: str, with_raw: bool = True, with_previews: bool = True) -> li
         if want.get(key):
             out.append(one)
     return out
+
+
+def _raws_beside(path: str) -> list:
+    """The RAW files in the photo's own folder, under its own name."""
+    folder, name = os.path.split(path)
+    own = os.path.normcase(os.path.splitext(name)[0])
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return []
+    return [os.path.join(folder, n) for n in names if kind(n) == "raw"
+            and os.path.normcase(os.path.splitext(n)[0]) == own]
 
 
 def _with_sidecars(paths) -> list:
@@ -308,6 +321,13 @@ def gather(sources, into: str, with_raw: bool = True,
                 add(done, developed_target(done, os.path.join(
                     into, os.path.basename(one))),
                     f"the developed version of {os.path.basename(one)}")
+        if with_raw and kind(one) in ("jpeg", "image"):
+            for beside in _raws_beside(one):
+                add(beside, os.path.join(into, os.path.basename(beside)),
+                    f"the RAW file of {os.path.basename(one)}")
+                for side in companions(beside):
+                    add(side, os.path.join(into, os.path.basename(side)),
+                        f"travels with {os.path.basename(beside)}")
         if kind(one) in ("jpeg", "image", "raw"):
             for mate in partners(one, with_raw, with_previews):
                 where = _destination_for(mate, into, home)
@@ -353,14 +373,29 @@ def run(jobs, move: bool, progress=None, cancelled=None) -> dict:
     errors, copied = [], []
     book = _Book()
     moves = book.moves
+    lost = first = ""
+    here = False
     for i, (src, dst, _why) in enumerate(jobs, 1):
-        if cancelled and cancelled():
+        # Only between two shots: one stopped half way loses its stars.
+        if i - 1 in starts and cancelled and cancelled():
             break
         name = os.path.basename(src)
         if i - 1 in starts:
-            lands = number_together([(s, d) for s, d, _w in starts[i - 1]])
+            first, lost = src, ""
+            pairs = [(s, d) for s, d, _w in starts[i - 1]]
+            lands = number_together(pairs)
+            here = os.path.abspath(src) == os.path.abspath(dst)
+            if here and not move:
+                failed += 1
+                errors.append(f"{name}: it is in that folder already")
+        if here and not move:
+            lands.pop(0)
+            continue
         target = lands.pop(0)
         try:
+            if lost:
+                raise RuntimeError(f"{lost} stayed where it is, so this stayed "
+                                   f"with it")
             if not os.path.exists(src):
                 raise FileNotFoundError("it is not there any more")
             ensure_folder(os.path.dirname(dst))
@@ -378,12 +413,15 @@ def run(jobs, move: bool, progress=None, cancelled=None) -> dict:
                 shutil.copytree(src, target)
                 copied.append([src, target])
             else:
-                shutil.copy2(src, target)
+                M.copy_whole(src, target)
                 copied.append([src, target])
             moved_bytes += size
             done += 1
         except Exception as exc:                       # noqa: BLE001
             failed += 1
+            going = [g for g in going if g != src]
+            if src == first and move:
+                lost = name
             errors.append(f"{name}: {exc}")
         if progress:
             progress(i, len(jobs), name, "OK" if not errors or errors[-1].split(":")[0] != name else "failed")
@@ -401,6 +439,9 @@ def run(jobs, move: bool, progress=None, cancelled=None) -> dict:
 
 def _tell(moves=(), copies=(), gone=()) -> None:
     """Hand the index what just happened here. Never raises."""
+    if moves:
+        from . import exclude
+        exclude.follow(moves)
     if moves or copies or gone:
         from . import catalogue
         catalogue.changed(moves=moves, copies=copies, gone=gone)
@@ -418,13 +459,18 @@ def rename(path: str, name: str) -> dict:
     from . import renames
     if name != os.path.basename(path):
         why = (renames.trouble(name) or renames.lost_ending(path, name)
-               or renames.in_setup(path))
+               or renames.never_seen(path, name) or renames.in_setup(path))
         if why:
             raise Refused(f"{name}: {why}" if name else why)
     where = os.path.join(os.path.dirname(path), name)
     if os.path.exists(where) and os.path.normcase(where) != os.path.normcase(path):
         raise Refused(f"{name} is taken in that folder")
     follow = renames.followers(path, name)
+    why = "" if os.path.isdir(path) or name == os.path.basename(path) else \
+        renames.one_name(path, name, {os.path.normcase(was) for was, _n, shared
+                                      in follow if not shared})
+    if why:
+        raise Refused(f"{name}: {why}")
     # Every name checked before anything moves. A sidecar is renamed onto
     # whatever has its new name, and on a NAS that silently replaces it: an
     # orphan b.xmp, or the b.xmp holding b.RW2's stars, gone without a word.
@@ -493,7 +539,9 @@ def delete(paths, with_raw: bool = False, with_previews: bool = False) -> dict:
         _refuse_tree(one, "deleted")
         wanted.append(one)
         if os.path.isfile(one) and kind(one) in ("jpeg", "image", "raw"):
-            wanted += partners(one, with_raw, with_previews)
+            # The preview stands for the library's photo, not for its RAW.
+            wanted += partners(one, with_raw,
+                               with_previews and _tree_of(one)[0] != "raw")
     going = []
     for one in _with_sidecars(wanted):
         if C.RECYCLE in one.split(os.sep):
@@ -539,24 +587,11 @@ def undo(moves) -> dict:
     still free. Anything else would be this app writing over whatever has taken
     the name since, which is the one thing a file manager must never do.
     """
-    back = 0
-    put: list = []
-    for pair in moves or []:
-        try:
-            was, now = str(pair[0]), str(pair[1])
-        except (TypeError, IndexError):
-            continue
-        if not now or not os.path.exists(now) or os.path.exists(was):
-            continue
-        try:
-            ensure_folder(os.path.dirname(was))
-            shutil.move(now, was)
-            put.append([now, was])
-            back += 1
-        except OSError:
-            continue
-    _tell(moves=put)
-    return {"restored": back, "moves": put}
+    book = _Book()
+    out = M.put_back(moves or [], result=book)
+    _tell(moves=book.moves)
+    return {"restored": out["done"], "moves": book.moves,
+            "left": [f"{os.path.basename(t)}: {why}" for t, why in out["refused"]]}
 
 
 # ----------------------------------------------------------- what is in here

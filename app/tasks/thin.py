@@ -34,13 +34,14 @@ import shutil
 
 from app.grouping import sets_for
 from app.registry import Flag, Folder, Plan, Result, Row, Task, register
+from app.tasks.cull import _changed_since
 from core import moves
 from core import facts
 from core import walk
 from core.exifwrite import rating_of
 from core.pairs import Claims, build_index, find_partner, why_left
 from core.paths import (CULLED, companions, mirror_anchor, ensure_folder, mirror, preview_for,
-                        relative_under, safe_target, tidy_empty_folders, roots_of, under)
+                        relative_under, tidy_empty_folders, roots_of, under)
 from core.photo import read_capture
 
 
@@ -60,7 +61,7 @@ def _anchor(opts) -> str:
 def _aside(path: str, tree_root: str) -> str:
     """Where a file goes when it is put aside: _Culled, at the same position."""
     rel = relative_under(path, tree_root)
-    return safe_target(os.path.join(tree_root, CULLED, rel))
+    return os.path.join(tree_root, CULLED, rel)
 
 
 def keeper(members, rated: dict):
@@ -193,7 +194,9 @@ def plan(opts, progress=None) -> Plan:
                 p.rows.append(Row(
                     what=what, name=os.path.basename(target), source=target,
                     target=away, size=size, detail=detail, cells=cells,
-                    data={"from": target, "to": away}))
+                    data={"from": target, "to": away, "photo": m.path,
+                          "kept": chosen.path,
+                          "judged": {one: n or 0 for one, n in rated.items()}}))
 
     # Frames, as the button's unit says - not the files each one brings along.
     p.impact = {"count": spare}
@@ -235,7 +238,17 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = (f"{len(p.errors)} folder(s) could not be read, so these are not "
                      f"all the sets there are - and thinning half a shoot leaves it "
                      f"in a state nobody can describe.")
+    moves.number(p.rows)
     return p
+
+
+def _changed(photo: str, data: dict) -> str:
+    """Why this spare is kept after all, or "": the frame kept instead of it has
+    gone, or a rating that chose it has changed."""
+    kept = data.get("kept")
+    if kept and not os.path.isfile(kept):
+        return f"the frame being kept, {os.path.basename(kept)}, is no longer there"
+    return _changed_since(photo, data.get("judged") or {})
 
 
 def apply(plan: Plan, progress=None, cancelled=None) -> Result:
@@ -246,20 +259,29 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
     touched: set = set()
     moved = 0
+    changed: dict = {}               # photo -> why its shot no longer goes
+    shots = moves.Shots(plan.rows)
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if shots.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
         status = "OK"
         src, dst = row.data["from"], row.data["to"]
         try:
+            shots.check(row)
+            photo = row.data.get("photo") or src
+            if photo not in changed:
+                changed[photo] = _changed(photo, row.data)
+            if changed[photo]:
+                raise RuntimeError(changed[photo])
             if not os.path.isfile(src):
                 raise FileNotFoundError("it is no longer there")
-            moves.shift(result, src, dst)
+            moves.shift(result, src, shots.to(row))
             touched.add(os.path.dirname(src))
             moved += row.size or 0
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
+            shots.stayed(row)
             status = result.blame(row.name, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)

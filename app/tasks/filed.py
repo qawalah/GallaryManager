@@ -28,7 +28,6 @@ takes it off the tablet on the next send.
 from __future__ import annotations
 
 import os
-import shutil
 
 from app.registry import (Choice, Flag, Folder, Option, Plan, Result, Row,
                           Task, register)
@@ -289,7 +288,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 ensure_folder(os.path.dirname(dst))
                 dst = already_at(src, dst) or safe_target(dst)
                 if not os.path.exists(dst):
-                    shutil.copy2(src, dst)
+                    moves.copy_whole(src, dst)
                     meter.copied(row.size)
             else:
                 # Written down as it is made, so History can put it back.

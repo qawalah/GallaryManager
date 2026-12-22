@@ -28,16 +28,16 @@ library still holds.
 from __future__ import annotations
 
 import os
-import shutil
 
 from app.grouping import sets_for
-from app.registry import (Choice, Flag, Folder, Number, Option, Plan, Result, Row,
+from app.registry import (Choice, Flag, Folder, Folders, Number, Option, Plan, Result, Row,
                           Task, register)
-from core import meter
+from core import exclude, meter, moves
 from core import perms
 from core import labels as L
 from core import facts, ledger, sent, tags, walk
-from core.pairs import build_index, find_partner, identity
+from core.filesops import _raws_beside
+from core.pairs import Match, build_index, find_partner, identity
 from core.paths import (mirror_anchor, ensure_folder, mirror,
                         safe_target, tidy_empty_folders, roots_of, under, developed_beside)
 from core.photo import kind
@@ -69,6 +69,8 @@ def _no_negative(m) -> str:
     if m.candidates > 1:
         return (f"{m.candidates} RAWs share its name, so which one is its RAW file "
                 f"is not known")
+    if m.jpeg:
+        return f"{m.jpeg} may be another photo's: it matches by {m.how}"
     return "no RAW in the RAW tree matches it"
 
 
@@ -158,8 +160,13 @@ def plan(opts, progress=None) -> Plan:
     by_colour: dict = {}                   # sent because of a colour, and which
     on_offer: dict = {}                    # every tag seen, and how often
 
+    pictures = {_shot_key(f) for f in found.files if kind(f) in ("jpeg", "image")}
+    raw_only = 0
     for path in sorted(found.files):
         if kind(path) not in ("jpeg", "image"):
+            # A shot with no JPEG was not sent, and nothing said so.
+            raw_only += (kind(path) == "raw" and _shot_key(path) not in pictures
+                         and bool(facts_for.stars(path)))
             continue
         photos += 1
 
@@ -262,13 +269,17 @@ def plan(opts, progress=None) -> Plan:
 
         if send_jpeg:
             wanted[mirror(path, library, into)] = (path, why, "the JPEG", stars)
-        if send_raw and raw_index is not None:
-            m = find_partner(path, cap, raw_index)
-            if m.jpeg:                     # `jpeg` is "the partner found"
+        if send_raw:
+            m = (find_partner(path, cap, raw_index) if raw_index is not None
+                 else Match(path, None, "", False, 0))
+            own = _raws_beside(path) if not (m.jpeg and m.confident) else []
+            if own:                        # not separated yet: it is right here
+                m = Match(path, own[0], "beside its photo", True)
+            if m.jpeg and m.confident:     # `jpeg` is "the partner found"
                 target = os.path.join(os.path.dirname(mirror(path, library, into)),
                                       os.path.basename(m.jpeg))
                 wanted[target] = (m.jpeg, why, "the RAW file", stars)
-            else:
+            elif raw_index is not None:
                 # Name the MISSING NEGATIVE, not the JPEG. The JPEG is very
                 # likely being sent two lines above, and listing it here as well
                 # put the same file under "what would happen" and under "left
@@ -319,7 +330,10 @@ def plan(opts, progress=None) -> Plan:
         else:
             places = [out_tree] + [L.send_folder(d, out_tree)
                                    for d in senders.values()]
+        places_of = list(places)
         places = sorted({mirror(scan, library, d) for d in places})
+        away = exclude.tidy(list(exclude.now()) + Folders.chosen(
+            opts.get("skip_here")))
         narrowed = bool(only_colour) or (bool(want_tags) and rule == "only")
         there = walk.walk(out_tree)
         was_sent = sent.read()
@@ -330,6 +344,11 @@ def plan(opts, progress=None) -> Plan:
             if not any(under(path, d) for d in places):
                 continue
             if narrowed and _shot_key(path) not in in_scope:
+                continue
+            # A folder this run was told to skip was not looked at, so nothing
+            # is known about its copies.
+            if away and any(exclude.blocks(mirror(path, d, library), away)
+                            for d in {out_tree, *places_of} if under(path, d)):
                 continue
             # Only a copy that is still exactly what was sent, of a photo that
             # is still there. Anything else in here is somebody's work.
@@ -425,13 +444,18 @@ def plan(opts, progress=None) -> Plan:
                        f"is the only place this tool ever deletes. Each one is a "
                        f"copy it sent, unchanged since, whose original is still "
                        f"there.")
+    if raw_only:
+        p.notes.append(f"{raw_only} rated RAW file(s) have no JPEG beside them and "
+                       f"were not sent: a photo is chosen by its JPEG. Copy those "
+                       f"from the File explorer.")
     if left:
         p.notes.append(f"{left} other file(s) in the develop tree are left alone: "
                        f"edits, files this tool did not send, or the last copy of "
                        f"a photo. They are listed below.")
     if raw_at >= 0 and raw_index is None:
-        p.notes.append("No RAW tree was given, so only JPEGs can be sent. Point the "
-                       "RAW tree box at it to send RAW files.")
+        p.notes.append("No RAW tree was given, so only a RAW file beside its photo "
+                       "can be sent. Point the RAW tree box at it to send the "
+                       "others.")
     if p.errors:
         p.blocked = (f"{len(p.errors)} folder(s) could not be read. Part of the "
                      f"library was invisible, so what is missing from the develop "
@@ -504,7 +528,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 ensure_folder(os.path.dirname(dst))
                 # copy2 keeps the timestamps, so the tablet sorts by capture date
                 landed = safe_target(dst)
-                shutil.copy2(src, landed)
+                moves.copy_whole(src, landed)
                 meter.copied(row.size)
                 # A copy of your photograph is your photograph: it takes after
                 # the ORIGINAL, not after whoever is running this. The tablet

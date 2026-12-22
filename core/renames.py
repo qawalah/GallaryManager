@@ -37,7 +37,7 @@ import re
 import shutil
 
 from . import settings as S
-from .paths import companions, mirror, relative_under, skip_folder, under
+from .paths import companions, developed_beside, mirror, relative_under, skip_folder, under
 from .photo import kind
 
 CAP = 3000
@@ -108,8 +108,8 @@ def listing(folder: str, depth: int = 1, picked=None, start: int = 0) -> dict:
                 rows.append({"path": one, "name": os.path.basename(one),
                              "depth": 0, "parent": os.path.dirname(one),
                              "kind": "folder", "holds": len(_readable(one))})
-                if depth != 1:
-                    _walk(one, 0 if depth == 0 else depth - 1, rows, 1)
+                if depth != 1 or start:
+                    _walk(one, 0 if depth == 0 else depth - 1 + start, rows, 1)
             else:
                 rows.append({"path": one, "name": os.path.basename(one),
                              "depth": 0, "parent": os.path.dirname(one),
@@ -117,13 +117,13 @@ def listing(folder: str, depth: int = 1, picked=None, start: int = 0) -> dict:
     else:
         if not os.path.isdir(folder):
             raise Refused(f"There is no folder at {folder}")
-        _walk(folder, depth, rows)
+        _walk(folder, depth + start if depth else 0, rows)
     if start:
         # Thrown away AFTER the walk rather than skipped during it, because the
         # walk is what knows how deep each row is - and the depths that are kept
         # are renumbered so the table still indents from zero.
         rows = [dict(r, depth=r["depth"] - start) for r in rows
-                if r["depth"] >= start]
+                if r["depth"] >= start + (not chosen)]
     from . import naming
     return {"folder": folder, "rows": rows[:CAP], "capped": len(rows) >= CAP,
             "start": start, "depth": depth,
@@ -206,6 +206,14 @@ def lost_ending(path: str, name: str) -> str:
     return ""
 
 
+def never_seen(path: str, name: str) -> str:
+    """Why this folder should not take that name, or "": everything in it would
+    vanish from the app, and Clean up empties a _Culled."""
+    if os.path.isdir(path) and skip_folder(name):
+        return "the app never looks inside a folder of that name"
+    return ""
+
+
 def tree_at(path: str) -> str:
     """The Setup folder this is, or holds, or "". Those are not renamed, moved or
     deleted from a file list: Setup would go on pointing at nothing."""
@@ -243,13 +251,14 @@ def check(wanted) -> dict:
             row["same"] = True
         else:
             row["problem"] = (trouble(name) or lost_ending(path, name)
-                              or in_setup(path))
+                              or never_seen(path, name) or in_setup(path))
         rows.append(row)
         if row["problem"] or row.get("same"):
             continue
         key = (os.path.normcase(os.path.dirname(path)), os.path.normcase(name))
         seen.setdefault(key, []).append(row)
 
+    following = None                       # worked out once, for the whole table
     for (parent, _low), group in seen.items():
         if len(group) > 1:
             for row in group:
@@ -269,20 +278,50 @@ def check(wanted) -> dict:
         # that is already there replaces it - the stars of another photograph,
         # gone without a word.
         # Its RAW beside it goes too, and the same is true of that.
-        movers = {os.path.normcase(r["path"]) for r in rows
-                  if not r["problem"] and not r.get("same")}
-        for was, now, _shared in followers(row["path"], row["name"],
-                                           table=_new_names(rows)):
+        if following is None:
+            following = _all_followers(rows)
+        for was, now, _shared in following[0].get(row["path"], ()):
             if os.path.dirname(now) == os.path.dirname(row["path"]) \
-                    and os.path.exists(now) and os.path.normcase(now) not in movers \
+                    and os.path.exists(now) \
+                    and os.path.normcase(now) not in following[1] \
                     and os.path.normcase(now) != os.path.normcase(was):
                 what = "sidecar" if was.lower().endswith(".xmp") else "RAW or JPEG"
                 row["problem"] = (f"{os.path.basename(now)} is already in that "
                                   f"folder, and the {what} would go over it")
                 break
+        if not row["problem"] and not os.path.isdir(row["path"]):
+            row["problem"] = one_name(row["path"], row["name"], following[1])
     changing = [r for r in rows if not r["problem"] and not r.get("same")]
     return {"rows": rows, "ready": len(changing),
             "problems": sum(1 for r in rows if r["problem"])}
+
+
+def one_name(path: str, name: str, moving=()) -> str:
+    """Why this photo cannot take this name beside what is there, or "".
+
+    a.JPG called b.JPG beside b.HEIC takes b's stars: they share b.xmp."""
+    from .paths import in_the_way
+    if kind(path) not in ("jpeg", "image", "raw", "video"):
+        return ""
+    other = in_the_way([path], os.path.dirname(path), os.path.splitext(name)[0],
+                       moving)
+    if not other:
+        return ""
+    return (f"{os.path.basename(other)} is already in that folder, and the two "
+            f"would share one rating")
+
+
+def _all_followers(rows) -> tuple:
+    """({a row's path: what goes with it}, every path that is moving away)."""
+    table = _new_names(rows)
+    out, moving = {}, set(table)
+    for row in rows:
+        if row["problem"] or row.get("same"):
+            continue
+        out[row["path"]] = followers(row["path"], row["name"], table=table)
+        moving |= {os.path.normcase(was) for was, _now, shared in out[row["path"]]
+                   if not shared}
+    return out, moving
 
 
 # ------------------------------------------------------------------- doing it
@@ -307,13 +346,20 @@ def apply(wanted, with_raw: bool = True, with_previews: bool = True,
     doing.sort(key=lambda r: (-r["path"].count(os.sep), r["path"].lower()))
     moves, mirrors, sides, failed = [], 0, 0, []
     table = _new_names(looked["rows"])
+    # Everything that goes, followers included, worked out before anything has:
+    # IMG_2.JPG waited for IMG_3's name and its RAW did not, so a renumbered
+    # shoot had every photo beside the RAW of the one before it.
+    plans = {r["path"]: followers(r["path"], r["name"], with_raw, with_previews,
+                                  table) for r in doing}
+    going = set(table) | {os.path.normcase(was) for follow in plans.values()
+                          for was, _now, shared in follow if not shared}
     waiting: list = []               # (the name it has for now, was, its new name)
 
     def give(was, now):
         """One rename. A name whose holder is itself moving later is waited for:
         renaming a onto b before b had gone to c wrote a over it."""
         if os.path.exists(now) and os.path.normcase(now) != os.path.normcase(was):
-            if os.path.normcase(now) not in table:
+            if os.path.normcase(now) not in going:
                 raise FileExistsError(17, f"{os.path.basename(now)} is taken")
             held = f"{now}.renaming{len(waiting)}"
             os.rename(was, held)
@@ -341,7 +387,7 @@ def apply(wanted, with_raw: bool = True, with_previews: bool = True,
             settle()                 # before a folder above them is renamed
         level = row["path"].count(os.sep)
         where = os.path.join(os.path.dirname(row["path"]), row["name"])
-        follow = followers(row["path"], row["name"], with_raw, with_previews, table)
+        follow = plans[row["path"]]
         try:
             give(row["path"], where)
         except OSError as exc:
@@ -409,15 +455,25 @@ def followers(path: str, name: str, with_raw: bool = True,
         mates = [os.path.join(folder, n) for n in sorted(os.listdir(folder))
                  if os.path.normcase(os.path.splitext(n)[0]) == own
                  and kind(n) in want]
-        mates += [m for m in partners(path, with_raw, with_previews) if m not in mates]
+        mates += [m for m in partners(path, with_raw, with_previews,
+                                           with_library=True) if m not in mates]
         mates = [m for m in mates if os.path.normcase(m) not in table]
 
+    old = os.path.splitext(os.path.basename(path))[0]
+
     def named(f):
-        return os.path.join(os.path.dirname(f), stem + os.path.splitext(f)[1])
+        # The ending as it is: darktable's a.JPG.xmp keeps its .JPG.
+        return os.path.join(os.path.dirname(f),
+                            stem + os.path.basename(f)[len(old):])
 
     going = {os.path.normcase(f) for f in [path] + mates}
     going |= {f for f, new in table.items() if new == stem}
     out, seen = [(m, named(m), False) for m in mates], set()
+    # Its finished exports, or Send to develop sends it out again.
+    out += [(d, os.path.join(os.path.dirname(d),
+                             stem + os.path.basename(d)[len(os.path.splitext(
+                                 os.path.basename(path))[0]):]), False)
+            for d in developed_beside(path)] if kind(path) != "video" else []
     for f in [path] + mates:
         for side in companions(f):
             if side not in seen:

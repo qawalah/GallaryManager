@@ -232,6 +232,7 @@ def plan(opts, progress=None) -> Plan:
         "shot into _Culled at the same position, so putting it back is a move.")
     if not scores and photos:
         p.notes.append("None of these could be measured.")
+    moves.number(p.rows)
     return p
 
 
@@ -247,8 +248,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.action = "tagged"
     touched = set()
     freed = 0
+    shots = moves.Shots(plan.rows)
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if shots.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
         status = "OK"
@@ -262,13 +264,15 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                     raise RuntimeError("; ".join(got["errors"]) or "nothing written")
             else:
                 src = row.data["from"]
+                shots.check(row)
                 if not os.path.exists(src):
                     raise FileNotFoundError("it is no longer there")
-                dst = moves.shift(result, src, row.data["to"])
+                dst = moves.shift(result, src, shots.to(row))
                 touched.add(os.path.dirname(src))
                 freed += row.size
             result.done += 1
         except Exception as exc:                        # noqa: BLE001
+            shots.stayed(row)
             status = result.blame(row.name, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)

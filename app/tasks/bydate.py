@@ -60,7 +60,7 @@ from core.pairs import Claims, build_index, find_partner, why_left
 from core.paths import (common_root, companions, developed_beside,
                         preview_for,
                         developed_name, developed_target, ensure_folder, mirror,
-                        number_together, relative_under, skip_folder,
+                        Claimed, number_together, relative_under, skip_folder,
                         tidy_empty_folders, roots_of, under, without_nested)
 from core.photo import VIDEO_COMPANION_EXTS, is_picture, kind, read_capture
 from core.store import store_path
@@ -264,6 +264,10 @@ def plan(opts, progress=None) -> Plan:
     # is what this always did; set, it is any folder in the library - "file this
     # card's worth into Photos/2024", rather than into the card dump itself.
     into = str(opts.get("into") or "").strip()
+    if into and any(skip_folder(x) for x in into.replace("\\", "/").split("/")):
+        p.blocked = (f"{into} is a folder the app never looks in, so everything "
+                     f"sorted there would vanish from it.")
+        return p
     dest = scan
     if into:
         home_lib = str(_S.load()["library"] or "").strip()
@@ -872,7 +876,7 @@ def _number_shots(p: Plan) -> int:
             continue
         seen.add(one)
         shots.setdefault(row.data["shot"], []).append(row)
-    claimed: set = set()
+    claimed = Claimed()
     leaving: set = set()
     numbered = 0
     p.rows = []
@@ -922,21 +926,19 @@ def _add_moves(p: Plan, source: str, target: str, why: str, claimed=None) -> Non
     # `claimed` is because a JPEG and its RAW both sit beside the same export
     # and both would otherwise take it: the first one to move wins, and the
     # second would plan a move of a file that is no longer there.
-    into = developed_name()
-    if into:
-        for done in developed_beside(source, into):
-            key = os.path.normcase(os.path.abspath(done))
-            if claimed is not None:
-                if key in claimed:
-                    continue
-                claimed.add(key)
-            lands = developed_target(done, target, into)
-            p.rows.append(Row(
-                what="developed", name=os.path.basename(done), source=done,
-                target=lands,
-                detail=f"the developed version of {os.path.basename(source)}",
-                cells=["", f"developed from {os.path.basename(source)}"],
-                data={"from": done, "to": lands}))
+    for done in developed_beside(source):
+        key = os.path.normcase(os.path.abspath(done))
+        if claimed is not None:
+            if key in claimed:
+                continue
+            claimed.add(key)
+        lands = developed_target(done, target)
+        p.rows.append(Row(
+            what="developed", name=os.path.basename(done), source=done,
+            target=lands,
+            detail=f"the developed version of {os.path.basename(source)}",
+            cells=["", f"developed from {os.path.basename(source)}"],
+            data={"from": done, "to": lands}))
 
     for side in companions(source):
         p.rows.append(Row(
@@ -960,8 +962,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     for row in plan.rows:
         shots.setdefault(row.data.get("shot") or row.data["from"], []).append(row)
     lands: dict = {}
+    walk_by = moves.Shots()
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if walk_by.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
         status = "OK"
@@ -973,12 +976,14 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 [(r.data["from"], r.data["to"]) for r in rows])))
         src, dst = row.data["from"], lands[shot][row.data["from"]]
         try:
+            walk_by.check(row)
             if not os.path.isfile(src):
                 raise FileNotFoundError("it is no longer there")
             moves.shift(result, src, dst)
             touched.add(os.path.dirname(src))
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
+            walk_by.stayed(row)
             status = result.blame(row.name, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)

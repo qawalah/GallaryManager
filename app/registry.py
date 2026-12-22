@@ -190,13 +190,25 @@ class Folders(Option):
 
     @staticmethod
     def chosen(value) -> list:
-        text = str(value or "")
         out = []
-        for line in text.replace(",", "\n").splitlines():
-            item = line.strip().strip('"')
-            if item and item not in out:
-                out.append(item)
+        for line in str(value or "").splitlines():
+            for item in _by_comma(line.strip().strip('"')):
+                if item and item not in out:
+                    out.append(item)
         return out
+
+
+def _by_comma(line: str) -> list:
+    """The folders on one line. A comma parts two of them, unless it is in the
+    name of a folder that is there: "Rome, Italy" was never skipped."""
+    parts = line.split(",")
+    out = []
+    while parts:
+        n = next((k for k in range(len(parts), 1, -1)
+                  if os.path.isdir(",".join(parts[:k]).strip().strip('"'))), 1)
+        out.append(",".join(parts[:n]).strip().strip('"'))
+        parts = parts[n:]
+    return out
 
 
 @dataclass
@@ -600,6 +612,9 @@ class Result:
     # History offer to put a run back. A copy is never in here - undoing a copy
     # means deleting something, which is a different decision.
     moves: list = field(default_factory=list)
+    # Sidecars copied because the photo that stays needs them too, as
+    # [from, to]. Apart from `moves`: putting a run back removes these again.
+    copies: list = field(default_factory=list)
     # How many more it moved than the list above holds (`core.moves.CAP`).
     moves_unlisted: int = 0
     # Which of the things its tool can do this run did, where one name covers

@@ -153,3 +153,35 @@ def said(seen: dict) -> str:
             f"looked at - they are excluded in Setup (Skip everywhere) or on "
             f"this "
             f"flow. Every number above is about the rest of the tree.")
+
+
+def follow(moves) -> int:
+    """A folder on Setup's list that was renamed or moved is still on it.
+
+    The list holds paths. Renaming "Clients" took it off without a word, and the
+    next cull went in."""
+    from . import settings as _s
+    from .paths import under
+    from app.registry import Folders           # here: registry imports settings
+    try:
+        listed = Folders.chosen(_s.load()["exclude"])
+        now_at = []
+        for one in listed:
+            here = one
+            for was, now in moves or ():
+                if os.path.isdir(now) and not os.path.isdir(was) and under(here, was):
+                    here = os.path.normpath(os.path.join(
+                        now, os.path.relpath(here, was)))
+            now_at.append(here)
+        if now_at == listed:
+            return 0
+        _s.save({"exclude": "\n".join(now_at)})
+        return sum(a != b for a, b in zip(listed, now_at))
+    except Exception:                                  # noqa: BLE001
+        return 0
+
+
+def missing() -> list:
+    """Folders on Setup's list that are not there, so nothing is protecting what
+    was in them."""
+    return [one for one in from_settings() if not os.path.isdir(one)]

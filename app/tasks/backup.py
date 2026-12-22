@@ -36,6 +36,7 @@ import time
 import zipfile
 
 from app.registry import Choice, FilePath, Plan, Result, Row, Task, register
+from core.settings import DEFAULTS
 from core.store import data_dir
 
 FOLDER = "backups"
@@ -72,6 +73,10 @@ WHAT = [
 ]
 
 
+SHAPE = {name: dict for name in ("settings.json", "automation.json",
+                                 "desktop.json", "wording.json")}
+
+
 def _folder() -> str:
     return os.path.join(data_dir(), FOLDER)
 
@@ -89,8 +94,9 @@ def _size(n: int) -> str:
     return f"{n / 1e6:,.1f} MB" if n >= 1e6 else f"{n / 1e3:,.0f} KB"
 
 
-def make_backup(label: str = "") -> tuple:
-    """Write one backup. (path, files in it). Never includes the password file."""
+def make_backup(label: str = "", keep: str = "") -> tuple:
+    """Write one backup. (path, files in it). Never includes the password file.
+    `keep` is one the tidying leaves: the backup about to be restored."""
     os.makedirs(_folder(), exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     name = f"photo-manager-{stamp}{('-' + label) if label else ''}.zip"
@@ -113,7 +119,7 @@ def make_backup(label: str = "") -> tuple:
                    "Restore it from Setup > Backup. The password is not in "
                    "here, on purpose.\n")
     os.replace(where + ".part", where)
-    for old in _backups()[KEEP:]:
+    for old in [b for b in _backups()[KEEP:] if b != keep]:
         try:
             os.remove(old)
         except OSError:
@@ -128,7 +134,14 @@ def _unusable(source: str, name: str) -> str:
         with zipfile.ZipFile(source) as z:
             data = z.read(name)
         if name.endswith(".json"):
-            json.loads(data.decode("utf-8"))
+            got = json.loads(data.decode("utf-8"))
+            if not isinstance(got, SHAPE.get(name, (dict, list))):
+                return "not the settings it should be, so the one here now stays"
+            if name == "settings.json" and any(
+                    isinstance(got.get(k), (dict, list)) != isinstance(v, (dict, list))
+                    or isinstance(v, str) and not isinstance(got.get(k, ""), str)
+                    for k, v in DEFAULTS.items() if k in got):
+                return "not the settings it should be, so the one here now stays"
     except Exception:                                  # noqa: BLE001
         return "damaged in this backup, so the one here now stays"
     return ""
@@ -218,7 +231,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
     # A restore: the current state first, so this can be undone.
     try:
-        safety, _n = make_backup("before-restore")
+        safety, _n = make_backup("before-restore",
+                                 keep=str(plan.rows[0].data["zip"])
+                                 if plan.rows else "")
         result.details.append(f"The state before this restore is in {safety}")
     except Exception as exc:                            # noqa: BLE001
         result.blame("the safety backup", exc)

@@ -70,8 +70,9 @@ def next_no() -> int:
     counted from the log, because the log is trimmed from the top and a number
     worked out by counting would start again at one the first time it was.
     """
-    with _NUMBERING:
-        here = store_path(COUNT)
+    here = store_path(COUNT)
+    # The command line is another program, and gave two runs one number.
+    with _NUMBERING, store.locked(here):
         got = 0
         try:
             with open(here, "r", encoding="utf-8") as fh:
@@ -82,8 +83,7 @@ def next_no() -> int:
             got = max([int(r.get("no") or 0) for r in read_lines()] or [0])
         got += 1
         try:
-            with open(here, "w", encoding="utf-8") as fh:
-                fh.write(str(got))
+            store.write_text(here, str(got))
         except OSError:
             pass
         return got
@@ -193,6 +193,9 @@ def record(task: str, opts: dict, result, seconds: float = 0.0,
         # not this app, which is most of what a record is for.
         "moves": [list(m) for m in (getattr(result, "moves", []) or [])][:MOVES],
     }
+    copies = [list(c) for c in (getattr(result, "copies", []) or [])][:MOVES]
+    if copies:
+        entry["copies"] = copies
     more = (int(getattr(result, "moves_unlisted", 0) or 0)
             + max(0, len(getattr(result, "moves", []) or []) - MOVES))
     if more:

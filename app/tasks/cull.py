@@ -37,7 +37,7 @@ from core.exifwrite import rating_of
 from core import facts
 from core.pairs import Claims, build_index, find_partner, why_left
 from core.paths import (mirror_anchor, CULLED, companions, ensure_folder, mirror, preview_for,
-                        relative_under, safe_target, tidy_empty_folders, roots_of, under)
+                        relative_under, tidy_empty_folders, roots_of, under)
 from core.photo import kind, read_capture
 
 NEVER = -1
@@ -62,7 +62,7 @@ def _anchor(opts) -> str:
 def _aside(path: str, tree_root: str) -> str:
     """Where a file goes when it is put aside: _Culled, at the same position."""
     rel = relative_under(path, tree_root)
-    return safe_target(os.path.join(tree_root, CULLED, rel))
+    return os.path.join(tree_root, CULLED, rel)
 
 
 def plan(opts) -> Plan:
@@ -269,6 +269,7 @@ def plan(opts) -> Plan:
         p.blocked = (f"{len(p.errors)} folder(s) could not be read. \"These are the "
                      f"low-rated photos\" is a claim about the whole tree; part of it "
                      f"was invisible, so nothing will be moved until that is fixed.")
+    moves.number(p.rows)
     return p
 
 
@@ -296,8 +297,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     touched: set[str] = set()
     freed = 0
     changed: dict = {}               # photo -> why its shot no longer goes
+    shots = moves.Shots(plan.rows)
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if shots.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
         src, dst = row.data["from"], row.data["to"]
@@ -308,13 +310,15 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 changed[photo] = _changed_since(photo, row.data.get("judged") or {})
             if changed[photo]:
                 raise RuntimeError(changed[photo])
+            shots.check(row)
             if not os.path.exists(src):
                 raise FileNotFoundError("it is no longer there")
-            dst = moves.shift(result, src, dst)
+            dst = moves.shift(result, src, shots.to(row))
             touched.add(os.path.dirname(src))
             freed += row.size
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
+            shots.stayed(row)
             status = result.blame(src, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)
