@@ -170,7 +170,7 @@ class WhatIsRequired(Fresh):
 class TheNameOnThePhone(Fresh):
     def test_a_docker_id_is_not_a_name(self):
         with mock.patch.object(identity, "host", lambda: "3319782846ea"):
-            self.assertEqual(identity.name(), "Photo Manager")
+            self.assertEqual(identity.name(), "Gallery Manager")
         with mock.patch.object(identity, "host", lambda: "DiskStation"):
             self.assertEqual(identity.name(), "DiskStation")
 

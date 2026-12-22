@@ -1,5 +1,5 @@
 @echo off
-rem Put Photo Manager in the Start menu, on the desktop, and in Startup so it
+rem Put Gallery Manager in the Start menu, on the desktop, and in Startup so it
 rem comes back after a reboot, with its own icon. Nothing is written to the
 rem registry - removing it is Uninstall.bat, and you can check what this does by
 rem reading it and windows\shortcuts.py.
@@ -48,13 +48,13 @@ echo It is a few MB from the internet; the progress shows below.
 "%PY%" -m pip install --user --disable-pip-version-check --no-input --timeout 20 --retries 2 pillow
 if errorlevel 1 (
   echo.
-  echo Pillow could not be installed - Photo Manager still runs, but
+  echo Pillow could not be installed - Gallery Manager still runs, but
   echo previews and thumbnails stay blank until it is:  pip install pillow
 )
 "%PY%" -m pip install --user --disable-pip-version-check --no-input --timeout 20 --retries 2 pi-heif
 if errorlevel 1 (
   echo.
-  echo The HEIC reader could not be installed - Photo Manager still runs, and
+  echo The HEIC reader could not be installed - Gallery Manager still runs, and
   echo reads the dates and places of HEIC files, but their thumbnails stay
   echo blank until it is:  pip install pi-heif
 )
@@ -69,7 +69,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo Done. Photo Manager is in the Start menu, on the desktop, and starts with
+echo Done. Gallery Manager is in the Start menu, on the desktop, and starts with
 echo Windows. It runs in the background: look for its icon by the clock
 echo (under the ^^ arrow if Windows has tucked it away). Right-click the icon
 echo for settings or to quit. Starting it now - the page opens and asks for one

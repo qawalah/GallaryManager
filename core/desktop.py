@@ -119,7 +119,10 @@ def shortcut_script(where: str, name: str, target: str, args: str = "",
 
 # ------------------------------------------------------------- the shortcuts
 
-NAME = "Photo Manager"
+NAME = "Gallery Manager"
+# What it was called until 4.0.2. Shortcuts made then still carry this name:
+# they count as ours, are replaced when new ones are made, and go with them.
+OLD_NAME = "Photo Manager"
 BACKGROUND = "--background"      # started with Windows: into the tray, no page
 
 # Which shortcuts the installer makes, by the name Windows gives the folder.
@@ -128,9 +131,16 @@ BACKGROUND = "--background"      # started with Windows: into the tray, no page
 PLACES = ("Programs", "Desktop", "Startup")
 
 
+def _remove(place: str, name: str) -> str:
+    return (f"$p = Join-Path ([Environment]::GetFolderPath({_ps(place)})) "
+            f"{_ps(name + '.lnk')}; if (Test-Path -LiteralPath $p) "
+            "{ Remove-Item -LiteralPath $p -Force; "
+            "Write-Host ('  removed ' + $p) }")
+
+
 def shortcuts_script(target: str, launcher: str, icon: str = "",
                      places=PLACES) -> str:
-    """The PowerShell that puts Photo Manager in the Start menu, on the desktop
+    """The PowerShell that puts Gallery Manager in the Start menu, on the desktop
     and in Startup.
 
     The Startup one starts it with `--background`: a program that opens a
@@ -144,17 +154,15 @@ def shortcuts_script(target: str, launcher: str, icon: str = "",
         args = f'"{launcher}"' + (f" {BACKGROUND}" if place == "Startup" else "")
         parts.append(f"$d = [Environment]::GetFolderPath({_ps(place)}); "
                      + _shortcut(link, target, args, folder, icon)
-                     + f"; Write-Host ('  ' + {link})")
+                     + f"; Write-Host ('  ' + {link}); "
+                     + _remove(place, OLD_NAME))
     return "; ".join(parts)
 
 
 def remove_shortcuts_script(places=PLACES) -> str:
     """The PowerShell that takes them away again, and touches nothing else."""
-    return "; ".join(
-        f"$p = Join-Path ([Environment]::GetFolderPath({_ps(place)})) "
-        f"{_ps(NAME + '.lnk')}; if (Test-Path -LiteralPath $p) "
-        "{ Remove-Item -LiteralPath $p -Force; Write-Host ('  removed ' + $p) }"
-        for place in places)
+    return "; ".join(_remove(place, name)
+                     for place in places for name in (NAME, OLD_NAME))
 
 
 def run_powershell(script: str, quiet: bool = True) -> bool:
@@ -178,7 +186,7 @@ def run_powershell(script: str, quiet: bool = True) -> bool:
         return False
 
 
-def startup_link(env=None) -> str:
+def startup_link(env=None, name=NAME) -> str:
     """Where the Startup shortcut is. `%APPDATA%` is what Windows itself uses
     for the Startup folder; redirecting one redirects the other."""
     env = os.environ if env is None else env
@@ -186,12 +194,12 @@ def startup_link(env=None) -> str:
     if not roaming:
         return ""
     return os.path.join(roaming, "Microsoft", "Windows", "Start Menu",
-                        "Programs", "Startup", NAME + ".lnk")
+                        "Programs", "Startup", name + ".lnk")
 
 
 def starts_with_windows(env=None, exists=os.path.exists) -> bool:
-    link = startup_link(env)
-    return bool(link) and exists(link)
+    links = [startup_link(env, name) for name in (NAME, OLD_NAME)]
+    return any(link and exists(link) for link in links)
 
 
 def set_start_with_windows(on: bool, target: str, launcher: str,
@@ -352,7 +360,7 @@ def tray_menu(state: dict) -> list:
     Built fresh every time the menu opens, from `state`, so a tick is never
     left showing a setting that has since changed.
     """
-    menu: list = [{"id": "open", "label": "Open Photo Manager", "default": True}]
+    menu: list = [{"id": "open", "label": "Open Gallery Manager", "default": True}]
     if state.get("lan"):
         menu.append({"id": "copy_address",
                      "label": f"Copy the address for your phone "
@@ -368,7 +376,7 @@ def tray_menu(state: dict) -> list:
     menu.append({"id": "folder", "label": "Open the settings folder"})
     menu.append(None)
     busy = int(state.get("busy") or 0)
-    menu.append({"id": "quit", "label": "Quit Photo Manager"
+    menu.append({"id": "quit", "label": "Quit Gallery Manager"
                  + (f" ({busy} running)" if busy else "")})
     return menu
 

@@ -81,7 +81,7 @@ DEFAULTS = {
     # run, and is never shown to anyone.
     "server_name": "",
     "server_id": "",
-    # Answer "is there a Photo Manager here?" shouted on the local network, so a
+    # Answer "is there a Gallery Manager here?" shouted on the local network, so a
     # phone finds the NAS and the PC without anyone typing an address
     # (`core/discovery.py`). "no" turns it off.
     "discovery": True,

@@ -1,4 +1,4 @@
-# Photo Manager
+# Gallery Manager
 
 A photo-library manager that sorts, geotags, rates, tags, culls and
 de-duplicates photographs, keeps RAWs, previews and videos in trees that mirror

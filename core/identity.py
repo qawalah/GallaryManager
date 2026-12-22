@@ -110,7 +110,7 @@ def name() -> str:
     if yours:
         return yours
     own = host()
-    return "Photo Manager" if re.fullmatch(r"[0-9a-f]{12}", own) else own
+    return "Gallery Manager" if re.fullmatch(r"[0-9a-f]{12}", own) else own
 
 
 def trees() -> list:

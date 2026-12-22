@@ -190,7 +190,7 @@ ownership of a real photo tree is not the app's business.
 
 It now downloads Python (a minute or two) and starts. The log ends with:
 
-    Photo Manager
+    Gallery Manager
       listening  port 8080 INSIDE the container
       folders    /volume1/homes/YOU
       settings   /config

@@ -1,4 +1,4 @@
-# Photo Manager for the NAS, built and published by DevStore (see CLAUDE.md).
+# Gallery Manager for the NAS, built and published by DevStore (see CLAUDE.md).
 # The code is baked in; only /config and your photo folders are mounted.
 FROM python:3.12-slim
 ARG VERSION=dev

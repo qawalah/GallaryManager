@@ -853,7 +853,7 @@ async function boot(){
     bye.innerHTML = icon("cross") + "<span>Quit</span>";
     bye.onclick = async () => {
       const yes = await askSure({
-        title: "Stop Photo Manager on this PC?",
+        title: "Stop Gallery Manager on this PC?",
         body: S.quitBody,
         yes: "Stop it"});
       if (!yes) return;
@@ -863,7 +863,7 @@ async function boot(){
       }catch(e){}
       document.body.innerHTML = `<div class="card" style="margin:60px auto;
         max-width:420px;text-align:center">
-        <b>Photo Manager has stopped.</b>
+        <b>Gallery Manager has stopped.</b>
         <div class="note" style="margin-top:8px">Start it again from the Start
           menu, then reload this page.</div></div>`;
     };
@@ -4264,7 +4264,7 @@ function tellMe(f){
   try{
     const n = new Notification(f.failed ? `${f.title}: ${f.failed} failed`
                                         : `${f.title} - ${f.planned ? "ready to look at" : "done"}`,
-      {body: "Photo Manager", tag: "pm-" + f.task, icon: "icon-192.png"});
+      {body: "Gallery Manager", tag: "pm-" + f.task, icon: "icon-192.png"});
     n.onclick = () => { window.focus(); show(f.go); n.close(); };
   }catch(e){}
 }
