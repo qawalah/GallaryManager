@@ -416,6 +416,7 @@ register(Task(
                   "by default."),
         Number("near_hours", "Shoot window (hours)", default=12, minimum=0,
                maximum=240, group="Destination",
+               only_when="by_time=true",
                help="How many hours after a shoot ended a video still "
                     "belongs to it. 0 to 240, default 12. A video taken "
                     "during the shoot always belongs to it. Use the same "

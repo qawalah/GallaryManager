@@ -283,10 +283,12 @@ register(Task(
                     "left, and does nothing in any other folder."),
         Choice("size", "Sample size", default="full",
                choices=[("full", "Full"), ("small", "Small")],
+               only_when="doing=build",
                help="Full is several hundred photos of things you can tell "
                     "apart, over seven years of trips. Small is 32 photos, "
                     "with one or two of each kind of problem."),
         Flag("point", "Show the sample", default=True,
+             only_when="doing=build",
              help="Points Setup at the sample. It writes the sample's folders into Setup, so every tool "
                   "opens on the sample. Your own folders are saved first and "
                   "put back when you remove the sample. With it off, Photos "

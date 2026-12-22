@@ -196,3 +196,29 @@ metadata on this shot" routine. These also fix many of the bugs above.
 Real Windows, a real Synology NAS, the Android app, iOS Safari and Firefox, real
 RAW files, Lightroom itself, real Google and iPhone timeline exports, HEIC
 previews, very large files, screen readers. Each report lists its own gaps.
+
+## 6. The second sweep
+
+After every finding above was closed, six of the audits ran again over 4.0.6 with
+the first-use changes and the phone client, looking hardest at what passes between
+two features, and between the phone and the server. They found 145 more (142 once
+repeats are joined): 7 critical, 32 high, 56 medium and 50 low. Reports:
+[`docs/audit/2026-12-22-second/`](audit/2026-12-22-second/).
+
+Most came from four causes, each fixed in one place:
+
+- **A shot was several files, moved one at a time.** Photo, RAW, sidecar, preview
+  and exports now go together, stop together and come back together
+  (`core/moves.py`, `core/paths.number_together`).
+- **Apply trusted a list made earlier.** A row whose file changed since is refused.
+- **A phone's backup met a name already in use.** The server compares before it
+  replaces, joins marks given on both sides, and gives a shot one number
+  (`core/receive.py`). The phone sends a shot together and forgets what it cleared.
+- **A setting that held a folder's path was left behind** by a rename, by a new
+  library and by the sample.
+
+Open: **O2D32**, a symbolic link to a photo that is moved in the same sort is
+reported as failed. Nothing is lost, and Undo repairs it.
+
+Not every fix has a test of its own. Nothing here was tried on a real phone, a
+camera, a NAS or Windows.

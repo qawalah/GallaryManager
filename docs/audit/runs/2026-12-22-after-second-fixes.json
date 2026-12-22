@@ -1,0 +1,2813 @@
+{
+ "name": "After the second fixes",
+ "date": "2026-12-22",
+ "commit": "claude/happy-gates-mur6qp",
+ "release": "4.1.0",
+ "note": "Everything found by the second sweep, but O2D32. The clicks were not counted again.",
+ "sizes": {
+  "tools": 52,
+  "options": 400,
+  "cards": 39,
+  "python_lines": 49607,
+  "page_lines": 16651,
+  "page_kb": 809,
+  "page_gzip_kb": 237
+ },
+ "jobs": [
+  {
+   "job": "See your own photos",
+   "clicks": 2,
+   "works": true,
+   "note": ""
+  },
+  {
+   "job": "Try the sample",
+   "clicks": 4,
+   "works": true,
+   "note": "Plus typing a folder name. Counted by script, not by the first audit's method"
+  },
+  {
+   "job": "Find lighthouses in Cape Town",
+   "clicks": 4,
+   "works": true,
+   "note": "By folder, or by typing it in the search box"
+  },
+  {
+   "job": "Rate and tag one photo",
+   "clicks": 5,
+   "works": true,
+   "note": ""
+  },
+  {
+   "job": "Sort the Inbox",
+   "clicks": 16,
+   "works": false,
+   "note": "Sorts the tidy library instead"
+  },
+  {
+   "job": "Cull low-rated photos",
+   "clicks": 7,
+   "works": false,
+   "note": "Moves only RAW files"
+  },
+  {
+   "job": "Undo a run",
+   "clicks": 4,
+   "works": true,
+   "note": ""
+  },
+  {
+   "job": "Automate new photos",
+   "clicks": 11,
+   "works": true,
+   "note": "After typing both folders"
+  }
+ ],
+ "findings": [
+  {
+   "id": "LB1",
+   "area": "LB",
+   "severity": "high",
+   "title": "Any filter arriving while Photos is in Folders view is trapped in the last folder",
+   "same_as": "LB1",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "LB2",
+   "area": "LB",
+   "severity": "high",
+   "title": "Home folder board, \"Show the photos\", opens the wrong folder or none",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "LB3",
+   "area": "LB",
+   "severity": "high",
+   "title": "Stars, tags, renames and deletes do not reach the grid, filters, albums or counts for minutes",
+   "same_as": "LB3",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "LB4",
+   "area": "LB",
+   "severity": "high",
+   "title": "Home \"Latest\" opens a different photo from the one pressed",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "LB5",
+   "area": "LB",
+   "severity": "high",
+   "title": "A selection from several folders reaches 7 of 10 tools as its first folder only, while the banner says all",
+   "same_as": "LB5",
+   "status": "fixed"
+  },
+  {
+   "id": "LB6",
+   "area": "LB",
+   "severity": "high",
+   "title": "Search in one folder, then Show in Photos, widens to the whole library",
+   "status": "fixed"
+  },
+  {
+   "id": "LB7",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Typing in the search box inside an album does nothing",
+   "status": "fixed"
+  },
+  {
+   "id": "LB8",
+   "area": "LB",
+   "severity": "medium",
+   "title": "The Filters panel throws away what is already narrowing the grid",
+   "status": "fixed"
+  },
+  {
+   "id": "LB9",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Editing an album made from a place loses the place",
+   "status": "fixed"
+  },
+  {
+   "id": "LB10",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Enter in \"Call this album what?\" keeps the album, then reopens the dialog empty",
+   "status": "fixed"
+  },
+  {
+   "id": "LB11",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Keep as an album silently drops part of what is on screen",
+   "status": "fixed"
+  },
+  {
+   "id": "LB12",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Back to a tool loses its form and its list",
+   "status": "fixed"
+  },
+  {
+   "id": "LB13",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Browser Forward goes further back",
+   "status": "fixed"
+  },
+  {
+   "id": "LB14",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Browser Back out of a photo",
+   "status": "fixed"
+  },
+  {
+   "id": "LB15",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Jumping to a month, then scrolling, repeats photos and cannot go up",
+   "status": "fixed"
+  },
+  {
+   "id": "LB16",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Select all\" on a month takes only the loaded part",
+   "status": "fixed"
+  },
+  {
+   "id": "LB17",
+   "area": "LB",
+   "severity": "medium",
+   "title": "An index re-read empties the selection",
+   "status": "fixed"
+  },
+  {
+   "id": "LB18",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Counts on a card differ from what it opens",
+   "status": "fixed"
+  },
+  {
+   "id": "LB19",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Home \"See all photos\" keeps the last filter or album",
+   "status": "fixed"
+  },
+  {
+   "id": "LB20",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Scroll position, folder steps and filter changes are not part of Back",
+   "status": "fixed"
+  },
+  {
+   "id": "LB21",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Photos to Search loses the search text and album",
+   "status": "fixed"
+  },
+  {
+   "id": "LB22",
+   "area": "LB",
+   "severity": "low",
+   "title": "Quick chips and \"Show everything\" leave stale furniture",
+   "status": "fixed"
+  },
+  {
+   "id": "LB23",
+   "area": "LB",
+   "severity": "low",
+   "title": "Reload loses the filter, and Back stops working after it",
+   "status": "fixed"
+  },
+  {
+   "id": "LB24",
+   "area": "LB",
+   "severity": "low",
+   "title": "The viewer only knows the loaded page",
+   "status": "fixed"
+  },
+  {
+   "id": "LB25",
+   "area": "LB",
+   "severity": "low",
+   "title": "Viewer \"Open Geotag\" does not take the photo's folder",
+   "status": "fixed"
+  },
+  {
+   "id": "LB26",
+   "area": "LB",
+   "severity": "low",
+   "title": "The selection is gone after Back from the tool it was sent to",
+   "status": "fixed"
+  },
+  {
+   "id": "LT1",
+   "area": "LT",
+   "severity": "critical",
+   "title": "Remove the sample library permanently deletes the user's own files in it, saying \"Nothing of yours is in it\"",
+   "same_as": "ND1",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "LT2",
+   "area": "LT",
+   "severity": "high",
+   "title": "A JPEG and RAW side by side share one .xmp; acting on one takes the other's stars and tags",
+   "same_as": "LT2",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "LT3",
+   "area": "LT",
+   "severity": "high",
+   "title": "Stars, colours, tags, stripped locations and deletes made in the viewer or selection bar never reach the index",
+   "same_as": "LB3",
+   "status": "fixed"
+  },
+  {
+   "id": "LT4",
+   "area": "LT",
+   "severity": "high",
+   "title": "A photo marked and then moved or renamed keeps the OLD stars and tags in Photos for good",
+   "status": "fixed"
+  },
+  {
+   "id": "LT5",
+   "area": "LT",
+   "severity": "high",
+   "title": "After any Apply or Undo, Photos shows files where they used to be, and an open page never corrects itself",
+   "same_as": "LT5",
+   "status": "fixed"
+  },
+  {
+   "id": "LT6",
+   "area": "LT",
+   "severity": "high",
+   "title": "A selection over several folders: 7 of the 10 tools take only the first folder, and say they took them all",
+   "same_as": "LB5",
+   "status": "fixed"
+  },
+  {
+   "id": "LT7",
+   "area": "LT",
+   "severity": "high",
+   "title": "Copy ratings fails on a photo that already has a rating in its sidecar (audit MD10, still present; raised from low-medium)",
+   "same_as": "MD22",
+   "status": "fixed"
+  },
+  {
+   "id": "LT8",
+   "area": "LT",
+   "severity": "high",
+   "title": "Renaming one photo, or a folder, in the viewer or File explorer leaves its RAW and preview behind",
+   "same_as": "OD9",
+   "status": "fixed"
+  },
+  {
+   "id": "LT9",
+   "area": "LT",
+   "severity": "medium",
+   "title": "Undoing File developed leaves the photo recorded as developed",
+   "same_as": "OD25",
+   "status": "fixed"
+  },
+  {
+   "id": "LT10",
+   "area": "LT",
+   "severity": "medium",
+   "title": "Sort into folders and Tag photos never run in a flow unless \"watches\" is set by hand",
+   "same_as": "ND6",
+   "status": "fixed"
+  },
+  {
+   "id": "LT11",
+   "area": "LT",
+   "severity": "medium",
+   "title": "A changed photo is still culled from an old plan",
+   "status": "fixed"
+  },
+  {
+   "id": "LT12",
+   "area": "LT",
+   "severity": "medium",
+   "title": "Tag photos on a file that has gone reports success and leaves a stray .xmp",
+   "status": "fixed"
+  },
+  {
+   "id": "LT13",
+   "area": "LT",
+   "severity": "medium",
+   "title": "File explorer ignores the \"one writer per tree\" lock",
+   "same_as": "LT13",
+   "status": "fixed"
+  },
+  {
+   "id": "LT14",
+   "area": "LT",
+   "severity": "low",
+   "title": "Moving a photo onto its own folder renames it _1 (audit CO6, still present), with its RAW and .xmp",
+   "same_as": "OD16",
+   "status": "fixed"
+  },
+  {
+   "id": "LT15",
+   "area": "LT",
+   "severity": "low",
+   "title": "History is not complete",
+   "status": "fixed"
+  },
+  {
+   "id": "MD1",
+   "area": "MD",
+   "severity": "critical",
+   "title": "Every tool that writes a NEW sidecar - the values are outside the tag, so no other program can read them",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "MD2",
+   "area": "MD",
+   "severity": "high",
+   "title": "Tags - removing the last tag, or adding a one-character tag, writes a garbage tag",
+   "status": "fixed"
+  },
+  {
+   "id": "MD3",
+   "area": "MD",
+   "severity": "high",
+   "title": "Fix the clock - after Stop, \"Run the same correction again to finish it\" shifts the finished files twice",
+   "status": "fixed"
+  },
+  {
+   "id": "MD4",
+   "area": "MD",
+   "severity": "high",
+   "title": "Fix the clock, Keep originals - the second run overwrites the originals and retimes the backups",
+   "status": "fixed"
+  },
+  {
+   "id": "MD5",
+   "area": "MD",
+   "severity": "high",
+   "title": "All sidecar writes - an empty or unusual sidecar makes every write vanish while the app says saved",
+   "status": "fixed"
+  },
+  {
+   "id": "MD6",
+   "area": "MD",
+   "severity": "high",
+   "title": "Strip location, viewer \"Remove the location\" - the position stays in the photo's own XMP",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "MD7",
+   "area": "MD",
+   "severity": "high",
+   "title": "Geotag, Pin - overrule a location already held in a sidecar or in the photo's XMP",
+   "status": "fixed"
+  },
+  {
+   "id": "MD8",
+   "area": "MD",
+   "severity": "high",
+   "title": "Fix the clock then Geotag - a HEIC is placed by the old, wrong time",
+   "status": "fixed"
+  },
+  {
+   "id": "MD9",
+   "area": "MD",
+   "severity": "high",
+   "title": "Apply label - overwrites the RAW's or preview's existing colour, unlisted and without \"Replace existing colour\"",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "MD10",
+   "area": "MD",
+   "severity": "high",
+   "title": "Viewer and phone - edits to one photo that overlap: one is silently lost",
+   "status": "fixed"
+  },
+  {
+   "id": "MD11",
+   "area": "MD",
+   "severity": "high",
+   "title": "Geotag - crossing the 180th meridian puts photos on the other side of the world",
+   "status": "fixed"
+  },
+  {
+   "id": "MD12",
+   "area": "MD",
+   "severity": "high",
+   "title": "Geotag - photos in the middle of a long stay are not placed",
+   "status": "fixed"
+  },
+  {
+   "id": "MD13",
+   "area": "MD",
+   "severity": "high",
+   "title": "Import timeline - the iPhone export is refused",
+   "status": "fixed"
+  },
+  {
+   "id": "MD14",
+   "area": "MD",
+   "severity": "high",
+   "title": "All sidecar writes - a full disk or a crash truncates the existing sidecar",
+   "status": "fixed"
+  },
+  {
+   "id": "MD15",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Sidecars - a UTF-16 sidecar is ruined; Latin-1 loses accents; CRLF becomes LF",
+   "status": "fixed"
+  },
+  {
+   "id": "MD16",
+   "area": "MD",
+   "severity": "medium",
+   "title": "XMP with single quotes - a duplicate attribute makes the XML invalid",
+   "status": "fixed"
+  },
+  {
+   "id": "MD17",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Tags - a tag held in lr:hierarchicalSubject cannot be removed, and is copied flat",
+   "status": "fixed"
+  },
+  {
+   "id": "MD18",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Tags - Caf&#233; becomes that literal text after any tag edit",
+   "status": "fixed"
+  },
+  {
+   "id": "MD19",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Fix the clock - sub-second times can swap the order of frames",
+   "status": "fixed"
+  },
+  {
+   "id": "MD20",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Fix the clock - all EXIF dates become one value, and the photo's XMP dates stay old",
+   "status": "fixed"
+  },
+  {
+   "id": "MD21",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Fix the clock - \"History records what it was\" is not true",
+   "status": "fixed"
+  },
+  {
+   "id": "MD22",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Rating & tags - fails on an original with a sidecar rating or with no EXIF (first half is earlier audit MD10, still present)",
+   "same_as": "MD22",
+   "status": "fixed"
+  },
+  {
+   "id": "MD23",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Apply label - a JPEG already that colour hides a RAW that is not",
+   "status": "fixed"
+  },
+  {
+   "id": "MD24",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Geotag, Pin - RAW files are never considered, though the help says they get a sidecar",
+   "status": "fixed"
+  },
+  {
+   "id": "MD25",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Fix the clock - videos and RAWs without a JPEG are left on the wrong clock without a word",
+   "status": "fixed"
+  },
+  {
+   "id": "MD26",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Location timeline - \"To date\" leaves out that day, and an unreadable date is ignored",
+   "status": "fixed"
+  },
+  {
+   "id": "MD27",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Import timeline - one odd entry stops the whole import with a Python error",
+   "status": "fixed"
+  },
+  {
+   "id": "MD28",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Geotag, Pin, Rating & tags - \"Every ... was written and read back\" is shown when some failed, and for sidecars nobody read back",
+   "status": "fixed"
+  },
+  {
+   "id": "MD29",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Ratings - a sidecar that says 0 stars does not win over the photo's own rating",
+   "status": "fixed"
+  },
+  {
+   "id": "MD30",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Viewer - \"There was no location on it\" for a HEIC that has one",
+   "status": "fixed"
+  },
+  {
+   "id": "MD31",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Tags - a new sidecar belongs to the app's user, not the photo's owner (earlier audit MD8, still present)",
+   "status": "fixed"
+  },
+  {
+   "id": "MD32",
+   "area": "MD",
+   "severity": "low",
+   "title": "Apply label, Take the colour off: lists every uncoloured photo, writes an empty label beside each, and does so again next run (e7.py 28). label.py:143",
+   "status": "fixed"
+  },
+  {
+   "id": "MD33",
+   "area": "MD",
+   "severity": "low",
+   "title": "A;b becomes a;b plus a and b in the JPEG; removing a;b leaves the other two (e6.py 24). The viewer keeps one, two as one tag; Tag photos makes two",
+   "status": "fixed"
+  },
+  {
+   "id": "MD34",
+   "area": "MD",
+   "severity": "low",
+   "title": "Geotag on a photo with GPS time or direction but no position drops those fields (e3.py 18). exifwrite.py:139",
+   "status": "fixed"
+  },
+  {
+   "id": "MD35",
+   "area": "MD",
+   "severity": "low",
+   "title": "A failed write leaves .rattmp, .gpstmp, .dttmp or .tagtmp beside the photo (e6.py 21)",
+   "status": "fixed"
+  },
+  {
+   "id": "MD36",
+   "area": "MD",
+   "severity": "low",
+   "title": "Pin does not read ?q=lat%2Clon, /maps/search/lat,+lon, Apple coordinate=, 24.467 39.611, degree signs, or whole-number links. An OpenStreetMap marker link uses the map...",
+   "status": "fixed"
+  },
+  {
+   "id": "MD37",
+   "area": "MD",
+   "severity": "low",
+   "title": "Coordinates can be written as 53 minutes 60.0000 seconds, or 25,60.00000N. The app reads them back; not normal form. exifwrite.py:56, sidecar.py:116",
+   "status": "fixed"
+  },
+  {
+   "id": "MD38",
+   "area": "MD",
+   "severity": "low",
+   "title": "A Rating stored as a LONG in a big-endian file is overwritten wrongly (5 becomes 327683); RatingPercent is left at its old value (e2.py 12)",
+   "status": "fixed"
+  },
+  {
+   "id": "MD39",
+   "area": "MD",
+   "severity": "low",
+   "title": "The EXIF block grows with every tag edit: 60 add/remove rounds, 13 KB to 22 KB (earlier audit MD9, still present)",
+   "status": "fixed"
+  },
+  {
+   "id": "MD40",
+   "area": "MD",
+   "severity": "low",
+   "title": "Location timeline, Drop repeats off: identical records are still dropped, though the help says they are kept. core/timeline.py:333",
+   "status": "fixed"
+  },
+  {
+   "id": "MD41",
+   "area": "MD",
+   "severity": "low",
+   "title": "Lightroom's \"rejected\" (-1) is shown as unrated, with no hint",
+   "status": "fixed"
+  },
+  {
+   "id": "ND1",
+   "area": "ND",
+   "severity": "critical",
+   "title": "Sample library: Remove permanently deletes the user's own photos",
+   "same_as": "ND1",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "ND2",
+   "area": "ND",
+   "severity": "high",
+   "title": "Viewer: typing a tag after opening Tags runs shortcuts; Backspace deletes the photo",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "ND3",
+   "area": "ND",
+   "severity": "high",
+   "title": "Viewer: \"Deleted - Undo\" and \"Not saved\" messages are hidden behind the photo",
+   "same_as": "ND3",
+   "status": "fixed"
+  },
+  {
+   "id": "ND4",
+   "area": "ND",
+   "severity": "high",
+   "title": "Pressing a place or a person while standing in a folder says \"Nothing in this folder\"",
+   "same_as": "LB1",
+   "status": "fixed"
+  },
+  {
+   "id": "ND5",
+   "area": "ND",
+   "severity": "high",
+   "title": "Search box says \"Search name, camera, lens...\" but only matches file names",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "ND6",
+   "area": "ND",
+   "severity": "high",
+   "title": "A flow with Sort into folders switches on, says \"Flows On\", and never does anything",
+   "same_as": "ND6",
+   "status": "fixed"
+  },
+  {
+   "id": "ND7",
+   "area": "ND",
+   "severity": "medium",
+   "title": "A rating or tag set in the viewer does not reach the side panel or the grid",
+   "status": "fixed"
+  },
+  {
+   "id": "ND8",
+   "area": "ND",
+   "severity": "medium",
+   "title": "Put a run back: From and To columns show the wrong folders",
+   "same_as": "ND8",
+   "status": "fixed"
+  },
+  {
+   "id": "ND9",
+   "area": "ND",
+   "severity": "medium",
+   "title": "History records removing the sample as \"Built 1 file\"",
+   "status": "fixed"
+  },
+  {
+   "id": "ND10",
+   "area": "ND",
+   "severity": "medium",
+   "title": "The Photos count beside the menu stays old after a run",
+   "status": "fixed"
+  },
+  {
+   "id": "ND11",
+   "area": "ND",
+   "severity": "medium",
+   "title": "Filters button keeps its number after pressing All or a quick chip",
+   "status": "fixed"
+  },
+  {
+   "id": "ND12",
+   "area": "ND",
+   "severity": "medium",
+   "title": "Folder picker: \"Use this folder\" at the top closes without doing anything",
+   "same_as": "ND12",
+   "status": "fixed"
+  },
+  {
+   "id": "ND13",
+   "area": "ND",
+   "severity": "medium",
+   "title": "Folder picker is not usable from the keyboard",
+   "status": "fixed"
+  },
+  {
+   "id": "ND14",
+   "area": "ND",
+   "severity": "medium",
+   "title": "After building, the Sample library form forgets the folder until a reload",
+   "status": "fixed"
+  },
+  {
+   "id": "ND15",
+   "area": "ND",
+   "severity": "low",
+   "title": "A step just added to a flow shows false defaults",
+   "status": "fixed"
+  },
+  {
+   "id": "ND16",
+   "area": "ND",
+   "severity": "low",
+   "title": "Small wording faults",
+   "status": "fixed"
+  },
+  {
+   "id": "NP1",
+   "area": "NP",
+   "severity": "high",
+   "title": "Viewer, whole page - The \"Deleted / Undo\" message is hidden under the viewer, and off screen on any scrolled page",
+   "same_as": "ND3",
+   "status": "fixed"
+  },
+  {
+   "id": "NP2",
+   "area": "NP",
+   "severity": "high",
+   "title": "Viewer \"...\" menu - Its lower items sit under the stars, so tapping them rates the photo",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "NP3",
+   "area": "NP",
+   "severity": "high",
+   "title": "Photos / viewer - Stars, and deletes made in Photos or the viewer, never reach the index",
+   "same_as": "LB3",
+   "status": "fixed"
+  },
+  {
+   "id": "NP4",
+   "area": "NP",
+   "severity": "medium",
+   "title": "Every screen - A new screen opens at the old screen's scroll position",
+   "status": "fixed"
+  },
+  {
+   "id": "NP5",
+   "area": "NP",
+   "severity": "medium",
+   "title": "Home, \"The library\" - The folder table is 91 px wide on a phone, so no folder name can be read",
+   "status": "fixed"
+  },
+  {
+   "id": "NP6",
+   "area": "NP",
+   "severity": "medium",
+   "title": "Places - The map cannot be dragged up or down, nor pinched, by touch",
+   "status": "fixed"
+  },
+  {
+   "id": "NP7",
+   "area": "NP",
+   "severity": "medium",
+   "title": "Folder picker - Back leaves the picker open and changes the page behind it",
+   "status": "fixed"
+  },
+  {
+   "id": "NP8",
+   "area": "NP",
+   "severity": "low",
+   "title": "People - \"Select photos and press Tag\", but the selection bar has no Tag button",
+   "status": "fixed"
+  },
+  {
+   "id": "NP9",
+   "area": "NP",
+   "severity": "low",
+   "title": "History - The tool chips miss a run just made. After applying Sort, History showed \"Everything (1), Sample library (1)\"; after a reload \"(2)\" with Sort. Evidence:...",
+   "status": "fixed"
+  },
+  {
+   "id": "NP10",
+   "area": "NP",
+   "severity": "low",
+   "title": "Filters - Tells you to \"run Import places\"; the tool is called Place names. app/web/library/js/03-photos.js:137",
+   "status": "fixed"
+  },
+  {
+   "id": "NP11",
+   "area": "NP",
+   "severity": "low",
+   "title": "Guide, page 5 - The word Apply in the picture cannot be read in dark (white on cream). shots/96-guide5.png",
+   "status": "fixed"
+  },
+  {
+   "id": "NP12",
+   "area": "NP",
+   "severity": "low",
+   "title": "Folder picker - \"Use this folder\" is live before a folder is chosen and just closes. script.js:3256 usePick. a4.py. Fix: disable it at \"This machine\"",
+   "same_as": "ND12",
+   "status": "fixed"
+  },
+  {
+   "id": "NP13",
+   "area": "NP",
+   "severity": "low",
+   "title": "Tool results - A grouped row shows its count under the wrong heading (\"TAKEN 12 photo(s)\"), and the table's headings float alone above the cards. shots/82-plan-full.png",
+   "status": "fixed"
+  },
+  {
+   "id": "OD1",
+   "area": "OD",
+   "severity": "critical",
+   "title": "Sort into folders, Explorer: when two photos share a name, one gets the other's rating",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "OD2",
+   "area": "OD",
+   "severity": "critical",
+   "title": "Send to develop: \"take back\" permanently deletes files that are not copies",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "OD3",
+   "area": "OD",
+   "severity": "critical",
+   "title": "Make previews: remaking a preview wipes ratings made on it and not yet copied back",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "OD4",
+   "area": "OD",
+   "severity": "high",
+   "title": "Separate RAWs and Re-mirror RAWs take the shared sidecar away from the JPEG",
+   "status": "fixed"
+  },
+  {
+   "id": "OD5",
+   "area": "OD",
+   "severity": "high",
+   "title": "Separate video, Re-mirror video and Re-mirror previews leave the sidecar behind",
+   "status": "fixed"
+  },
+  {
+   "id": "OD6",
+   "area": "OD",
+   "severity": "high",
+   "title": "Sort into folders leaves the preview behind for every .JPG photo (Linux/NAS)",
+   "status": "fixed"
+  },
+  {
+   "id": "OD7",
+   "area": "OD",
+   "severity": "high",
+   "title": "Sorting an Inbox outside the library puts RAWs in the wrong RAW folder",
+   "status": "fixed"
+  },
+  {
+   "id": "OD8",
+   "area": "OD",
+   "severity": "high",
+   "title": "Re-mirror moves a RAW beside an unrelated photo on file name alone",
+   "status": "fixed"
+  },
+  {
+   "id": "OD9",
+   "area": "OD",
+   "severity": "high",
+   "title": "Explorer rename breaks the link to the RAW and the preview",
+   "same_as": "OD9",
+   "status": "fixed"
+  },
+  {
+   "id": "OD10",
+   "area": "OD",
+   "severity": "high",
+   "title": "File developed treats library originals as exports when the inbox contains the library",
+   "status": "fixed"
+  },
+  {
+   "id": "OD11",
+   "area": "OD",
+   "severity": "high",
+   "title": "A move that fails on permissions leaves a full copy behind, one more on each run",
+   "status": "fixed"
+  },
+  {
+   "id": "OD12",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Shoot window (hours)\" = 0 is treated as 12",
+   "status": "fixed"
+  },
+  {
+   "id": "OD13",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Sort into folders plans one sidecar several times and reports false failures",
+   "status": "fixed"
+  },
+  {
+   "id": "OD14",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Undo of a Power rename of nested folders only half works",
+   "status": "fixed"
+  },
+  {
+   "id": "OD15",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Power rename cannot swap or chain names, though its check passes",
+   "status": "fixed"
+  },
+  {
+   "id": "OD16",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Explorer: move or copy into the same folder renames everything to _1",
+   "same_as": "OD16",
+   "status": "fixed"
+  },
+  {
+   "id": "OD17",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Explorer: a move to another tree puts RAW and preview in odd places",
+   "status": "fixed"
+  },
+  {
+   "id": "OD18",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Explorer can rename or delete the library root; Setup then points nowhere",
+   "status": "fixed"
+  },
+  {
+   "id": "OD19",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Two RAWs of one name in the RAW tree: both left behind without a word",
+   "status": "fixed"
+  },
+  {
+   "id": "OD20",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Sidecars named a.JPG.xmp (darktable) are never read, moved or mentioned",
+   "status": "fixed"
+  },
+  {
+   "id": "OD21",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Separate RAWs with \"Copy instead of move\" makes new copies on every run",
+   "status": "fixed"
+  },
+  {
+   "id": "OD22",
+   "area": "OD",
+   "severity": "medium",
+   "title": "File developed: \"Keep exports\" makes a numbered copy on every run",
+   "status": "fixed"
+  },
+  {
+   "id": "OD23",
+   "area": "OD",
+   "severity": "medium",
+   "title": "File developed: \"Subfolder name\" is not checked, and a one-run name is not skipped later",
+   "status": "fixed"
+  },
+  {
+   "id": "OD24",
+   "area": "OD",
+   "severity": "medium",
+   "title": "File developed can remove an export that was never filed",
+   "status": "fixed"
+  },
+  {
+   "id": "OD25",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Undo of File developed leaves the photo recorded as developed",
+   "same_as": "OD25",
+   "status": "fixed"
+  },
+  {
+   "id": "OD26",
+   "area": "OD",
+   "severity": "medium",
+   "title": "A.JPG and a.png in one folder share one preview",
+   "status": "fixed"
+  },
+  {
+   "id": "OD27",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Result text claims full success after a stop or failures",
+   "status": "fixed"
+  },
+  {
+   "id": "OD28",
+   "area": "OD",
+   "severity": "low",
+   "title": "Re-mirror accepts a RAW tree inside the library",
+   "status": "fixed"
+  },
+  {
+   "id": "OD29",
+   "area": "OD",
+   "severity": "low",
+   "title": "Explorer accepts names the app then hides or cannot use",
+   "status": "fixed"
+  },
+  {
+   "id": "OD30",
+   "area": "OD",
+   "severity": "low",
+   "title": "Picking a folder and a file inside it gives false failures (5 in my run)",
+   "status": "fixed"
+  },
+  {
+   "id": "OD31",
+   "area": "OD",
+   "severity": "low",
+   "title": "A pattern starting with a reserved folder is accepted",
+   "status": "fixed"
+  },
+  {
+   "id": "OD32",
+   "area": "OD",
+   "severity": "low",
+   "title": "Pattern given without shape \"custom\" is ignored silently (CLI); an unknown shape falls back to year/month",
+   "status": "fixed"
+  },
+  {
+   "id": "OD33",
+   "area": "OD",
+   "severity": "low",
+   "title": "Small ones",
+   "status": "fixed"
+  },
+  {
+   "id": "PL1",
+   "area": "PL",
+   "severity": "critical",
+   "title": "Sample library - Remove deletes the person's own photos for good",
+   "same_as": "ND1",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "PL2",
+   "area": "PL",
+   "severity": "critical",
+   "title": "Settings - two saves at the same moment destroy settings.json",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "PL3",
+   "area": "PL",
+   "severity": "high",
+   "title": "Settings - a damaged settings or flows file is silently replaced by defaults",
+   "status": "fixed",
+   "rechecked": true
+  },
+  {
+   "id": "PL4",
+   "area": "PL",
+   "severity": "high",
+   "title": "Automation - background runs live in a second copy of the server",
+   "status": "fixed"
+  },
+  {
+   "id": "PL5",
+   "area": "PL",
+   "severity": "high",
+   "title": "Flows - a flow step ignores the folder fence and writes outside it",
+   "status": "fixed",
+   "rechecked": true
+  },
+  {
+   "id": "PL6",
+   "area": "PL",
+   "severity": "high",
+   "title": "Setup (PC) - \"Also allowed\" is never saved",
+   "status": "fixed"
+  },
+  {
+   "id": "PL7",
+   "area": "PL",
+   "severity": "high",
+   "title": "Setup, Colour meanings - an emptied box says \"Saved.\" and comes back",
+   "status": "fixed"
+  },
+  {
+   "id": "PL8",
+   "area": "PL",
+   "severity": "high",
+   "title": "Automation - Apply can run a different flow from the one shown",
+   "status": "fixed"
+  },
+  {
+   "id": "PL9",
+   "area": "PL",
+   "severity": "high",
+   "title": "Photos/Home - the screen never redraws after another run changes the library",
+   "same_as": "LT5",
+   "status": "fixed"
+  },
+  {
+   "id": "PL10",
+   "area": "PL",
+   "severity": "high",
+   "title": "CLI - words that are not options are ignored, so the whole library is used",
+   "status": "fixed",
+   "rechecked": true
+  },
+  {
+   "id": "PL11",
+   "area": "PL",
+   "severity": "high",
+   "title": "Login - password lock can fail open",
+   "status": "fixed"
+  },
+  {
+   "id": "PL12",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Viewer/phone delete - the index is neither updated nor marked stale",
+   "same_as": "LB3",
+   "status": "fixed"
+  },
+  {
+   "id": "PL13",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Flows - natural pairs are refused as a loop that does not exist",
+   "status": "fixed"
+  },
+  {
+   "id": "PL14",
+   "area": "PL",
+   "severity": "medium",
+   "title": "CLI - Setup and Colour meanings cannot be saved",
+   "status": "fixed"
+  },
+  {
+   "id": "PL15",
+   "area": "PL",
+   "severity": "medium",
+   "title": "CLI - a bad number is silently replaced",
+   "same_as": "RM4",
+   "status": "fixed",
+   "rechecked": true
+  },
+  {
+   "id": "PL16",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Backup - leaves out things only you can remake",
+   "status": "fixed"
+  },
+  {
+   "id": "PL17",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Flows - \"Saved\" when nothing was saved",
+   "status": "fixed"
+  },
+  {
+   "id": "PL18",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Flows - two tabs overwrite each other",
+   "status": "fixed"
+  },
+  {
+   "id": "PL19",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Automation - interval is forgotten at every restart",
+   "status": "fixed"
+  },
+  {
+   "id": "PL20",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Explorer moves do not join the one-writer rule",
+   "same_as": "LT13",
+   "status": "fixed"
+  },
+  {
+   "id": "PL21",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Sign out everywhere needs no sign-in",
+   "status": "fixed"
+  },
+  {
+   "id": "PL22",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Setup accepts folders its help forbids",
+   "status": "fixed"
+  },
+  {
+   "id": "PL23",
+   "area": "PL",
+   "severity": "low",
+   "title": "Bad input gives 500: offset/limit on /api/timeline and /api/inside, zoom on /api/places (SV14, still present); a null byte in /api/item path; numbers or true where a...",
+   "status": "fixed"
+  },
+  {
+   "id": "PL24",
+   "area": "PL",
+   "severity": "low",
+   "title": "Apply on a job still planning: 500 with a traceback (SV11, still present), server.py:_apply",
+   "status": "fixed"
+  },
+  {
+   "id": "PL25",
+   "area": "PL",
+   "severity": "low",
+   "title": "One wrong value stops the app starting: every: \"x\" in flows.json, or auto_every: \"x\" in settings.json, ends in a traceback (core/flows.py:131, :261) although read() says...",
+   "status": "fixed"
+  },
+  {
+   "id": "PL26",
+   "area": "PL",
+   "severity": "low",
+   "title": "A non-UTF-8 byte in runs.jsonl or developed.jsonl breaks History, Undo, Forget, Runs and Send to develop with a traceback (core/runlog.py:163 catches only OSError)",
+   "status": "fixed"
+  },
+  {
+   "id": "PL27",
+   "area": "PL",
+   "severity": "low",
+   "title": "A password changed by the CLI is not seen by a running server: the old one still works, the new one does not (SV16, still present; now reproduced)",
+   "status": "fixed"
+  },
+  {
+   "id": "PL28",
+   "area": "PL",
+   "severity": "low",
+   "title": "/api/rename-list with no path lists the app's own code folder, past the fence (server.py:1918)",
+   "status": "fixed"
+  },
+  {
+   "id": "PL29",
+   "area": "PL",
+   "severity": "low",
+   "title": "HEAD is 501 everywhere (SV15, still present); signed-out /sw.js and /icon-192.png still get the login page with 200 (SV18)",
+   "status": "fixed"
+  },
+  {
+   "id": "PL30",
+   "area": "PL",
+   "severity": "low",
+   "title": "The last flow cannot be removed: saving none brings \"Developing loop\" back",
+   "status": "fixed"
+  },
+  {
+   "id": "PL31",
+   "area": "PL",
+   "severity": "low",
+   "title": "A run cut off by a crash or restart leaves no line in History (previews killed at 147 of 313); the files were whole and a rerun finished the rest",
+   "status": "fixed"
+  },
+  {
+   "id": "RM1",
+   "area": "RM",
+   "severity": "critical",
+   "title": "Clean up: the age limit reads the photo's own date, so photos put aside a minute ago count as years old",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "RM2",
+   "area": "RM",
+   "severity": "critical",
+   "title": "Clean up and Clean-up status: \"Skip these folders\" and Setup's skip list are ignored",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "RM3",
+   "area": "RM",
+   "severity": "critical",
+   "title": "Duplicates: a symlink makes the real photo the \"duplicate\"",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "RM4",
+   "area": "RM",
+   "severity": "critical",
+   "title": "Command line: a value it does not understand becomes the most dangerous setting",
+   "same_as": "RM4",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "RM5",
+   "area": "RM",
+   "severity": "high",
+   "title": "Cull and Thin: the RAW of a good photo is put aside because another photo has the same file name",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "RM6",
+   "area": "RM",
+   "severity": "high",
+   "title": "Clean up: files that arrive after the list are deleted too",
+   "status": "fixed",
+   "rechecked": true
+  },
+  {
+   "id": "RM7",
+   "area": "RM",
+   "severity": "high",
+   "title": "Library and Storage: they show old numbers after another tool has worked (interconnection)",
+   "status": "fixed"
+  },
+  {
+   "id": "RM8",
+   "area": "RM",
+   "severity": "high",
+   "title": "Exposure: leaving the tag boxes blank still writes tags",
+   "status": "fixed"
+  },
+  {
+   "id": "RM9",
+   "area": "RM",
+   "severity": "high",
+   "title": "Search and Photos filter: \"taken up to 2022\" stops on 1 January 2022",
+   "status": "fixed"
+  },
+  {
+   "id": "RM10",
+   "area": "RM",
+   "severity": "high",
+   "title": "History: a permanent delete is recorded as \"into the recycle folder\"",
+   "status": "fixed"
+  },
+  {
+   "id": "RM11",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Library, Storage: Setup skips 2023 (55 photos): Library still counts 313 while saying the skipped folders are left out; Compare and Search say 269",
+   "status": "fixed"
+  },
+  {
+   "id": "RM12",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Cull: One side frame of a bracket at 1 star is culled alone. Metered frame 1 star and a side frame 5 stars: the rest is culled, the 5-star frame stays",
+   "status": "fixed"
+  },
+  {
+   "id": "RM13",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Cull, Thin, Duplicates: RAW beside its JPEG in the library: the JPEG and the shared .xmp go, the RAW stays without its rating, no note. Duplicates also takes the .xmp",
+   "same_as": "LT2",
+   "status": "fixed"
+  },
+  {
+   "id": "RM14",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Cull: Upper-case .XMP left behind. CO11, still present",
+   "status": "fixed"
+  },
+  {
+   "id": "RM15",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Duplicates: Exact pair plus a re-saved version become one \"probable\" set: identical shows 0 and nothing moves",
+   "status": "fixed"
+  },
+  {
+   "id": "RM16",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Duplicates: Rating or label only on the discarded copy goes away silently; the kept photo stays unrated",
+   "status": "fixed"
+  },
+  {
+   "id": "RM17",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Duplicates: Zero-byte JPGs in different folders called \"byte for byte the same photo\" and moved",
+   "status": "fixed"
+  },
+  {
+   "id": "RM18",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Cull: Two low-rated JPEGs with one RAW: RAW listed twice, second fails, Failed 1",
+   "status": "fixed"
+  },
+  {
+   "id": "RM19",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Clean up: An empty pile is listed as \"empty pile\" and \"empty folder\"; always Failed 1",
+   "status": "fixed"
+  },
+  {
+   "id": "RM20",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Clean up: Moving into #recycle reports \"Space freed 4 MB\", also in \"Space freed, ever\"",
+   "status": "fixed"
+  },
+  {
+   "id": "RM21",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Clean up, Clean-up status: A pile in the Video tree is shown by status, but Clean up has no Video tree",
+   "status": "fixed"
+  },
+  {
+   "id": "RM22",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Clean up, Delete folder: Long Arabic path: \"File name too long\". Nothing lost",
+   "status": "fixed"
+  },
+  {
+   "id": "RM23",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Delete folder: Library folder mistyped or gone: still lists the same-named RAW folder for deletion beside \"it is not there\"",
+   "status": "fixed"
+  },
+  {
+   "id": "RM24",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Storage: _Culled in the RAW tree (1,096 KB) is in no total",
+   "status": "fixed"
+  },
+  {
+   "id": "RM25",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Storage: Loose photos in a folder that has subfolders vanish from the rows, no note",
+   "status": "fixed"
+  },
+  {
+   "id": "RM26",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Search: \"Photos and RAW files\" (default) also returns 7 videos",
+   "status": "fixed"
+  },
+  {
+   "id": "RM27",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Search: \"Faster than 1/250\" includes 1/250 (310 against 200); \"slower than 1/60\" includes 1/60 (56 against 19)",
+   "status": "fixed"
+  },
+  {
+   "id": "RM28",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Put a run back: Page, after a cull: From says Photos/2026/Camping, To says Photos/_Culled/..., the wrong way round. The move itself is right",
+   "same_as": "ND8",
+   "status": "fixed"
+  },
+  {
+   "id": "RM29",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Put a run back: Stopped part way: cancelled is False and History does not say so. Running it again finishes correctly",
+   "status": "fixed"
+  },
+  {
+   "id": "RM30",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Put a run back: Move log capped (tested with a cap of 5; 306 moved): undo says \"Files it moved 5\", no warning. CO16, still present",
+   "status": "fixed"
+  },
+  {
+   "id": "RM31",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Exposure: Every tag write failing gives 5 done, 0 failed. TK11, still present here",
+   "status": "fixed"
+  },
+  {
+   "id": "RM32",
+   "area": "RM",
+   "severity": "medium",
+   "title": "History: Find blurry that only tagged says \"Moved aside 6 photographs into the set-aside folder\"; Cull says 113 photographs for 63 photos and their files",
+   "status": "fixed"
+  },
+  {
+   "id": "RM33",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Cull, Thin: Inbox refused (\"not inside the library\"); Blur, Exposure, Brackets and Duplicates accept it. The sample's brackets are only in Inbox, so Thin finds 0",
+   "status": "fixed"
+  },
+  {
+   "id": "RM34",
+   "area": "RM",
+   "severity": "low",
+   "title": "Compare: counts 3 videos as photos (316 against Library's 313). Photos with no full-frame equivalent are counted by real focal length though the help says they are left...",
+   "status": "fixed"
+  },
+  {
+   "id": "RM35",
+   "area": "RM",
+   "severity": "low",
+   "title": "Compare: the month grid drops the \"not said\" row; the 5 photos are only in a note",
+   "status": "fixed"
+  },
+  {
+   "id": "RM36",
+   "area": "RM",
+   "severity": "low",
+   "title": "Delete folder: a folder that contains #recycle fails with \"Cannot move a directory into itself\". Nothing lost",
+   "status": "fixed"
+  },
+  {
+   "id": "RM37",
+   "area": "RM",
+   "severity": "low",
+   "title": "Clean up: a symlinked _Culled fails with \"[Errno None] None\"",
+   "status": "fixed"
+  },
+  {
+   "id": "RM38",
+   "area": "RM",
+   "severity": "low",
+   "title": "Brackets: a photo with no EXIF is \"Unreadable 1\", not \"No capture time\"",
+   "status": "fixed"
+  },
+  {
+   "id": "RM39",
+   "area": "RM",
+   "severity": "low",
+   "title": "Exposure: a second run tags the same photos again; Blur skips them",
+   "status": "fixed"
+  },
+  {
+   "id": "RM40",
+   "area": "RM",
+   "severity": "low",
+   "title": "Put a run back: after a partial permission failure, empty _Culled folders remain. History still offers \"Put it back\" on a run already put back",
+   "status": "fixed"
+  },
+  {
+   "id": "RM41",
+   "area": "RM",
+   "severity": "low",
+   "title": "Search: Stars from 7 is accepted (\"7-5 stars\")",
+   "status": "fixed"
+  },
+  {
+   "id": "RM42",
+   "area": "RM",
+   "severity": "low",
+   "title": "All: \"Delete 1 piles\". \"There is no folder at ''\" when Setup is empty",
+   "status": "fixed"
+  },
+  {
+   "id": "L2B1",
+   "area": "LB",
+   "severity": "critical",
+   "title": "Get started: choosing your own library after the sample leaves the other folders on the sample, and removing the sample then clears your library",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B2",
+   "area": "LB",
+   "severity": "high",
+   "title": "Browser Back under \"Delete 1 photo?\" leaves the question up, and its button then deletes a different selection",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B3",
+   "area": "LB",
+   "severity": "high",
+   "title": "Rating through a filter in the viewer silently skips photos after the 240th",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B4",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Show everything\" on an album opens one old folder",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B5",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Get started > See your photos keeps the last filter or album, even of another library",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B6",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Links written as #flows and #setup go somewhere else",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B7",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Places counts photos twice",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B8",
+   "area": "LB",
+   "severity": "medium",
+   "title": "See the photos\" after Sort into folders shows the whole library",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B9",
+   "area": "LB",
+   "severity": "medium",
+   "title": "Home's charts, Search and Photos disagree about videos",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B10",
+   "area": "LB",
+   "severity": "medium",
+   "title": "In a folder, Keep as an album and Search a folder instead drop the folder",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B11",
+   "area": "LB",
+   "severity": "medium",
+   "title": "A place, country or town is lost on the way to Search, in silence",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B12",
+   "area": "LB",
+   "severity": "medium",
+   "title": "A forgotten album shows the whole library",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B13",
+   "area": "LB",
+   "severity": "medium",
+   "title": "A selection brought back by Back holds photos that are gone",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B14",
+   "area": "LB",
+   "severity": "low",
+   "title": "After a reload an album is called \"Album\" and has no chip",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B15",
+   "area": "LB",
+   "severity": "low",
+   "title": "The app's own Reload page button loses the place",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B16",
+   "area": "LB",
+   "severity": "low",
+   "title": "A search typed just before another press lands on the next answer",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B17",
+   "area": "LB",
+   "severity": "low",
+   "title": "Everything below repeats a folder's heading with the full count",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2B18",
+   "area": "LB",
+   "severity": "low",
+   "title": "Small leftovers",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T1",
+   "area": "LT",
+   "severity": "critical",
+   "title": "Phone backup: a new photo under a reused name replaces the only copy of the old one",
+   "same_as": "P2L1",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T2",
+   "area": "LT",
+   "severity": "high",
+   "title": "Upload: a photo's RAW and stars end up on another photo of the same name",
+   "same_as": "P2L3",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T3",
+   "area": "LT",
+   "severity": "high",
+   "title": "Put it back leaves behind the marks made after the run; RAW files and videos lose them",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T4",
+   "area": "LT",
+   "severity": "high",
+   "title": "Undo of swapped folder names splits the RAW files from their photos",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T5",
+   "area": "LT",
+   "severity": "high",
+   "title": "Separate RAWs, undo, separate again: the RAW reads the old stars and colour",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T6",
+   "area": "LT",
+   "severity": "medium",
+   "title": "A photo edited on the phone after it was sorted on the server comes back as a second photo",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T7",
+   "area": "LT",
+   "severity": "medium",
+   "title": "A flow undoes your undo",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T8",
+   "area": "LT",
+   "severity": "medium",
+   "title": "A flow that runs mid-backup leaves the RAW and sidecar in the Inbox for good",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T9",
+   "area": "LT",
+   "severity": "high",
+   "title": "Rename a skipped folder in the app and every tool starts working on it",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T10",
+   "area": "LT",
+   "severity": "medium",
+   "title": "Phone RAWs beside their JPEG are invisible to Cull and Send to develop",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T11",
+   "area": "LT",
+   "severity": "medium",
+   "title": "The ready-made Inbox flow files Lightroom's exports as new photos",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T12",
+   "area": "LT",
+   "severity": "medium",
+   "title": "Ready-made flows keep the old folders after Setup changes",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T13",
+   "area": "LT",
+   "severity": "medium",
+   "title": "A folder added to Skip everywhere stays in Photos for minutes",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T14",
+   "area": "LT",
+   "severity": "medium",
+   "title": "A phone that lost its sent list adds another copy of numbered photos",
+   "same_as": "P2L5",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T15",
+   "area": "LT",
+   "severity": "medium",
+   "title": "Stars given on the phone to a RAW already rated on the server are lost",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "L2T16",
+   "area": "LT",
+   "severity": "low",
+   "title": "An upload into the library takes up to a minute to show",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D1",
+   "area": "MD",
+   "severity": "high",
+   "title": "Location timeline -> Geotag: the photo timeline is saved newest first, so Geotag finds nothing in it",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D2",
+   "area": "MD",
+   "severity": "high",
+   "title": "Tool runs and viewer/phone edits on the same photo overwrite each other, and both say it worked",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D3",
+   "area": "MD",
+   "severity": "high",
+   "title": "Fix the clock: Stop in one folder, correct another, and the first folder's finished photos shift twice",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D4",
+   "area": "MD",
+   "severity": "high",
+   "title": "Strip location says \"none of these photos has a location\" about files that hold one (privacy)",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D5",
+   "area": "MD",
+   "severity": "high",
+   "title": "Location timeline ignores a folder outside the library",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D6",
+   "area": "MD",
+   "severity": "high",
+   "title": "A legal > inside an XMP value: the next star, colour or tag breaks the whole XMP",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D7",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Empty or unusual XMP elements get a second copy, and other programs then reject the file",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D8",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Location timeline: exporting one month throws away the rest of the photo timeline",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D9",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Fix the clock moves the originals and RAWs but not the previews, and does not say so",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D10",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Fix the clock: a shared sidecar's other dates move twice",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D11",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Geotag and Pin: Sidecars only with Include already located does nothing, and says it did",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D12",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Apply label: Take the colour off with Write into the photo off leaves the colour",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D13",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Location timeline leaves out photos whose position is in the sidecar or XMP",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D14",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Import timeline: a full disk destroys the previous import",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D15",
+   "area": "MD",
+   "severity": "medium",
+   "title": "Written in both places ... inside the JPEG\" is shown when nothing went inside the JPEG",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D16",
+   "area": "MD",
+   "severity": "low",
+   "title": "Rating & tags and the Unrated rule treat Rejected as unrated",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D17",
+   "area": "MD",
+   "severity": "low",
+   "title": "Location timeline: Drop repeats drops different places from one source",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D18",
+   "area": "MD",
+   "severity": "low",
+   "title": "Fix the clock: a reference photo by name is refused",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D19",
+   "area": "MD",
+   "severity": "low",
+   "title": "Apply label swallows a tag that could not be written",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D20",
+   "area": "MD",
+   "severity": "low",
+   "title": "Location timeline: a photo with a wrong clock gets an impossible time zone",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D21",
+   "area": "MD",
+   "severity": "low",
+   "title": "Pin: common pasted forms are refused, one is read backwards",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D22",
+   "area": "MD",
+   "severity": "low",
+   "title": "Location timeline: From after To says \"no photos with a position ... which is what Geotag is for\"",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D23",
+   "area": "MD",
+   "severity": "low",
+   "title": "Tag photos: Shot on a lens with no lens typed",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D24",
+   "area": "MD",
+   "severity": "low",
+   "title": "Viewer and Tag photos split tags differently",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D25",
+   "area": "MD",
+   "severity": "low",
+   "title": "Skip these folders is reported as a Setup choice",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "M2D26",
+   "area": "MD",
+   "severity": "low",
+   "title": "Import timeline: unit and wrong-file messages",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D1",
+   "area": "OD",
+   "severity": "critical",
+   "title": "Power rename: swapping or renumbering names gives photos each other's RAW and preview, and no Undo works",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D2",
+   "area": "OD",
+   "severity": "critical",
+   "title": "Two different shots with one name and different endings share a rating (Sort, Explorer, renames)",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D3",
+   "area": "OD",
+   "severity": "high",
+   "title": "Separate RAWs: \"Copy instead of move\", then the real run, orphans every RAW",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D4",
+   "area": "OD",
+   "severity": "high",
+   "title": "Separate RAWs and Re-mirror RAWs number a RAW and its sidecar separately",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D5",
+   "area": "OD",
+   "severity": "high",
+   "title": "Stop, then run again, leaves the rating behind for good",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D6",
+   "area": "OD",
+   "severity": "high",
+   "title": "When a photo cannot be moved, its sidecar and RAW go without it",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D7",
+   "area": "OD",
+   "severity": "high",
+   "title": "X.JPG takes the finished edit of x_1.JPG",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D8",
+   "area": "OD",
+   "severity": "high",
+   "title": "Re-mirror RAWs no longer follows single photos or small shoots (side effect of OD8's fix)",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D9",
+   "area": "OD",
+   "severity": "high",
+   "title": "Re-mirror puts aside the RAWs and previews of shoots you told it to skip",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D10",
+   "area": "OD",
+   "severity": "high",
+   "title": "Send to develop sends another photo's RAW",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D11",
+   "area": "OD",
+   "severity": "high",
+   "title": "A copy that fails half way (disk full, share dropped) leaves a cut-off file that is then trusted",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D12",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Undo of Separate RAWs or Re-mirror leaves copied sidecars, and the next run uses the old rating",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D13",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Renaming a photo leaves its finished export behind and forgets it was developed",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D14",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Renaming a RAW (or a preview) breaks its link to the photo",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D15",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Deleting a RAW in the Explorer also deletes the photo's preview",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D16",
+   "area": "OD",
+   "severity": "medium",
+   "title": "An export folder name typed for one run is forgotten by the other tools",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D17",
+   "area": "OD",
+   "severity": "medium",
+   "title": "A folder can be renamed to, or sorted into, a name the app never looks in",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D18",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Re-mirror, \"Move them to _Culled\", takes RAW-only photos out of the library",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D19",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Send to develop takes back copies of folders it was told to skip",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D20",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Explorer leaves a video's proxy and thumbnail behind",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D21",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Explorer: a RAW beside its JPEG follows a rename but not a move",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D22",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Send to develop never sends a RAW that is not in the RAW tree, and never mentions RAW-only shots",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D23",
+   "area": "OD",
+   "severity": "medium",
+   "title": "Send to develop copies the whole tablet folder again after a sort or a folder rename",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D24",
+   "area": "OD",
+   "severity": "low",
+   "title": "Re-mirror previews turns p.jpg.xmp into p.xmp, or p_1.xmp when both exist (remirror_previews.py:72 also)",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D25",
+   "area": "OD",
+   "severity": "low",
+   "title": "Power rename, Start at level: with nothing picked, 0 and 1 list the same folders, and level 2 with 1 level to list is empty. Help says 1 skips them (renames.py listing:...",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D26",
+   "area": "OD",
+   "severity": "low",
+   "title": "Power rename plan reads Levels to list 0 as 1 (rename.py, or 1) and ignores Start at level, so its figures differ from the table",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D27",
+   "area": "OD",
+   "severity": "low",
+   "title": "Skip these folders on File explorer and Power rename does nothing: 2 folders with it and without",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D28",
+   "area": "OD",
+   "severity": "low",
+   "title": "Send JPEG from 0 stars still never sends an unrated photo; help says \"this many stars or more\"",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D29",
+   "area": "OD",
+   "severity": "low",
+   "title": "Re-mirror video ends with \"The library is photos now...\", the text of Separate video (shared apply)",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D30",
+   "area": "OD",
+   "severity": "low",
+   "title": "Copying a photo into its own folder fails with four \"are the same file\" lines showing full paths. Make a numbered copy, or say it plainly",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D31",
+   "area": "OD",
+   "severity": "low",
+   "title": "Undo leaves folders the run made or emptied: Photos/B/Developed, Prev/B, Raw/B (Explorer)",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D32",
+   "area": "OD",
+   "severity": "low",
+   "title": "A symlink to a photo moved in the same sort is reported as failed and is left broken. Undo repairs it",
+   "rechecked": true,
+   "status": "open"
+  },
+  {
+   "id": "O2D33",
+   "area": "OD",
+   "severity": "low",
+   "title": "A name of 250 letters that needs a number, or a preview, fails with \"File name too long\". Reported, nothing lost",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D34",
+   "area": "OD",
+   "severity": "low",
+   "title": "File developed: two exports of one name in different sub-folders are planned to one target; the second lands as x_1.jpg unsaid. An .xmp beside an export stays in the...",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D35",
+   "area": "OD",
+   "severity": "low",
+   "title": "Separate RAWs says \"Files to move\" when Copy is on, and for sidecars that are copied for the photo that stays",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "O2D36",
+   "area": "OD",
+   "severity": "low",
+   "title": "With no library in Setup, Separate RAWs and Separate video say \"Nothing says which tree  belongs to...\" and refer to a box, \"The library (the anchor)\", that is not on...",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L1",
+   "area": "PL",
+   "severity": "critical",
+   "title": "Backup from the phone: a new photo with a reused name replaces the old one on the server",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L2",
+   "area": "PL",
+   "severity": "critical",
+   "title": "Backup: restoring the oldest backup deletes it and restores nothing",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L3",
+   "area": "PL",
+   "severity": "high",
+   "title": "Upload: a photo's stars and RAW end up on another photo with the same name",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L4",
+   "area": "PL",
+   "severity": "high",
+   "title": "Undo of a delete puts the old stars on a different photo",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L5",
+   "area": "PL",
+   "severity": "high",
+   "title": "Upload: sending again after a lost answer makes another copy every time",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L6",
+   "area": "PL",
+   "severity": "high",
+   "title": "Upload: an edit on the phone after the server filed the photo leaves two copies",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L7",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Upload: .part files are left for good, and a stalled phone holds one open for ever",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L8",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Phone sign-in: every request costs a full password check",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L9",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Restore accepts a settings file that is valid JSON and not settings",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L10",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Photos from the phone's camera inbox never count as waiting in the Inbox",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L11",
+   "area": "PL",
+   "severity": "medium",
+   "title": "Upload: a name that is too long stops the backup",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L12",
+   "area": "PL",
+   "severity": "low",
+   "title": "Mtime=inf or 1e30 on /api/upload gives 500 (OverflowError) and the photo is not kept. core/receive.py:144. Fix: refuse or ignore a date outside 1970 to 2100",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L13",
+   "area": "PL",
+   "severity": "low",
+   "title": "Still a 500 with a huge or wrong value: stars_from, stars_to, iso_from, iso_to = 400 digits on /api/timeline and /api/inside; /api/searches with ask.tags = 5 or a huge...",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L14",
+   "area": "PL",
+   "severity": "low",
+   "title": "/api/thumb, /file, /video, /download answer 404 for a missing file outside the fence and 403 for one that exists, so the disk can be mapped by guessing. /api/exists was...",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L15",
+   "area": "PL",
+   "severity": "low",
+   "title": "Reserved Windows names are accepted: CON.jpg, NUL.jpg, aux/x.jpg; so are _Culled/x.jpg and $RECYCLE.BIN/x.jpg. The code says names Windows cannot hold are \"made safe on...",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L16",
+   "area": "PL",
+   "severity": "low",
+   "title": "More than about 20 connections at the same instant wait 1 to 2 s (40 at once: slowest 1.0 s; 20: 0.01 s). At 120 with a body, 21 were reset (that part seen once)....",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L17",
+   "area": "PL",
+   "severity": "low",
+   "title": "An empty file is accepted as a photo (saved, size 0)",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "P2L18",
+   "area": "PL",
+   "severity": "low",
+   "title": "A command piped into head ends in a BrokenPipeError traceback, exit 1. app/cli.py:253",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M1",
+   "area": "RM",
+   "severity": "critical",
+   "title": "Find duplicates: applying two lists puts both copies aside",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M2",
+   "area": "RM",
+   "severity": "high",
+   "title": "Clean up deletes a pile holding other photos if the file count matches the list. Steps: list, undo the cull, cull another photo, apply. Cause: app/tasks/cleanup.py:360...",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M3",
+   "area": "RM",
+   "severity": "high",
+   "title": "Clean up drops a mistyped folder silently and still empties every RAW and preview pile. Choosing a single shoot also lists the piles of the whole RAW and preview trees....",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M4",
+   "area": "RM",
+   "severity": "high",
+   "title": "Renaming a folder in Skip everywhere removes its protection. This happens through File explorer and Power rename. Cull then lists its photos, and Clean up deletes its...",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M5",
+   "area": "RM",
+   "severity": "high",
+   "title": "Put a run back leaves behind a .xmp made after the run. A RAW rated since goes back unrated. After a cull, Clean up then deletes that .xmp. JPEG marks survive. HEIC and...",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M6",
+   "area": "RM",
+   "severity": "high",
+   "title": "Thin brackets moves the spares even if the frame to keep is gone or ratings changed. The whole set can leave the library, or the 5-star frame goes aside. Cause:...",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M7",
+   "area": "RM",
+   "severity": "high",
+   "title": "Find duplicates moves a copy that was rated or tagged after the list was made. Its new .xmp stays behind. Cause and fix are the same as R2M1",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M8",
+   "area": "RM",
+   "severity": "medium",
+   "title": "In a pile, a second photo of the same name becomes X_1.JPG while its .xmp attaches to the older X.JPG. The _aside helpers should use number_together",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M9",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Undoing a cull of a JPEG and RAW side by side leaves a .xmp copy in _Culled, and the next cull pairs that stale copy (moves.py:130)",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M10",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Stop in the middle of a shot leaves its RAW and sidecar behind, and a rerun finds nothing. Seen in Cull; Thin, Blur and Duplicates share the loop (code)",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M11",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Clean up's defaults delete an empty Inbox or RAW tree that sits inside the library",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M12",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Empty or thumbnail-only folders inside a listed pile are listed again and fail (rest of RM19). They are also removed from piles too young to touch",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M13",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Cull and Thin say nothing about a RAW beside its photo (rest of RM13). A default Cull then does nothing and gives no reason",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M14",
+   "area": "RM",
+   "severity": "medium",
+   "title": "A folder with a comma in its name cannot be skipped, preferred or searched: \"Qatar is outside the folders…\" (Folders.chosen in app/registry.py)",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M15",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Under a stress run, two processes gave about 90 runs the same number, and Clear the history lost 70 to 94 of 300 runs. core/runlog.py needs store.locked. This should be...",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M16",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Find blurry by share of the shoot takes more photos on every rerun (4, 3, 1)",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M17",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Inbox/_Culled never appears in Clean-up status, Clean up or Storage by default",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M18",
+   "area": "RM",
+   "severity": "medium",
+   "title": "Delete folder takes a skipped folder inside the chosen one, and files that arrived since the list. Recoverable from the bin",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M19",
+   "area": "RM",
+   "severity": "low",
+   "title": "Undo of an old run offers a different photo now at the same place in the pile",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M20",
+   "area": "RM",
+   "severity": "low",
+   "title": "Undoing a cull does not bring a symlink back",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M21",
+   "area": "RM",
+   "severity": "low",
+   "title": "Cull run inside _Culled nests another _Culled",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M22",
+   "area": "RM",
+   "severity": "low",
+   "title": "Clean up deletes a _NoLocation inside _Culled even with its box off",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M23",
+   "area": "RM",
+   "severity": "low",
+   "title": "A tag containing a comma cannot be found by Search",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M24",
+   "area": "RM",
+   "severity": "low",
+   "title": "Find brackets tags the same sets again on a rerun",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M25",
+   "area": "RM",
+   "severity": "low",
+   "title": "\"Rated 0 stars\" in Cull can never match",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M26",
+   "area": "RM",
+   "severity": "low",
+   "title": "Clean up tells you to tick \"Yes - actually remove these\", but the box is called Confirm deletion",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M27",
+   "area": "RM",
+   "severity": "low",
+   "title": "Undo with an unknown run number does not say the run is missing",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M28",
+   "area": "RM",
+   "severity": "low",
+   "title": "\"Moved aside, ever\" still counts runs that were put back",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M29",
+   "area": "RM",
+   "severity": "low",
+   "title": "(once) Delete folder with everything refused exits 0 with --apply",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M30",
+   "area": "RM",
+   "severity": "low",
+   "title": "With the Inbox inside the library, Find duplicates keeps the Inbox copy and moves the filed one",
+   "rechecked": true,
+   "status": "fixed"
+  },
+  {
+   "id": "R2M31",
+   "area": "RM",
+   "severity": "low",
+   "title": "Library's \"Moved aside\" shows 0 after a RAW-only cull",
+   "rechecked": true,
+   "status": "fixed"
+  }
+ ]
+}

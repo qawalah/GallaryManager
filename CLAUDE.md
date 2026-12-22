@@ -101,7 +101,7 @@ tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,
                  merge_wording.py (an exported wording.json into app/tasks),
                  audit_results.py (audit runs as data; compares two)
-tests/           about 3,010 unittest tests in 103 modules; fixtures/ committed
+tests/           about 3,040 unittest tests in 109 modules; fixtures/ committed
 docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned),
                  AUDIT.md (the December 2026 baseline: bugs by id, first-time
                  user, leaner suggestions), audit/ (its reports, results as
@@ -143,7 +143,9 @@ def apply(plan) -> Result   # does what the plan said
   row, like Undo from History), `fold_groups` (option groups start folded),
   `verb` / `unit` / `risk` / `undo` (confirmation wording, `impact_of`),
   `reads` / `copies_to` / `moves_to` (Setup trees, so flows can detect loops).
-- Options with `setting=` fall back to the Setup value.
+- Options with `setting=` fall back to the Setup value. `only_when="mode=amount"`
+  shows a box only for that answer (`a|b` either, `x=1,y=true` both); page, flow
+  editor and phone read it, the run and the command line do not.
 - Adding a feature: the module, one import line in `app/tasks/__init__.py`,
   an entry in `core/families.py`, and `tests/test_<name>.py`. A tab's
   `parent` should be in the same family as the tab.

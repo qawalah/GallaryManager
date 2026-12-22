@@ -386,6 +386,11 @@ function drawShots(){
                         acts: [{label: S.clearFilters, go: "clearFilters()"},
                                {label: "Everything below it",
                                 go: "goDeeper(true)"}]})
+         : folderBrowsing() && outOf()
+         ? nothingHere({icon: "folder", title: S.folderLeftOut,
+                        said: S.folderLeftOutSaid,
+                        acts: [{label: "Show it again",
+                                go: "showFolderAgain('" + quoted(outOf()) + "')"}]})
          : folderBrowsing()
          ? nothingHere({icon: "folder", title: "Nothing in this folder",
                         said: S.folderEmpty,

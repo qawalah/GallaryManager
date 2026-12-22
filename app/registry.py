@@ -70,6 +70,8 @@ class Option:
     needs_off: str = ""
     # "choice=value": shown only while that choice has that value. A box that
     # means nothing for the answer picked is a box somebody fills in anyway.
+    # "choice=one|two" is either of them, "a=1,b=2" is both at once, and a
+    # switch is "true" or "false". The run itself never looks at this.
     only_when: str = ""
     # Nothing works until this is filled in. Drawn beside the label, so a form
     # of forty boxes says which one matters. It labels; the task still checks.
@@ -1262,10 +1264,21 @@ def _with_leaving(apply):
     return inner
 
 
+def shown_when(option: Option) -> list:
+    """`only_when` read apart: [(the option it waits for, the values that show it)]."""
+    return [(gate, wanted.split("|")) for gate, _eq, wanted in
+            (part.partition("=") for part in option.only_when.split(",") if part)]
+
+
 def register(task: Task) -> Task:
     if task.name in _TASKS:
         raise ValueError(f"two tools are both called {task.name!r}")
     _with_skip(task)
+    for one in task.options:
+        for gate, _wanted in shown_when(one):
+            if gate not in [o.name for o in task.options]:
+                raise ValueError(f"{task.name}: {one.name} waits for {gate!r}, "
+                                 "which is not one of its options")
     task.apply = _with_leaving(task.apply)
     if task.settings:
         for one in task.options:

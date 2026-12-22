@@ -1240,5 +1240,34 @@ The tests are in `tests/test_data_loss.py`; the ids are in `docs/AUDIT.md`.
   Older ones are repaired on their next write, or all at once by Repair sidecars.
 - **A remade preview keeps the rating made on the old one**, and one marked
   differently from a newer photo is left for a person to settle.
+- **A shot is one step of a run** (`moves.Shots`). Stop and failure happen between
+  shots, never inside one, and undo brings back what was written beside it since.
+- **What was true when the list was made is checked before each move.** The kept
+  copy has to be there, and the file has to be the one that was listed.
+- **An upload is compared before it replaces** (`core/receive.py`). A name says
+  nothing: cameras start again at DSC_0001, and the phone may have cleared the first.
+- **A setting that holds a path follows the folder**: Skip everywhere, flow steps
+  and the trees, whether it was renamed here or changed in Setup.
 - **Settings are saved under a lock** (`store.locked`), and a file that cannot
   be read is kept under another name, never written over.
+
+## Boxes that wait for an answer
+
+`Option.only_when` names the answers that make a box mean something, and the page,
+the flow editor and the phone hide it otherwise. A form of thirteen boxes of which
+five are ignored reads as thirteen decisions. Hiding is not removing: the box
+comes back with the answer, a flow step always shows what was set on it, and the
+command line takes every option always. `register` refuses a condition on an
+option that does not exist, and a test fails one that can never come true.
+
+A tree box is hidden while Trees from Setup is on, because the run ignores it. If
+Setup has no such tree the box stays, since that is then the only place to say it.
+
+## What a screen hands over
+
+Going to Photos always says all of where: filter, album, view and folder
+(`goScreen`). Leaving one out kept the last one, which is how an album opened
+inside a folder. An album that is gone is an error, never the whole library.
+`run:<number>` is an album too: the photos one run moved, read from History.
+Rated photos leave a filtered answer, so the next page is asked for from that much
+earlier (`gridNext`), and what is already on screen is dropped.

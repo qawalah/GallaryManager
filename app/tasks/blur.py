@@ -322,6 +322,7 @@ register(Task(
     order=45,
     options=[
         Folder("folder", "Folder to check", setting="library",
+               only_when="do=tag",
                help="The folder to measure, a shoot or the whole library. "
                     "Every JPEG in it is measured. A RAW file follows its "
                     "JPEG when photos are moved to _Culled."),
@@ -344,6 +345,7 @@ register(Task(
                     "needs at least five measured photos."),
         Option("word", "Tag to write", default="blurry", blank_ok=True,
                group="Thresholds",
+               only_when="do=tag",
                help="The tag written on each blurry photo when 'Tag them' is "
                     "chosen. Default blurry. Blank reports without writing."),
         Flag("mirror", "Trees from Setup", default=True,

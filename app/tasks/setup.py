@@ -397,6 +397,7 @@ register(Task(
                     "shoot folder for camera files only."),
         Option("filed_into", "Subfolder name", default="Developed", kind="text",
                setting="filed_into", group="Tablet workflow",
+               only_when="filed_where=subfolder",
                help="The name of the subfolder, default Developed. A name, "
                     "not a path: it is made inside whichever shoot each "
                     "export belongs to. The name is also added to the "
@@ -435,13 +436,15 @@ register(Task(
                     "value cannot change it. Choose Custom to use the boxes."),
         Number("preview_long_edge", "Custom longest side (pixels)", default=2048,
                minimum=320, maximum=8000, setting="preview_long_edge",
-               group="Previews", advanced=True,
+               group="Previews",
+               only_when="preview_profile=custom",
                help="The longest side of a custom preview, in pixels. 320 to "
                     "8000, default 2048. Only used when Preview size is "
                     "Custom."),
         Number("preview_quality", "Custom JPEG quality", default=85,
                minimum=40, maximum=98, setting="preview_quality",
-               group="Previews", advanced=True,
+               group="Previews",
+               only_when="preview_profile=custom",
                help="The JPEG quality of a custom preview. 40 to 98, default "
                     "85. Only used when Preview size is Custom."),
         Number("thumb_keep", "Thumbnails kept", default=60000,

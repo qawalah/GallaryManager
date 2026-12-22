@@ -4,6 +4,7 @@
 |---|---|
 | [`../AUDIT.md`](../AUDIT.md) | The December 2026 audit in short: read this first |
 | `2026-12-22/` | Its eight full reports |
+| `2026-12-22-second/` | The second sweep, by six agents: ids such as L2B1 |
 | `runs/*.json` | Results as data, one file a run, for comparing |
 | `compare.html` | The comparison page, also a [private Claude artifact](https://claude.ai/artifact/UzMKRPf6FPrzepjWRRDEeG) |
 | `BRIEF.md` | The rules every audit agent follows |

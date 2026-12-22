@@ -1127,11 +1127,13 @@ register(Task(
                   "stays where it is and is listed. On by default."),
         Number("near_hours", "Shoot window (hours)", default=12, minimum=0,
                maximum=240, group="Videos", advanced=True,
+               only_when="move_video=true",
                help="How many hours after a shoot ended a video still "
                     "belongs to it. 0 to 240, default 12. A video taken "
                     "during the shoot always belongs to it."),
         Number("shift_minutes", "Shift video times (minutes)", default=0, minimum=-1440,
                maximum=1440, group="Videos", advanced=True,
+               only_when="move_video=true",
                help="Minutes added to each video's recorded time before it "
                     "is matched to photos. -1440 to 1440, default 0. Only "
                     "needed when the camera writes video times in UTC and "
@@ -1147,13 +1149,13 @@ register(Task(
                   "run only. Turning this off does not stop RAW files or "
                   "previews moving."),
         Folder("raw", "RAW tree", tree=True, default="", must_exist=False,
-               setting="raw", group="Companion files",
+               setting="raw", group="Companion files", advanced=True,
                help="The top of the RAW tree. Each photo's RAW file is moved "
                     "to the matching new folder here. A RAW file is matched "
                     "by capture time, camera and name, wherever it sits in "
                     "the tree. Blank leaves RAW files alone."),
         Folder("previews", "Previews tree", tree=True, default="",
-               must_exist=False, setting="previews", group="Companion files",
+               must_exist=False, setting="previews", group="Companion files", advanced=True,
                help="The top of the previews tree. Each photo's preview is "
                     "moved to the matching new folder here. Previews are "
                     "matched by position. Blank leaves previews alone, and "

@@ -59,6 +59,15 @@ function commonFolder(paths){
   return parts.join(sep);
 }
 
+/* Do the answers so far leave this box anything to do? `read` gives the answer
+   of another box, as text, or null where there is no such box. */
+function inForce(o, read){
+  return !o.only_when || o.only_when.split(",").every(part => {
+    const [gate, want] = part.split("="), now = read(gate);
+    return now === null || want.split("|").includes(now);
+  });
+}
+
 /* Which tree the folder you picked belongs to, and where in it. */
 function whereIsIt(path){
   let best = null;
@@ -78,6 +87,10 @@ function mirroring(){
   return !!(box && box.checked);
 }
 
+function openFolds(el){
+  for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+}
+
 function greyDestinations(){
   if (!CURRENT) return;
   const on = mirroring();
@@ -89,7 +102,15 @@ function greyDestinations(){
     el.closest(".withbtn")?.classList.toggle("locked", on);
     const btn = el.closest(".withbtn")?.querySelector("button");
     if (btn) btn.disabled = on;
+    /* Setup says which tree it is and the line under the folder names it, so
+       the box has nothing to ask. One Setup leaves blank stays, to be filled. */
+    const row = document.getElementById("w_" + o.name);
+    // turned off to type another tree, so the box is brought out of its fold
+    if (row && !on && document.getElementById("o_mirror")) openFolds(row);
+    if (row && o.default) row.hidden = on;
+    else if (on){ el.disabled = false; if (btn) btn.disabled = false; }
   }
+  tidyGroups();
   followTrees();
 }
 
@@ -125,9 +146,15 @@ function followTrees(){
     from.value = swap;
     at = whereIsIt(swap);
   }
-  if (!at || !at.rel){ if (note) note.textContent = said; return; }
-
   const locked = mirroring();
+  if (!at || !at.rel){
+    const used = locked ? CURRENT.options.filter(o => o.tree && o.name !== "folder" && o.default)
+      .map(o => o.label) : [];
+    if (note) note.textContent = said
+      || (used.length ? say("treesUsed", {trees: used.join(", ")}) : "");
+    return;
+  }
+
   const went = [];
   for (const o of CURRENT.options){
     if (!o.tree || o.name === "folder") continue;
@@ -1370,6 +1397,7 @@ function foldSettle(){
   document.querySelectorAll("#form details.gfold").forEach(d => {
     let set = 0;
     d.querySelectorAll("input,select,textarea").forEach(el => {
+      if (el.closest(".opt[hidden]")) return;      // not in force, not counted
       const o = declared[el.id];
       if (o){ if (movedFrom(el, o)) set++; }
       else if (el.type === "checkbox" || el.type === "radio"){ if (el.checked) set++; }
@@ -3409,6 +3437,14 @@ function takeSettings(info){
     SETTINGS_STAMP = info.settings;
 }
 
+/* A heading over nothing goes with the boxes under it. */
+function tidyGroups(){
+  document.querySelectorAll("#form fieldset, #form details.fold").forEach(g => {
+    const rows = [...g.querySelectorAll(".opt")];
+    if (rows.length) g.hidden = rows.every(r => r.hidden);
+  });
+}
+
 function lockLocked(){
   /* An option that names a switch which must be OFF is greyed out while that
      switch is on. Changing the steps of a loop WHILE it is looping is a
@@ -3433,11 +3469,13 @@ function lockLocked(){
   }
   for (const o of CURRENT.options){
     if (!o.only_when) continue;
-    const [gate, want] = o.only_when.split("=");
-    const g = document.getElementById("o_" + gate);
     const row = document.getElementById("w_" + o.name);
-    if (g && row) row.hidden = g.value !== want;
+    if (row) row.hidden = !inForce(o, gate => {
+      const g = document.getElementById("o_" + gate);
+      return !g ? null : g.type === "checkbox" ? String(g.checked) : g.value;
+    });
   }
+  tidyGroups();
   const note = document.getElementById("lockednote");
   if (note){
     const gate = document.getElementById("o_auto_on");
@@ -7640,6 +7678,12 @@ function stepCard(f, i, s, j){
   return h;
 }
 
+function stepAnswer(s, name){
+  const has = Object.prototype.hasOwnProperty.call(s.opts || {}, name);
+  const eff = (s.effective || {})[name];
+  return has ? String(s.opts[name]) : eff ? String(eff.value) : null;
+}
+
 function stepSettings(i, s, j, lock){
   /* Every option of that feature, with the value it would use and where that
      value came from. The point is that nothing is invisible: the fault this
@@ -7652,6 +7696,8 @@ function stepSettings(i, s, j, lock){
     const eff = (s.effective || {})[o.name] || {};
     const mine = Object.prototype.hasOwnProperty.call(s.opts || {}, o.name);
     const value = mine ? s.opts[o.name] : eff.value;
+    // one set on this step is always shown, used or not
+    if (!mine && !inForce(o, gate => stepAnswer(s, gate))) return;
     const came = mine ? "set on this step"
                       : (eff.from === "setup" ? "from Setup" : "the default");
     h += `<div class="stepopt">
@@ -7706,6 +7752,9 @@ function setOpt(i, j, name, value){
   if (!s) return;
   s.opts = s.opts || {};
   s.opts[name] = value;
+  const cat = FLOWCAT.find(c => c.name === s.task);
+  if (cat && cat.options.some(o => (o.only_when || "").split(",")
+      .some(part => part.split("=")[0] === name))) return drawFlows();
   /* Not redrawn: the box you are typing into would lose the caret. The label
      above it is one redraw behind until something else redraws, which is a
      smaller lie than a form that fights you. */

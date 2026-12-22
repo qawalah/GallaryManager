@@ -431,12 +431,12 @@ register(Task(
                   "run only. Turning this off does not stop RAW files or "
                   "previews moving."),
         Folder("raw", "RAW tree", tree=True, default="", must_exist=False, setting="raw",
-               group="Companion files",
+               group="Companion files", advanced=True,
                help="The top of the RAW tree. RAW files are matched by "
                     "capture time, camera and name, wherever they sit in the "
                     "tree. Blank leaves RAW files alone."),
         Folder("previews", "Previews tree", tree=True, default="", must_exist=False,
-               setting="previews", group="Companion files",
+               setting="previews", group="Companion files", advanced=True,
                help="The top of the previews tree. Each moved photo's "
                     "preview is moved to the matching _Culled folder here. "
                     "Blank leaves previews alone."),

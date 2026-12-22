@@ -286,6 +286,8 @@ register(Task(
     line="Mark a whole folder you have already made your mind up about.",
     verb="Label",
     unit="photos",
+    undo="The labels are written into the files, and there is no undo. This list "
+         "says what each file says now.",
     reads=('library', 'raw', 'previews'),
     title="Apply label",
     parent="ratings",
@@ -308,12 +310,12 @@ register(Task(
                   "Off by default: such a photo is listed and left. The old "
                   "colour cannot be recovered."),
         Folder("raw", "RAW tree", tree=True, default="", must_exist=False,
-               setting="raw", group="Other trees",
+               setting="raw", group="Other trees", advanced=True,
                help="The top of the RAW tree, so each photo's RAW file gets "
                     "the colour label too, in its sidecar. Blank labels only "
                     "the folders above."),
         Folder("previews", "Previews tree", tree=True, default="",
-               must_exist=False, setting="previews", group="Other trees",
+               must_exist=False, setting="previews", group="Other trees", advanced=True,
                help="The top of the previews tree, so the colour label shows "
                     "on the tablet. Blank leaves previews alone."),
         Flag("in_file", "Write into the photo",

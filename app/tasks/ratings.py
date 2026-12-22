@@ -388,6 +388,8 @@ register(Task(
     line="Carry stars and colours back onto the originals and their RAWs.",
     verb="Sync",
     unit="ratings",
+    undo="The ratings are written into the files, and there is no undo. This list "
+         "says what each file says now.",
     reads=('previews', 'library', 'raw'),
     title="Rating & tags",
     summary="Copies ratings and colour labels from the previews you rated "

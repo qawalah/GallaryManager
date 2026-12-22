@@ -449,6 +449,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 register(Task(
     name="retime",
     fold_groups=True,
+    open_groups=("Correction", "Fixed amount"),
     line="Correct the time a camera recorded, for a whole shoot at once.",
     verb="Fix the time on",
     unit="photos",
@@ -496,34 +497,40 @@ register(Task(
                   "in the folder moves by the same difference either way."),
         FilePath("reference", "Reference photo", default="", beside="folder",
                group="Correction",
+               only_when="mode=photo",
                help="The photo whose real time you know. Blank uses the "
                     "earliest photo in the folder. A file name alone is "
                     "looked for in the folder. Only used by the first "
                     "method."),
         Option("correct_time", "Real capture time", default="",
                group="Correction",
+               only_when="mode=photo",
                help="The real time the reference photo was taken, for "
                     "example 2024-05-01 09:00:00. Every photo in the folder "
                     "moves by the difference between this and the recorded "
                     "time. Only used by the first method."),
         Number("days", "Shift by (days)", default=0, minimum=-3650, maximum=3650,
-               group="Fixed amount", advanced=True,
+               group="Fixed amount",
+               only_when="mode=amount",
                help="Days to add to every capture time, for the fixed-amount "
                     "method. -3650 to 3650, default 0. A negative number "
                     "moves time backwards. Added to the hours, minutes and "
                     "seconds below."),
         Number("hours", "Shift by (hours)", default=0, minimum=-48, maximum=48,
-               group="Fixed amount", advanced=True,
+               group="Fixed amount",
+               only_when="mode=amount",
                help="Hours to add to every capture time, for the "
                     "fixed-amount method. -48 to 48, default 0. A negative "
                     "number moves time backwards."),
         Number("minutes", "Shift by (minutes)", default=0, minimum=-1440, maximum=1440,
-               group="Fixed amount", advanced=True,
+               group="Fixed amount",
+               only_when="mode=amount",
                help="Minutes to add to every capture time, for the "
                     "fixed-amount method. -1440 to 1440, default 0. A "
                     "negative number moves time backwards."),
         Number("seconds", "Shift by (seconds)", default=0, minimum=-3600, maximum=3600,
-               group="Fixed amount", advanced=True,
+               group="Fixed amount",
+               only_when="mode=amount",
                help="Seconds to add to every capture time, for the "
                     "fixed-amount method. -3600 to 3600, default 0. A "
                     "negative number moves time backwards. The total of "

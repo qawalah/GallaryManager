@@ -388,6 +388,7 @@ register(Task(
         # refused the whole task.
         Option("subfolder", "Subfolder name", default="Developed", kind="text",
                setting="filed_into",
+               only_when="where=subfolder",
                help="The name of the subfolder, default Developed. A name, "
                     "not a path: it is made inside whichever shoot each "
                     "export belongs to. The name is also added to the "

@@ -65,7 +65,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **67 unit tests, 0 failures; lint 0 errors**.
+  **82 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -88,7 +88,7 @@ NAS) and is **not** in this repo.
   Backups are off (`allowBackup=false`, data-extraction rules exclude it).
 - The same DataStore holds `transfer.v1` (backup and camera settings, the FTP
   password among them). `filesDir/sent.jsonl` is the record of what each server
-  confirmed, `filesDir/track.tsv` the positions written down while receiving,
+  confirmed (a line with `gone` is a photo removed from the phone since), `filesDir/track.tsv` the positions written down while receiving,
   `filesDir/library/` the settings and index of "This phone".
 - In shared storage: `DCIM/Inbox` (from the camera) and `#recycle` (photos
   deleted on the phone; emptied from the Transfer page).
@@ -124,6 +124,16 @@ stars/colour/tag/untag/delete/undo), `/api/thumb`, `/api/file`, `/api/video`,
 4.1.0 `/api/upload` and `/api/upload/have` (`upload` in `can`). Answers are
 read as loose JSON (`data/Reading.kt`) — never strict classes — so a server
 that grows a field does not break the app. Ask `can`, never parse `release`.
+
+Backing up (`data/Backup.kt`): `/api/upload/have` answers `have` (`{rel: sha}`) and
+`named` (`{rel: {sha: rel it has there}}`, a copy that had to take a number).
+`/api/upload` answers `status` (`saved`, `same`, `replaced`, `joined`: marks from
+both sides), `sha256` and `rel`. **Send the next files of that shot under the stem
+of `rel`**, photo first, or a RAW ends up beside another photo. The camera's inbox
+goes to the `trees` entry with `key: "inbox"` when the server has one, so its own
+Sort into folders finds it. `/api/waiting` counts what waits there. Undo answers
+`left`, what it could not put back and why. A task option may carry `only_when` and
+`tree` (`ToolOption.shown`).
 
 A server that is not set up yet (no library chosen) is not an empty library:
 signed in, its `/api/client` answer has no entry with `key: "library"` in

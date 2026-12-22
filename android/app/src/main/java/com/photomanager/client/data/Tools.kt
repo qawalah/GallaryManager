@@ -12,15 +12,20 @@ data class ToolOption(
     val help: String = "", val choices: List<Triple<String, String, String>> = emptyList(),
     val min: Double? = null, val max: Double? = null, val many: Boolean = false,
     val suffixes: List<String> = emptyList(), val needsOff: String = "", val onlyWhen: String = "",
+    val tree: Boolean = false,
     val variables: List<Pair<String, String>> = emptyList(),
 ) {
     val isOn get() = default == "true"
 
-    /** Shown only while another choice has a value it belongs to ("what=restore"). */
-    fun shown(values: Map<String, String>): Boolean {
-        if (onlyWhen.isBlank()) return true
-        return values[onlyWhen.substringBefore('=')] == onlyWhen.substringAfter('=')
-    }
+    /**
+     * Shown only while another choice has a value it belongs to ("what=restore",
+     * "which=stars|exact", or several with a comma, which must all be so). A
+     * tree that comes from the server's Setup has nothing to ask either.
+     */
+    fun shown(values: Map<String, String>): Boolean =
+        !(tree && default.isNotBlank() && values["mirror"] == "true") &&
+        onlyWhen.split(',').filter { it.isNotBlank() }.all { part ->
+            values[part.substringBefore('=')].orEmpty() in part.substringAfter('=').split('|') }
 
     fun locked(values: Map<String, String>) = needsOff.isNotBlank() && values[needsOff] == "true"
 }
@@ -104,7 +109,7 @@ object Tools {
         choices = o.list("choices").map { Triple(it.str("value"), it.str("label"), it.str("group")) },
         min = text(o["min"]).toDoubleOrNull(), max = text(o["max"]).toDoubleOrNull(),
         many = o.bool("many"), suffixes = o.words("suffixes"),
-        needsOff = o.str("needs_off"), onlyWhen = o.str("only_when"),
+        needsOff = o.str("needs_off"), onlyWhen = o.str("only_when"), tree = o.bool("tree"),
         variables = o.list("variables").map { it.str("name") to it.str("label") },
     )
 

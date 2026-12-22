@@ -343,13 +343,13 @@ register(Task(
                   "run only. Turning this off does not stop RAW files or "
                   "previews moving."),
         Folder("raw", "RAW tree", tree=True, default="", must_exist=False,
-               setting="raw", group="Companion files",
+               setting="raw", group="Companion files", advanced=True,
                help="The top of the RAW tree. A spare frame's RAW file is "
                     "moved to the matching _Culled folder here. Blank leaves "
                     "RAW files alone, which gives several RAW files for one "
                     "kept JPEG. Ignored while Trees from Setup is on."),
         Folder("previews", "Previews tree", tree=True, default="",
-               must_exist=False, setting="previews", group="Companion files",
+               must_exist=False, setting="previews", group="Companion files", advanced=True,
                help="The top of the previews tree. A spare frame's preview "
                     "is moved to the matching _Culled folder here. Blank "
                     "leaves previews alone, so the tablet still shows the "

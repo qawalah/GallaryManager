@@ -182,11 +182,13 @@ register(Task(
                   "end. On by default."),
         Number("over_pct", "Over-exposed from (%)", default=E.OVER_PCT,
                minimum=0.1, maximum=100, group="Thresholds",
+               only_when="find_over=true",
                help="A photo is over-exposed when at least this share of it "
                     "is pure white. 0.1 to 100, default 5. 5% is a lot of "
                     "white sky, and 1% is strict."),
         Number("under_pct", "Under-exposed from (%)", default=E.UNDER_PCT,
                minimum=0.1, maximum=100, group="Thresholds",
+               only_when="find_under=true",
                help="A photo is under-exposed when at least this share of it "
                     "is pure black. 0.1 to 100, default 40. The default is "
                     "high because a night photo is often half black."),
@@ -198,11 +200,13 @@ register(Task(
                   "default."),
         Option("tag_over", "Over-exposed tag", default="overexposed", blank_ok=True,
                kind="text", group="Tags",
+               only_when="write_tags=true,find_over=true",
                help="The tag written on an over-exposed photo and its "
                     "sidecar, so Search and Lightroom can find it. Default "
                     "overexposed. Blank reports without writing."),
         Option("tag_under", "Under-exposed tag", default="underexposed", blank_ok=True,
                kind="text", group="Tags",
+               only_when="write_tags=true,find_under=true",
                help="The tag written on an under-exposed photo and its "
                     "sidecar, so Search and Lightroom can find it. Default "
                     "underexposed. Blank reports without writing."),

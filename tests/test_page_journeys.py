@@ -543,6 +543,24 @@ class Journeys(unittest.TestCase):
             self.assertEqual(pg.evaluate("() => TRAIL.length"), was)
         self.page(work)
 
+    def test_a_form_asks_only_what_its_answers_use(self):
+        def work(pg):
+            seen = "(n) => !document.getElementById('w_' + n).hidden"
+            pg.evaluate("() => openFeature('retime')")
+            pg.wait_for_selector("#o_mode")
+            self.assertTrue(pg.evaluate(seen, "correct_time"))
+            self.assertFalse(pg.evaluate(seen, "hours"))
+            pg.select_option("#o_mode", "amount")
+            self.assertFalse(pg.evaluate(seen, "correct_time"))
+            self.assertTrue(pg.is_visible("#o_hours"))
+            pg.evaluate("() => openFeature('exposure')")
+            pg.wait_for_selector("#o_tag_over", state="attached")
+            self.assertTrue(pg.evaluate(seen, "tag_over"))
+            pg.evaluate("() => document.getElementById('o_find_over').click()")
+            self.assertEqual([False, False, True], [pg.evaluate(seen, n) for n in
+                             ("tag_over", "over_pct", "tag_under")])
+        self.page(work)
+
 
 if __name__ == "__main__":
     unittest.main()

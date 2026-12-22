@@ -2519,9 +2519,11 @@ class InABrowser(unittest.TestCase):
                                         "d => [d.dataset.g, d.open]")
             self.assertEqual(first, ["Folders", True])
             self.assertTrue(self._box_in_view(pg, "o_folder"))
-            rest = pg.eval_on_selector_all(
-                "#form details.gfold", "e => e.slice(1).filter(d => d.open).length")
-            self.assertEqual(rest, 0)
+            # and the question the tool is about, which it says itself. The boxes
+            # for a fixed amount wait for that answer.
+            rest = pg.eval_on_selector_all("#form details.gfold",
+                "e => e.slice(1).filter(d => d.open && !d.hidden).map(d => d.dataset.g)")
+            self.assertEqual(rest, ["Correction"])
         self.page(work)
 
     def test_folding_by_date_sends_the_same_plan_request(self):

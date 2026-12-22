@@ -313,9 +313,12 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 register(Task(
     name="tags",
     fold_groups=True,
+    open_groups=("Rule",),
     line="Put tags on a whole folder, or on whatever matches a rule.",
     verb="Tag",
     unit="photos",
+    undo="The tags are written into the files, and there is no undo. This list "
+         "says what each file says now.",
     reads=("library", "raw", "previews"),
     title="Tag photos",
     parent="ratings",
@@ -340,19 +343,23 @@ register(Task(
                     "you rate and label more of them."),
         Number("stars", "Stars", default=4, minimum=1, maximum=5,
                group="Rule",
+               only_when="which=stars|exact",
                help="The rating the two rating rules compare with. 1 to 5, "
                     "default 4. Ignored by the other rules."),
         Choice("colour", "Colour label", default="", choices=_colour_choices,
                group="Rule",
+               only_when="which=colour",
                help="The colour label for the 'Carrying one colour label' "
                     "rule. Ignored by the other rules."),
         Option("lens", "Lens name contains", default="", group="Rule",
+               only_when="which=lens",
                help="Text the lens name must contain, for the 'Shot on a "
                     "lens' rule. Part of the name is enough: 25/F1.7 finds "
                     "LUMIX G 25/F1.7. The Storage tab lists the exact lens "
                     "names your cameras write."),
         Choice("focal", "Focal range", default="Normal (36-70mm)",
                choices=_focal_choices, group="Rule",
+               only_when="which=focal",
                help="The focal length range for the 'In a focal range' rule, "
                     "default Normal (36-70mm). The full-frame equivalent is "
                     "used where the camera records it, so 25mm on a GH4 "

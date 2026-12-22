@@ -146,7 +146,14 @@ def plan(opts) -> Plan:
                 p.rows[-1].target = copy
                 p.rows[-1].detail += ", already copied there"
                 p.rows[-1].data = {"from": path, "there": copy}
+            elif not copy_only and path in g["sidecar"] and any(
+                    os.path.splitext(j)[0] == os.path.splitext(path)[0]
+                    for j in g["jpeg"]):
+                p.rows[-1].detail += ", copied: the photo keeps its own"
 
+    if copy_only:
+        p.impact = {"verb": "Copy", "undo": "The library is not changed. Delete the "
+                                            "copies in the RAW tree to undo it."}
     p.stats = [
         ("Shots with both a JPEG and a RAW", f"{pairs:,}"),
         ("Files to " + ("copy" if copy_only else "move"), f"{len(p.rows):,}"),

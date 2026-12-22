@@ -275,5 +275,29 @@ class WhatTheScreensAsk(_Trees):
                 browse.album_ask(key)
 
 
+class OnlyWhatTheAnswerUses(unittest.TestCase):
+    def test_every_condition_can_come_true(self):
+        """A box waiting for an answer the form does not have is a box nobody
+        would ever see again."""
+        seen = 0
+        for task in R.all_tasks():
+            options = {o.name: o for o in task.options}
+            for one in task.options:
+                for gate, wanted in R.shown_when(one):
+                    seen += 1
+                    kind = options[gate]
+                    can = {"true", "false"} if kind.kind == "flag" else \
+                        {c["value"] for c in kind.describe()["choices"]}
+                    self.assertLessEqual(set(wanted), can, f"{task.name}.{one.name}")
+        self.assertGreater(seen, 30)
+
+    def test_a_box_that_waits_for_nothing_is_refused(self):
+        bad = R.Task(name="x-bad", title="Bad", summary="", options=[
+            R.Option("a", "A", only_when="gone=1")], plan=None, apply=None)
+        with self.assertRaises(ValueError):
+            R.register(bad)
+        self.assertIsNone(R.get("x-bad"))
+
+
 if __name__ == "__main__":
     unittest.main()
