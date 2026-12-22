@@ -1465,6 +1465,11 @@ class Handler(BaseHTTPRequestHandler):
         from core import access
         return self._at_this_machine() or access.is_on()
 
+    def _start(self) -> dict:
+        from app import start as _start
+        return _start.status(ALLOWED_ROOTS, PORT, public_port(),
+                             self._may_choose_fence())
+
     def _signed_in(self) -> bool:
         """Once per request, so a wrong Basic password counts as one miss."""
         if self._gate is None:
@@ -1551,9 +1556,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "why": "That is not the password."},
                               401)
         access.got_in(who)
-        days = access.DAYS if said.get("remember", True) else 1
+        self._let_stay({"ok": True},
+                       access.DAYS if said.get("remember", True) else 1)
+
+    def _let_stay(self, out: dict, days: int) -> None:
+        """An answer that signs this browser in as well."""
+        from core import access
         value = access.ticket(days)
-        body = json.dumps({"ok": True}).encode("utf-8")
+        body = json.dumps(out).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -1662,6 +1672,8 @@ class Handler(BaseHTTPRequestHandler):
                                "auto_results": list(AUTO_RESULTS),
                                "automation": automation_state(),
                                "machine": _load.machine()})
+        if route == "/api/start":
+            return self._json(self._start())
         if route == "/api/tasks":
             from core import settings as _s
             saved = _s.load()
@@ -2090,6 +2102,26 @@ class Handler(BaseHTTPRequestHandler):
             from app.tasks import wording as _words
             got, code = _words.change(self._body())
             return self._json(got, code)
+        if route == "/api/start":
+            # Get started: the library, the name or the password, one at a
+            # time, through the same tasks and the same fence as Setup.
+            from app import start as _start
+            body = self._body()
+            why = _start.save(body, lambda task, opts: check_paths(
+                task, opts, choosing=self._may_choose_fence()))
+            if why:
+                return self._json({"error": why}, 400)
+            if "library" in body:
+                # Started now rather than at the index loop's next glance, so
+                # the page that asked is told "reading", not "no library".
+                look_at_index(False)
+            if "password" in body:
+                # Whoever just typed the new password twice is not asked for
+                # it a third time. In this same answer, so that nothing the
+                # page asks for in between finds itself locked out.
+                from core import access
+                return self._let_stay(self._start(), access.DAYS)
+            return self._json(self._start())
         if route == "/api/people":
             from core import browse as _b, catalogue as _cat
             body = self._body()
@@ -2999,6 +3031,9 @@ def serve(port: int = PORT) -> None:
         # A PC program has no port mapping; the container wording would send
         # someone looking for an 8842 that does not exist.
         print(f"  listening  port {port} on this PC ({_desktop.address(port)})")
+    elif os.environ.get("PM_PUBLIC_PORT", "").strip() == str(port):
+        # On the NAS's own network there is no mapping to explain.
+        print(f"  open       http://<this NAS>:{port}")
     else:
         print(f"  listening  port {port} INSIDE the container")
         print(f"             in a browser use the port you mapped it to")

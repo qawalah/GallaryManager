@@ -2,8 +2,9 @@
 
 The app works on a NAS it cannot see the whole of: a mount that did not happen,
 a tree never set, a repair job never scheduled - each of those is quiet until a
-feature trips over it. So this is the first thing a new install opens, and the
-page to come back to when something behaves oddly.
+feature trips over it. A new install opens on Get started (app/start.py),
+which asks for the least it can; this is the page to come back to when
+something behaves oddly.
 
 Every line is measured, not assumed: the folder is looked at, a real folder is
 made and removed to prove writing works, the repair job's own mark is read.
@@ -20,8 +21,12 @@ from core import access, acl, perms
 from core import settings as S
 from core.store import store_path
 
-OK, WARN, BAD = "ok", "warn", "bad"
-MARK = {OK: "✓ Fine", WARN: "! Worth a look", BAD: "✗ Needs doing"}
+# LATER is something never set up that nothing is waiting for. It used to say
+# "Worth a look", so a new install opened on eight warnings and one of them,
+# the library, was the only one that mattered.
+OK, WARN, BAD, LATER = "ok", "warn", "bad", "later"
+MARK = {OK: "✓ Fine", WARN: "! Worth a look", BAD: "✗ Needs doing",
+        LATER: "Optional"}
 
 TREES = [("library", "The library", True), ("raw", "The RAW tree", False),
          ("previews", "The previews tree", False),
@@ -42,7 +47,7 @@ def checks(try_writing: bool = True) -> list:
     for key, label, needed in TREES:
         root = str(saved[key] or "").strip()
         if not root:
-            out.append((label, BAD if needed else WARN,
+            out.append((label, BAD if needed else LATER,
                         "not set" + ("" if needed else " - tools that use it are off"),
                         "Setup"))
             continue
@@ -70,18 +75,18 @@ def checks(try_writing: bool = True) -> list:
 
     from core import timeline
     tl = timeline.store_info(store_path("timeline.tsv"))
-    out.append(("Google Timeline", OK if tl.ok else WARN,
+    out.append(("Google Timeline", OK if tl.ok else LATER,
                 f"{tl.count:,} points, up to {tl.last[:10]}" if tl.ok
                 else "not imported - Geotag has nothing to match against",
                 "" if tl.ok else "Geotag"))
     places = os.path.isfile(store_path("places.tsv"))
-    out.append(("Place names", OK if places else WARN,
+    out.append(("Place names", OK if places else LATER,
                 "imported" if places else "not imported - folders get no place name",
                 "" if places else "Sort into folders"))
 
     named = [c for c in ("red", "yellow", "green", "blue", "purple")
              if str(saved.values.get(f"label_{c}_name") or "").strip()]
-    out.append(("Colour meanings", OK if named else WARN,
+    out.append(("Colour meanings", OK if named else LATER,
                 f"{len(named)} of 5 colours named", "" if named else "Colour meanings"))
 
     try:
@@ -179,8 +184,10 @@ def plan(opts) -> Plan:
                           data={"state": state}))
     bad = sum(1 for l in lines if l[1] == BAD)
     warn = sum(1 for l in lines if l[1] == WARN)
-    p.stats = [("Fine", f"{len(lines) - bad - warn}"),
-               ("Worth a look", f"{warn}"), ("Needs doing", f"{bad}")]
+    later = sum(1 for l in lines if l[1] == LATER)
+    p.stats = [("Fine", f"{len(lines) - bad - warn - later}"),
+               ("Worth a look", f"{warn}"), ("Needs doing", f"{bad}"),
+               ("Optional", f"{later}")]
     if first_run():
         p.notes.append("Start here: set the library in Setup, then come back.")
         # And the other way in, for somebody who does not want to point this at

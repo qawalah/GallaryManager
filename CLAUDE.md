@@ -70,6 +70,7 @@ app/page.py      assembles the page from app/web/page/*; holds GUIDE, ART
                  and the theme tables as Python data (tests read them)
 app/libraryui.py joins app/web/library/* (the 3.0 library shell)
 app/grouping.py  "which frames are one shot", shared by several tasks
+app/start.py     Get started, the first-run screen: status and saves (/api/start)
 app/version.py   which code is running (page header)
 app/wordsource.py where each tool's text is written in the source (Wording
                  export, tools/merge_wording.py)
@@ -289,7 +290,7 @@ What a full port touches:
 | Hidden/system folders | skips `@eaDir`, `#recycle`, Linux root folders (`SYSTEM_FOLDERS`, `app/server.py`) | add `$RECYCLE.BIN`, `System Volume Information`, `Windows`, `Program Files` |
 | File locks | `os.replace` succeeds on an open file | raises `PermissionError` while another program has the file open; photo rewrites retry through `core/replace.py` (sidecars are still written in place) |
 | Install | `python:3.12-slim` image, code mounted read-only | needs Python on PATH; later a bundled Python or installer |
-| Network | container port 8842 -> 8080 | Defender firewall prompt on first run; `core/discovery.py` answers LAN discovery |
+| Network | container on the host network, port 8842 | Defender firewall prompt on first run; `core/discovery.py` answers LAN discovery |
 | Paths | one mount at the NAS path (`/volume1/homes/...`) | drive letters and UNC paths; `core/paths.py` does all path arithmetic, test it with `C:\` and `\\server\share` |
 
 Run the full test suite on real Windows before changing any of these. The
@@ -310,7 +311,9 @@ builds both parts; a **new `version` in `devstore.json`** publishes them:
 - **NAS** (`Dockerfile`, `docker-v<version>`): published privately to
   `ghcr.io/qawalah/photo-manager`; Watchtower on the NAS installs it from
   `docker-compose.yml` (DevStore `docs/nas-setup.md`). The `HEALTHCHECK` must
-  stay: the image is only published once it reports healthy. `nas/docker-compose.yml`
+  stay: the image is only published once it reports healthy. The compose file
+  uses `network_mode: host`, because the phone's discovery broadcast does not
+  cross a port mapping. `nas/docker-compose.yml`
   is the older "copy the code folder" setup and is still tested.
 
 - **Android** (`android/`, `android-v<versionName>+<versionCode>`): signed in
