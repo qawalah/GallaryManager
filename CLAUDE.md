@@ -1,4 +1,9 @@
-# Photo Manager
+# Gallery Manager
+
+Called Photo Manager until 4.0.2 (owner, 2026-12-22). Names people do not read
+keep the old one, so installs and settings survive: `photo-manager` in
+`devstore.json`, `%LOCALAPPDATA%\PhotoManager`, `PhotoManager.pyw`/`.ico`, the
+Android `applicationId`.
 
 A photo-library manager: sorts, geotags, rates, tags, culls and de-duplicates
 photos, splits RAWs, videos and previews into mirror trees, and runs all of

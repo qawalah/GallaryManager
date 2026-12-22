@@ -5826,7 +5826,7 @@ class InABrowser(unittest.TestCase):
               await navigator.serviceWorker.ready;
               for (let i = 0; i < 50; i++){
                 const had = await caches.match("./");
-                if (had) return (await had.text()).includes("<title>Photo Manager");
+                if (had) return (await had.text()).includes("<title>Gallery Manager");
                 await new Promise(r => setTimeout(r, 100));
               }
               return "never kept"; }""")
@@ -5851,7 +5851,7 @@ class InABrowser(unittest.TestCase):
             finally:
                 pg.context.set_offline(False)
             self.assertEqual(got[0], 200)
-            self.assertIn("<title>Photo Manager</title>", got[1])
+            self.assertIn("<title>Gallery Manager</title>", got[1])
         self.page(work)
 
     # ------------------------------------------------------- Setup > Wording

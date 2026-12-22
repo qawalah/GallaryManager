@@ -11,7 +11,7 @@ cd /d "%~dp0"
 where python.exe >nul 2>nul
 if errorlevel 1 (
   echo Python was not found on the PATH, so the shortcuts cannot be removed
-  echo from here. Delete "Photo Manager" from the Start menu, the desktop and
+  echo from here. Delete "Gallery Manager" from the Start menu, the desktop and
   echo shell:startup by hand - nothing else was installed.
   pause
   exit /b 1

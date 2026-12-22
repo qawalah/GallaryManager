@@ -6,7 +6,7 @@ whoever picks it up starts from a decision rather than a blank page.
 
 ## Next
 
-### Update Pillow from inside Photo Manager
+### Update Pillow from inside Gallery Manager
 
 **Why.** Pillow draws every preview and thumbnail. The Windows program ships
 one copy of it (`windows/wheels/`, installed by Install.bat without the
@@ -25,7 +25,7 @@ line, which is exactly what this app exists to spare people.
   follows the app's four steps: it says what it will do (from version X to Y,
   where, how big), then does it, then says what happened.
 - A running program cannot swap a library it has already loaded, so the card
-  then offers **Restart Photo Manager**. On a PC that is the tray's program
+  then offers **Restart Gallery Manager**. On a PC that is the tray's program
   restarting itself. On the NAS it is the same exit the container already
   restarts from.
 - **Go back to the bundled version** reinstalls the shipped copy from
@@ -45,7 +45,7 @@ line, which is exactly what this app exists to spare people.
 
 **Open questions.** Should updates go into the user's own Python
 (`pip --user`, as Install.bat does) or into a folder of the app's own under
-`%LOCALAPPDATA%\PhotoManager`? The second keeps Photo Manager from changing
+`%LOCALAPPDATA%\PhotoManager`? The second keeps Gallery Manager from changing
 what other Python programs on the PC see, and is what the NAS already does.
 
 ### Stronger password storage

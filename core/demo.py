@@ -469,7 +469,7 @@ def build(root: str, progress=None) -> dict:
     # makes somebody stop trusting the numbers.
     (kept if os.path.exists(os.path.join(root, MARK)) else made).append(MARK)
     with open(os.path.join(root, MARK), "w", encoding="utf-8") as fh:
-        fh.write("Built by Photo Manager as a sample library to practise on.\n"
+        fh.write("Built by Gallery Manager as a sample library to practise on.\n"
                  "Removing this file stops the app from being willing to "
                  "delete the folder for you.\n")
     total = len(SHOTS) + len(CLIPS)

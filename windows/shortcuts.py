@@ -1,4 +1,4 @@
-"""Make or remove Photo Manager's shortcuts. Run by Install.bat and Uninstall.bat.
+"""Make or remove Gallery Manager's shortcuts. Run by Install.bat and Uninstall.bat.
 
     python shortcuts.py install     Start menu, desktop, and Startup
     python shortcuts.py remove      all three taken away again

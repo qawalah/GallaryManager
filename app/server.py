@@ -3025,7 +3025,7 @@ def serve(port: int = PORT) -> None:
 
     where = fence_said()
     ok, data = store.writable()
-    print("Photo Manager")
+    print("Gallery Manager")
     from core import desktop as _desktop
     if _desktop.as_program():
         # A PC program has no port mapping; the container wording would send
@@ -3066,7 +3066,7 @@ def serve(port: int = PORT) -> None:
         print("  library    no library folder set yet (Setup)")
     threading.Thread(target=index_loop, daemon=True).start()
 
-    # Answer "is there a Photo Manager here?" shouted on the local network, so a
+    # Answer "is there a Gallery Manager here?" shouted on the local network, so a
     # phone finds this without anyone reading an address off a router page.
     # Never fatal: a network stack that will not have it, or a second copy
     # already listening, leaves the server itself untouched.

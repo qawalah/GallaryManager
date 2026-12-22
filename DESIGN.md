@@ -1,5 +1,5 @@
 ---
-name: Photo Manager
+name: Gallery Manager
 description: A photo-library manager typeset like an exhibition catalogue, on black stock by default, with the photographs as its plates.
 colors:
   accent-dark: "#f1efe9"
@@ -219,7 +219,7 @@ components:
     width: "360px"
 ---
 
-# Design System: Photo Manager
+# Design System: Gallery Manager
 
 This file records the visual system of the served page (release 4.0, the catalogue). `docs/DESIGN.md` is a different file: it explains why the app behaves as it does.
 
@@ -229,7 +229,7 @@ The tokens live in the build, not here: the palette, shapes, type scale and moti
 
 **Creative North Star: "The Exhibition Catalogue"**
 
-Photo Manager is set like a museum photography catalogue. The photographs are the plates, and everything else is set around them in one typeface, on one type scale, divided by hairline rules, with each section of tools opened by a band of its own ink. The default stock is black: a near-black ground, a sheet a half step lighter, bone ink, and a warm grey for the quieter line. In light mode the same page is printed on white stock in black ink.
+Gallery Manager is set like a museum photography catalogue. The photographs are the plates, and everything else is set around them in one typeface, on one type scale, divided by hairline rules, with each section of tools opened by a band of its own ink. The default stock is black: a near-black ground, a sheet a half step lighter, bone ink, and a warm grey for the quieter line. In light mode the same page is printed on white stock in black ink.
 
 Density follows the job. Home and Photos give the plates the room, tool pages and Settings are a column of ruled rows with space between them, and the list a run is about to apply reads as a catalogue checklist with its count at plate size. Colour is rationed. Apart from the photographs, the only colour in the chrome is the ink of the section you are in, one of five, one per group of tools. The primary action is printed in the page's own ink.
 

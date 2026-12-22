@@ -3,6 +3,15 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.0.2 - 2026-12-22
+
+### Changed
+
+- **The app is called Gallery Manager.** It was Photo Manager. The name
+  changes on the page, the sign-in screen, the tray and the shortcuts, as it
+  does in the Android app (1.3.1). Settings, folders and addresses stay where
+  they are. A shortcut with the old name is replaced when a new one is made.
+
 ## 4.0.1 - 2026-12-22
 
 First-time setup, on Windows and on the NAS, and a new icon.

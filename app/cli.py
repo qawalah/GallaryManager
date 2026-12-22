@@ -20,7 +20,7 @@ import app.tasks  # noqa: F401  - importing registers every task
 
 
 def _usage(code: int = 1) -> int:
-    print("Photo Manager\n")
+    print("Gallery Manager\n")
     print("  run <tool> [--option value ...]     say what would happen")
     print("  run <tool> ... --apply              and then do it")
     print("  run <tool> --help                   what this tool accepts")
