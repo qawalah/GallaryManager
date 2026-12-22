@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-10-21T22:52:29Z",
-  "title": "Design System: Photo Manager",
+  "title": "Design System: Gallery Manager",
   "extensions": {
     "colorMeta": {
       "accent-dark": {
@@ -954,7 +954,7 @@
   ],
   "narrative": {
     "northStar": "The Exhibition Catalogue",
-    "overview": "Photo Manager is set like a museum photography catalogue. The photographs are the plates, and everything else is set around them in one typeface, on one type scale, divided by hairline rules, with each section of tools opened by a band of its own ink. The default stock is black: a near-black ground, a sheet a half step lighter, bone ink, and a warm grey for the quieter line. In light mode the same page is printed on white stock in black ink.\n\nDensity follows the job. Home and Photos give the plates the room, tool pages and Settings are a column of ruled rows with space between them, and the list a run is about to apply reads as a catalogue checklist with its count at plate size. Colour is rationed. Apart from the photographs, the only colour in the chrome is the ink of the section you are in, one of five, one per group of tools. The primary action is printed in the page's own ink.\n\nThe system refuses the category default of grey cards nested in cards, pastel figure tiles, rounded everything and one blue accent. Motion is a page being turned and laid flat: quick to arrive, slow to settle, never a bounce, and nothing at all for anybody who has asked the machine for less.",
+    "overview": "Gallery Manager is set like a museum photography catalogue. The photographs are the plates, and everything else is set around them in one typeface, on one type scale, divided by hairline rules, with each section of tools opened by a band of its own ink. The default stock is black: a near-black ground, a sheet a half step lighter, bone ink, and a warm grey for the quieter line. In light mode the same page is printed on white stock in black ink.\n\nDensity follows the job. Home and Photos give the plates the room, tool pages and Settings are a column of ruled rows with space between them, and the list a run is about to apply reads as a catalogue checklist with its count at plate size. Colour is rationed. Apart from the photographs, the only colour in the chrome is the ink of the section you are in, one of five, one per group of tools. The primary action is printed in the page's own ink.\n\nThe system refuses the category default of grey cards nested in cards, pastel figure tiles, rounded everything and one blue accent. Motion is a page being turned and laid flat: quick to arrive, slow to settle, never a bounce, and nothing at all for anybody who has asked the machine for less.",
     "keyCharacteristics": [
       "Black catalogue stock by default and white stock in light mode, in one warm neutral family.",
       "One variable typeface, Archivo, served by the app itself, on eight sizes and nothing between.",

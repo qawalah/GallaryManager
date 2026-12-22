@@ -24,6 +24,21 @@ except Exception:                           # noqa: BLE001
     HAVE_PIL = False
 
 
+def setUpModule():
+    """Settings of its own: some of these save, and must not depend on what
+    another module left PM_DATA pointing at."""
+    global _WAS, _DATA
+    _WAS, _DATA = os.environ.get("PM_DATA"), tempfile.mkdtemp(prefix="demo-data-")
+    os.environ["PM_DATA"] = _DATA
+
+
+def tearDownModule():
+    os.environ.pop("PM_DATA", None)
+    if _WAS is not None:
+        os.environ["PM_DATA"] = _WAS
+    shutil.rmtree(_DATA, ignore_errors=True)
+
+
 class WhatItSaysItWillMake(unittest.TestCase):
     """The recipe is readable without building anything, which is what lets the
     plan say exactly what it would write."""

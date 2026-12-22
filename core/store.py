@@ -7,7 +7,11 @@ both, which is what the container sets.
 
 from __future__ import annotations
 
+import contextlib
 import os
+import tempfile
+import threading
+import time
 
 _DEFAULT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                         "config")
@@ -70,3 +74,86 @@ def writable() -> tuple[bool, str]:
 
 def store_path(name: str) -> str:
     return os.path.join(data_dir(), name)
+
+
+# ------------------------------------------------------------- writing safely
+#
+# A save is read, change, write. Two of them at once - a phone and the page, or
+# the page and a scheduled command - each wrote the same `.part` file, and what
+# landed was one JSON document with the tail of another after it. The next read
+# gave up on it and answered with the defaults, so all of Setup was gone.
+_LOCK = threading.RLock()
+_HELD = threading.local()
+
+# Damaged files put aside since this program started, for the page to say so.
+BROKEN: list = []
+
+
+@contextlib.contextmanager
+def locked(path: str):
+    """Only one writer of this file at a time, in this program or another one.
+
+    The file lock is best effort: some network drives have none, and a save
+    that cannot lock is still better than no save.
+    """
+    with _LOCK:
+        deep = getattr(_HELD, "deep", 0)
+        handle = None
+        if not deep:
+            try:
+                handle = open(path + ".lock", "a+b")
+                _file_lock(handle)
+            except OSError:
+                pass
+        _HELD.deep = deep + 1
+        try:
+            yield
+        finally:
+            _HELD.deep = deep
+            if handle is not None:
+                handle.close()               # closing it lets go of the lock
+
+
+def _file_lock(handle) -> None:
+    if os.name == "nt":
+        import msvcrt
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+
+
+def write_text(path: str, text: str) -> None:
+    """Into place whole, through a temporary file nobody else is writing."""
+    from .replace import replace_file
+    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".part",
+                               dir=os.path.dirname(path) or ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        try:
+            mode = os.stat(path).st_mode & 0o777
+        except OSError:
+            mask = os.umask(0)
+            os.umask(mask)
+            mode = 0o666 & ~mask             # mkstemp makes it private otherwise
+        os.chmod(tmp, mode)
+        replace_file(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
+
+
+def put_aside(path: str) -> str:
+    """Rename a file that cannot be read, so the next save does not replace it."""
+    stem, ext = os.path.splitext(path)
+    base = f"{stem}.broken-{time.strftime('%Y-%m-%d-%H%M%S')}"
+    where, n = base + ext, 1
+    while os.path.exists(where):
+        n += 1
+        where = f"{base}-{n}{ext}"
+    os.rename(path, where)
+    BROKEN.append(where)
+    return where

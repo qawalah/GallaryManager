@@ -121,7 +121,7 @@ class ThePageLoads(Served):
     def test_the_html_is_served(self):
         with urllib.request.urlopen(self.base) as f:
             body = f.read().decode()
-        self.assertIn("Photo Manager", body)
+        self.assertIn("Gallery Manager", body)
 
     def test_every_task_is_offered_with_a_form(self):
         info = self.get("api/tasks")
@@ -278,9 +278,10 @@ class SeeingThePhoto(Served):
 
     def test_something_that_is_not_a_picture_is_refused(self):
         """Otherwise this is a way to read any file on the NAS."""
-        other = os.path.join(self.dir, "notes.txt")
+        other = os.path.join(self.lib, "notes.txt")
         with open(other, "w", encoding="utf-8") as fh:
             fh.write("private")
+        S.ALLOWED_ROOTS[:] = [os.path.realpath(self.lib)]
         self.assertEqual(self.fetch(other)[0], 415)
 
     def test_and_so_is_a_photo_outside_the_allowed_folders(self):

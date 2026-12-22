@@ -58,3 +58,4 @@ from . import exposure          # noqa: F401
 from . import forget            # noqa: F401
 from . import timeline          # noqa: F401
 from . import wording           # noqa: F401
+from . import mend_xmp           # noqa: F401

@@ -1152,6 +1152,8 @@ body.viewing{overflow:hidden}
   border-radius:var(--r-card);padding:6px;box-shadow:0 14px 40px rgba(0,0,0,.5);z-index:5;
   animation:pm-rise .16s ease both}
 .vtop .vpop{bottom:auto;top:52px}
+/* On a phone it opens at the bottom, where the stars were lying over it. */
+.vtop:has(.vpop:not([hidden])){z-index:6}
 .vpop.vright{left:auto;right:0;transform:none}
 .vpop[hidden]{display:none}
 .vopt{display:flex;align-items:center;gap:10px;width:100%;margin:0;min-height:44px;padding:0 12px;

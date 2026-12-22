@@ -36,7 +36,7 @@ from app.registry import (Choice, Flag, Folder, Number, Option, Plan, Result, Ro
 from core import meter
 from core import perms
 from core import labels as L
-from core import facts, ledger, tags, walk
+from core import facts, ledger, sent, tags, walk
 from core.pairs import build_index, find_partner, identity
 from core.paths import (mirror_anchor, ensure_folder, mirror,
                         safe_target, tidy_empty_folders, roots_of, under, developed_beside)
@@ -306,7 +306,7 @@ def plan(opts, progress=None) -> Plan:
                           data={"action": "copy", "from": source, "to": target}))
 
     # ---- and what to take out again
-    taken = 0
+    taken = left = 0
     freed = 0
     if os.path.isdir(out_tree) and opts.get("prune", True):
         # Built from the same scope as `wanted`, or a run on one shoot, or on
@@ -322,6 +322,8 @@ def plan(opts, progress=None) -> Plan:
         places = sorted({mirror(scan, library, d) for d in places})
         narrowed = bool(only_colour) or (bool(want_tags) and rule == "only")
         there = walk.walk(out_tree)
+        was_sent = sent.read()
+        originals = sent.Originals(library, raw_root)
         for path in sorted(there.files):
             if path in wanted:
                 continue
@@ -329,11 +331,15 @@ def plan(opts, progress=None) -> Plan:
                 continue
             if narrowed and _shot_key(path) not in in_scope:
                 continue
-            size = 0
-            try:
-                size = os.path.getsize(path)
-            except OSError:
-                pass
+            # Only a copy that is still exactly what was sent, of a photo that
+            # is still there. Anything else in here is somebody's work.
+            keep = sent.why_not(path, was_sent, originals)
+            if keep:
+                left += 1
+                p.skipped.append((path, f"left in the develop tree - {keep}"))
+                continue
+            st = os.stat(path)
+            size = st.st_size
             freed += size
             taken += 1
             p.rows.append(Row(
@@ -342,7 +348,8 @@ def plan(opts, progress=None) -> Plan:
                 detail="developed, or no longer above its rating",
                 cells=["", "developed, or no longer above its rating",
                        "taken back off the tablet", _mb(size)],
-                data={"action": "remove", "from": path}))
+                data={"action": "remove", "from": path,
+                      "stamp": [st.st_size, st.st_mtime_ns]}))
 
     facts_for.save()
     p.columns = ["Photograph", "Rating", "Why it is going", "Which file", "Size"]
@@ -355,6 +362,7 @@ def plan(opts, progress=None) -> Plan:
         ("They weigh", _mb(bytes_out)),
         ("To take back", f"{taken:,}"),
         ("  freeing", _mb(freed)),
+        ("Left there, not a finished copy", f"{left:,}"),
         ("Developed already", f"{already:,}"),
         ("Found done - an edit is beside it", f"{spotted:,}"),
         ("Below the thresholds", f"{below:,}"),
@@ -414,8 +422,13 @@ def plan(opts, progress=None) -> Plan:
                    "'File developed' is what writes that down.")
     if taken:
         p.notes.append(f"{taken} file(s) will be removed from the develop tree. That "
-                       f"is the only place this tool ever deletes, and every one of "
-                       f"them is a copy the library still has.")
+                       f"is the only place this tool ever deletes. Each one is a "
+                       f"copy it sent, unchanged since, whose original is still "
+                       f"there.")
+    if left:
+        p.notes.append(f"{left} other file(s) in the develop tree are left alone: "
+                       f"edits, files this tool did not send, or the last copy of "
+                       f"a photo. They are listed below.")
     if raw_at >= 0 and raw_index is None:
         p.notes.append("No RAW tree was given, so only JPEGs can be sent. Point the "
                        "RAW tree box at it to send RAW files.")
@@ -467,8 +480,10 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.details.append(plan.blocked)
         return result
 
-    sent = taken = recorded = 0
+    copied = taken = recorded = 0
     touched: set = set()
+    copies: list = []
+    gone_now: list = []
     for i, row in enumerate(plan.rows, 1):
         if cancelled and cancelled():
             result.cancelled = True
@@ -495,11 +510,17 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 # the ORIGINAL, not after whoever is running this. The tablet
                 # syncs that tree as you, and cannot sync what it cannot read.
                 perms.like(landed, src)
-                sent += 1
+                copies.append((landed, src))
+                copied += 1
             else:
                 gone = row.data["from"]
                 if os.path.isfile(gone):
+                    st = os.stat(gone)
+                    if [st.st_size, st.st_mtime_ns] != row.data["stamp"]:
+                        raise RuntimeError("it was changed after the list was "
+                                           "made, so it was left there")
                     os.remove(gone)
+                    gone_now.append(gone)
                     touched.add(os.path.dirname(gone))
                 taken += 1
             result.done += 1
@@ -508,16 +529,21 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         if progress:
             progress(i, len(plan.rows), row.name, status)
 
+    try:
+        sent.record(copies, gone_now)
+    except OSError:
+        pass          # the copies' own dates still say which ones they are
     removed = tidy_empty_folders(touched, stop_at=roots_of(plan.opts))
-    result.stats = [("Sent to develop", f"{sent:,}"),
+    result.stats = [("Sent to develop", f"{copied:,}"),
                     ("Found done and recorded", f"{recorded:,}"),
                     ("Taken back", f"{taken:,}"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
     if not result.details:
         result.details.append(
-            "The develop tree now holds exactly what is still waiting to be "
-            "developed. Sync that folder to the tablet.")
+            "The develop tree now holds what is still waiting to be developed, "
+            "and anything you put there yourself. Sync that folder to the "
+            "tablet.")
     return result
 
 
@@ -558,9 +584,9 @@ register(Task(
              default=True, setting="develop_prune", group="What to send",
              help="Removes a copy from the develop tree once its photo is "
                   "developed or no longer qualifies, so the tree holds only "
-                  "what is still waiting. Only files inside the develop tree "
-                  "are removed, and every one is a copy the library still "
-                  "has. Only copies from the folder and colour this run "
+                  "what is still waiting. A file is removed only when this "
+                  "tool sent it, it has not changed since, and its original "
+                  "is still there. Only copies from the folder and colour this run "
                   "looks at are removed. On by default. From Setup by "
                   "default."),
 

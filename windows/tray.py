@@ -89,7 +89,7 @@ def already_running() -> bool:
 _KEEP: list = []          # handles and callbacks that must outlive their call
 
 
-def message(text: str, title: str = "Photo Manager", ask: bool = False,
+def message(text: str, title: str = "Gallery Manager", ask: bool = False,
             error: bool = False) -> bool:
     """A Windows message box. With `ask`, True when the answer was Yes.
 
@@ -118,7 +118,7 @@ class Tray:
     """
 
     def __init__(self, icon_path: str, menu, picked, tip=None,
-                 title: str = "Photo Manager"):
+                 title: str = "Gallery Manager"):
         self.icon_path = icon_path
         self.menu, self.picked, self.tip = menu, picked, tip
         self.title = title

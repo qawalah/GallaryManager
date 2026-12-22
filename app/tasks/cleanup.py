@@ -128,7 +128,8 @@ def plan(opts, progress=None) -> Plan:
                     detail="an empty folder this app made and never filled, "
                            + _going(where),
                     cells=["nothing in it", "", ""],
-                    data={"path": pile.path, "to": where, "tree": True}))
+                    data={"path": pile.path, "to": where, "tree": True,
+                          "files": 0}))
                 continue
             if days and pile.age_days < days:
                 young += 1
@@ -145,7 +146,7 @@ def plan(opts, progress=None) -> Plan:
                 what=pile.kind, name=os.path.basename(pile.path),
                 source=pile.path, target=where, size=pile.bytes,
                 detail=f"{pile.files:,} file(s), {_size(pile.bytes)}, last added "
-                       f"to {_when(pile.newest)}, {_going(where)}",
+                       f"to {_when(pile.added)}, {_going(where)}",
                 cells=[f"{pile.files:,} file(s)", _size(pile.bytes),
                        f"{_when(pile.oldest)} to {_when(pile.newest)}"],
                 data={"path": pile.path, "to": where, "tree": True,
@@ -300,6 +301,8 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             _refuse_unless_ours(where)
             if not os.path.isdir(where):
                 raise FileNotFoundError("it is no longer there")
+            _refuse_if_skipped(where, plan.opts or {})
+            _refuse_if_changed(where, row)
             into = row.data.get("to") or ""
             if into:
                 into = moves.shift(result, where, into)
@@ -325,6 +328,27 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             f"{_size(freed)} back. Nothing outside the piles this app made was "
             f"touched." if result.done else "There was nothing to remove.")
     return result
+
+
+def _refuse_if_skipped(folder: str, opts: dict) -> None:
+    from core import exclude
+    from app.registry import Folders
+    away = exclude.tidy(list(exclude.now())
+                        + Folders.chosen(opts.get("skip_here")))
+    hit = C.holds_skipped(folder, away)
+    if hit:
+        raise PermissionError(f"{hit} is on the Skip these folders list")
+
+
+def _refuse_if_changed(folder: str, row) -> None:
+    """The list is what was agreed to. A pile that has grown since is another."""
+    if "files" not in row.data:
+        return
+    now = C.measure(folder).files
+    if now != int(row.data["files"] or 0):
+        raise RuntimeError(
+            f"it held {int(row.data['files'] or 0):,} file(s) when the list was "
+            f"made and holds {now:,} now. Check the list again")
 
 
 def _refuse_unless_ours(folder: str) -> None:

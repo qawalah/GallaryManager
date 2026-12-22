@@ -199,7 +199,7 @@ class Tagging(Tree):
     """Tags are the half of a rating or a colour that anything else can search.
 
     Synology Photos looks for a keyword; Explorer shows one in its Tags column;
-    nothing anywhere can search "the ones I marked green in Photo Manager". So
+    nothing anywhere can search "the ones I marked green in Gallery Manager". So
     this tab is the bridge out of the app, and it has three ways in: a folder at
     a time, by a rule about what is already on the photograph, and the words a
     colour MEANS - which is the repair for a colour put on by Lightroom or the

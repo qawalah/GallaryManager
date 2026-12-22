@@ -26,6 +26,7 @@ import json
 import os
 from dataclasses import dataclass, field
 
+from . import store
 from .store import store_path
 
 FILE = "settings.json"
@@ -81,7 +82,7 @@ DEFAULTS = {
     # run, and is never shown to anyone.
     "server_name": "",
     "server_id": "",
-    # Answer "is there a Photo Manager here?" shouted on the local network, so a
+    # Answer "is there a Gallery Manager here?" shouted on the local network, so a
     # phone finds the NAS and the PC without anyone typing an address
     # (`core/discovery.py`). "no" turns it off.
     "discovery": True,
@@ -416,6 +417,23 @@ def stamp(path: str = "") -> str:
     return "-".join(str(x) for x in got) if got else ""
 
 
+def _stored(path: str):
+    """The file's own dict; None when it is there and cannot be read as one."""
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            got = json.load(fh)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def damaged(path: str = "") -> bool:
+    """Is there a settings file that cannot be read? The defaults are in force."""
+    return _stored(path or store_path(FILE)) is None
+
+
 def forget() -> None:
     """Drop what has been read. For tests, and after a write."""
     _SEEN.clear()
@@ -437,23 +455,34 @@ def save(values: dict, path: str = "") -> Settings:
     """Write the settings, keeping anything not mentioned.
 
     Written to a temporary file and moved into place, so a crash halfway cannot
-    leave a half-written settings file that then fails to parse.
+    leave a half-written settings file that then fails to parse. Read and
+    written under one lock, so two saves at once both count.
+
+    A file that is there and cannot be read is kept under another name rather
+    than replaced by the defaults: it may still be mended by hand. A setting
+    this version does not know, from a newer one, is kept as it is.
     """
     path = path or store_path(FILE)
-    current = load(path)
-    before = dict(current.values)
-    for k, v in (values or {}).items():
-        if k in DEFAULTS:
-            current.values[k] = v
-    tmp = path + ".part"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(current.values, fh, indent=2, sort_keys=True)
-    os.replace(tmp, path)
-    current.existed = True
-    # The stamp will have moved anyway - this is so a reader in the same
-    # millisecond, on a filesystem with a coarse clock, cannot be handed what
-    # was there before this write.
-    _SEEN.pop(path, None)
+    with store.locked(path):
+        stored = _stored(path)
+        if stored is None:
+            store.put_aside(path)
+            stored = {}
+        # What is on the disk now, not what was read before the lock.
+        _SEEN.pop(path, None)
+        current = load(path)
+        before = dict(current.values)
+        for k, v in (values or {}).items():
+            if k in DEFAULTS:
+                current.values[k] = v
+        extra = {k: v for k, v in stored.items() if k not in DEFAULTS}
+        store.write_text(path, json.dumps({**extra, **current.values},
+                                          indent=2, sort_keys=True))
+        current.existed = True
+        # The stamp will have moved anyway - this is so a reader in the same
+        # millisecond, on a filesystem with a coarse clock, cannot be handed
+        # what was there before this write.
+        _SEEN.pop(path, None)
     # A tree that moved takes the folders remembered inside it along: a form
     # opening on a folder of the library you just left is still pointed at
     # it. Here rather than in Setup, because the sample library and the

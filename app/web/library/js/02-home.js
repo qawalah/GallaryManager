@@ -11,6 +11,8 @@
    ruled row under them, so the screen opens on the library rather than on its
    weight in kilobytes. */
 
+let HOMESHOTS = [];           // the Latest strip, which the viewer pages through
+
 async function drawHomeScreen(){
   const stage = document.getElementById("stage");
   if (!SUMS) stage.innerHTML = `<div class="phead"><h2>Home</h2></div>
@@ -45,7 +47,7 @@ async function drawHomeScreen(){
       ${firstSteps()}</div>` : ""}
     <div class="homelatest"><div class="cardhead"><b>Latest</b>
         <span class="note">the newest thing in the library</span>
-        <button type="button" class="fchip" onclick="goScreen('photos')"
+        <button type="button" class="fchip" onclick="goScreen('photos', {filter: {}, album: '', by: 'date'})"
           >${esc(S.seeAllPhotos)}</button></div>
       <div class="strip plates" id="homestrip"></div></div>
     <div class="bigtiles">${tiles.map(([k, v, n, tone, ico]) =>
@@ -76,6 +78,7 @@ async function drawHomeScreen(){
     try{
       const page = await (await fetch("api/timeline?limit=12")).json();
       const items = page.items || [];
+      HOMESHOTS = items;
       strip.innerHTML = items.map(plateHtml).join("")
         || `<div class="note">Nothing indexed yet.</div>`;
       /* The lead plate is drawn at twice the size of the others, so it asks

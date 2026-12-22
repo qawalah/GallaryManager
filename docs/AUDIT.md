@@ -2,8 +2,8 @@
 
 What the app is like today, before making it leaner: every bug found, what a
 first-time user trips on, and a suggestion for each tool. Release 4.0.1, on
-Linux, with the 400-photo sample library. Nothing here is fixed yet, except the
-sample library itself.
+Linux, with the 400-photo sample library. Fixed since: the
+sample library, everything in the table of section 1, and causes A, B and C of section 2.
 
 Eight separate audits ran. Their full reports, with steps, causes, fixes and
 tests to add, are in [`docs/audit/2026-12-22/`](audit/2026-12-22/). An id such as RM1 points into them.
@@ -30,16 +30,18 @@ then reproduced a second time, separately. The rest were not rechecked.
 
 | Id | Tool | What happens | |
 |---|---|---|---|
-| ND1, LT1, PL1 | Sample library | Remove deleted your own photos in the same folder | R, **fixed here** |
-| OD2 | Send to develop | A rerun permanently deletes any other file in the develop tree. On by default | R |
-| RM1 | Clean up | The age limit reads the photo's own date, so a photo culled a minute ago passes "30 days" and can be deleted for good | R |
-| RM2 | Clean up | Ignores Skip these folders | R |
-| RM4, PL15 | Command line | `--recycle Y` deletes permanently; `--older_than 30d` means no limit. No warning | R |
-| RM3 | Find duplicates | Keeps a symlink and puts the real photo aside | R |
-| OD3 | Make previews | Remaking a preview wipes ratings not yet copied back | R |
-| MD1 | Every new `.xmp` | Rating, colour, place and date are written outside the tag, so standard XMP readers cannot see them | R |
-| OD1 | Sort into folders, File explorer | Two photos with one name: one gets the other's rating and RAW. Undo restores it | R |
-| PL2, PL3 | Settings | Two saves at the same instant corrupt the file; the next save replaces Setup with defaults | R (PL2) |
+| ND1, LT1, PL1 | Sample library | Remove deleted your own photos in the same folder | R, fixed |
+| OD2 | Send to develop | A rerun permanently deletes any other file in the develop tree. On by default | R, fixed |
+| RM1 | Clean up | The age limit reads the photo's own date, so a photo culled a minute ago passes "30 days" and can be deleted for good | R, fixed |
+| RM2 | Clean up | Ignores Skip these folders | R, fixed |
+| RM4, PL15 | Command line | `--recycle Y` deletes permanently; `--older_than 30d` means no limit. No warning | R, fixed |
+| RM3 | Find duplicates | Keeps a symlink and puts the real photo aside | R, fixed |
+| OD3 | Make previews | Remaking a preview wipes ratings not yet copied back | R, fixed |
+| MD1 | Every new `.xmp` | Rating, colour, place and date are written outside the tag, so standard XMP readers cannot see them | R, fixed |
+| OD1 | Sort into folders, File explorer | Two photos with one name: one gets the other's rating and RAW. Undo restores it | R, fixed |
+| PL2, PL3 | Settings | Two saves at the same instant corrupt the file; the next save replaces Setup with defaults | R (PL2), fixed |
+
+All fixed, each with a test in `tests/test_data_loss.py`. So are RM6, PL5 and PL10.
 
 Close behind, all high:
 
@@ -53,16 +55,18 @@ Close behind, all high:
 - **MD3** (read in code): Fix the clock, stopped and run again, shifts photos twice.
 - **MD4**: its Keep originals overwrites the originals on a second run.
 - **MD5, MD14**: sidecar writes can vanish, or truncate the file.
-- **RM6**: Clean up also deletes files that arrived after the list was made.
+- **RM6**: Clean up also deletes files that arrived after the list was made. Fixed.
 - **ND2 (R for ratings)**: typing in Tags fires shortcuts. A digit rates the
-  photo; Backspace deletes it.
+  photo; Backspace deletes it. Fixed.
 - **NP2 (R)**: on a phone, the viewer's "..." items sit under the stars, so a
-  tap there rates the photo.
-- **LB4 (R)**: Home's Latest can open a different photo from the one pressed.
+  tap there rates the photo. Fixed.
+- **LB4 (R)**: Home's Latest can open a different photo from the one pressed. Fixed.
 
 ## 2. Links between features
 
-The complaint is right. Three causes explain most of it.
+The complaint is right. Three causes explain most of it. **All three are fixed**
+(tests: `tests/test_index_follows.py`, and "links between screens" in
+`tests/test_page_behaviour.py`).
 
 **A. The index is not told when a file changes.** LB3 (R), LT3, NP3, PL12,
 ND7, LT4, LT5, PL9, ND10, RM7. A star, tag or delete made in the viewer takes
@@ -81,8 +85,8 @@ folder})` used by every link.*
 folders reach 7 of 10 tools as the first folder only, while the page says four.
 *Fix: pass every folder, or say "1 of 4" and offer the rest.*
 
-Also: Back loses the scroll position and the form (LB12, LB20, NP4), and flows
-with Sort into folders never run (ND6, LT10).
+Also fixed: Back to a tool lost its form (LB12), and flows with Sort into folders
+never ran (ND6, LT10). Still open: filter changes are not steps of Back (LB20).
 
 No chain of moves and undos in the links audit lost a file. The disk is usually
 right and the screen wrong. The full matrices are in both links reports.
@@ -163,18 +167,17 @@ metadata on this shot" routine. These also fix many of the bugs above.
 
 1. **Data loss** (section 1), each with its test. MD1 also needs a repair for
    `.xmp` files already written.
-2. **Causes A, B and C** (section 2).
+2. **Causes A, B and C** (section 2). Done.
 3. **First-time defaults** (section 3, items 2 to 7).
 4. **The other high and medium bugs**, by area.
 5. **Leaner** (section 5), one merge per pull request, measured against section 4.
 
 ## 7. Decisions for the owner
 
-- **How far may the app reach?** With no `ALLOWED_ROOTS`, File explorer can move
-  any file the app's user can, system files included. That happened to one file
-  in the test container, and it was put back.
-- **Should the command line obey `ALLOWED_ROOTS`?** It ignores it, though
-  `docs/DESIGN.md` calls it a hard boundary. A flow step ignores it too (PL5).
+- **How far may the app reach?** Decided and done: without `ALLOWED_ROOTS`, only
+  the folders in Setup and Also allowed. It used to be the whole machine.
+- **Should the command line obey it?** Decided and done: yes, and so does each
+  step of a flow (PL5).
 - **Which of the merges** in section 5 do you want?
 
 ## 8. Not covered

@@ -210,7 +210,7 @@ class TheDoorItself(Store):
     def test_with_no_password_everything_is_open(self):
         code, body, _h = self.get("/")
         self.assertEqual(code, 200)
-        self.assertIn("Photo Manager", body)
+        self.assertIn("Gallery Manager", body)
         self.assertEqual(self.get("/api/health")[0], 200)
 
     def test_with_one_set_the_page_becomes_the_login_page(self):

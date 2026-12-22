@@ -8,10 +8,8 @@ this file - which is the whole reason the registry exists.
 Standard library only, so it starts on a bare Python install.
 
 ALLOWED_ROOTS is a hard boundary when it is set: a path outside it is refused,
-and symlinks cannot sneak past because everything is resolved first. Unset on
-the NAS means no restriction - the container's mounts are the real fence there.
-Unset on a PC means the folders chosen in Setup, because a PC has the whole disk
-behind it and the page says so out loud (`fence()`).
+and symlinks cannot sneak past because everything is resolved first. Unset, the
+boundary is the folders chosen in Setup (`app/fence.py`).
 """
 
 from __future__ import annotations
@@ -63,8 +61,11 @@ def public_port() -> int:
     except (TypeError, ValueError):
         return PORT
 
-ALLOWED_ROOTS = [os.path.realpath(p) for p in
-                 os.environ.get("ALLOWED_ROOTS", "").split(os.pathsep) if p.strip()]
+# The folder limit lives in app/fence.py, because the command line and a flow's
+# steps ask it as well. Named here too: this is where the routes read them.
+from app.fence import (ALLOWED_ROOTS, FENCE_KEYS, NOWHERE, check_paths,   # noqa: E402,F401
+                       check_step, chooses_fence, fence, fence_said,
+                       nothing_chosen, path_allowed, paths_in, shown_fence)
 
 
 def _networks(text: str) -> list:
@@ -164,77 +165,6 @@ def same_place(origin: str, hosts: list) -> bool:
     return False
 
 
-# The Setup boxes that, on a PC, draw the fence.
-FENCE_KEYS = ("library", "raw", "previews", "video", "develop", "inbox",
-              "also_allowed")
-# The fence of a PC where nothing is chosen yet. Not a path anything can be
-# under, and never shown: an empty list would mean "anywhere", the opposite.
-NOWHERE = "<nothing chosen in Setup yet>"
-_FENCE_SEEN: tuple = ("", [])
-
-
-def fence() -> list:
-    """The folders paths are checked against right now. Empty means anywhere.
-
-    ALLOWED_ROOTS wins wherever it is set. On the NAS it is set in the compose
-    file, and what is not mounted does not exist in the container anyway. A PC
-    has no mounts: left alone, everything on the disk - a browser profile, the
-    documents folder, this app's own ticket secret - was a download away for
-    anything on the Wi-Fi. So a PC program with no ALLOWED_ROOTS is fenced to
-    the folders chosen in Setup and the ones added under Also allowed. Before
-    any are chosen that is nothing at all, which is the honest answer: the
-    folder picker still lists the disk so the first one can be chosen.
-    """
-    global _FENCE_SEEN
-    if ALLOWED_ROOTS:
-        return ALLOWED_ROOTS
-    from core import desktop
-    if not desktop.as_program():
-        return []
-    from core import settings as _s
-    saved = _s.load()
-    stamp = saved.path + "|" + _s.stamp(saved.path)
-    if _FENCE_SEEN[0] == stamp:
-        return _FENCE_SEEN[1]
-    roots = []
-    for key in FENCE_KEYS:
-        value = saved[key]
-        # Only Also allowed is a list; a library called "Photos, 2020" is one
-        # folder, and splitting it at the comma would fence it out.
-        chosen = (R.Folders.chosen(value) if key == "also_allowed"
-                  else [str(value or "").strip()])
-        for one in chosen:
-            if not one:
-                continue
-            try:
-                real = os.path.realpath(one)
-            except (OSError, ValueError):
-                continue
-            if real not in roots:
-                roots.append(real)
-    roots = roots or [NOWHERE]
-    _FENCE_SEEN = (stamp, roots)
-    return roots
-
-
-def shown_fence() -> list:
-    """The fence as folders a person can read: NOWHERE left out."""
-    return [r for r in fence() if r != NOWHERE]
-
-
-def fence_said() -> str:
-    """The fence in words, for a refusal and for Setup."""
-    roots = fence()
-    if not roots:
-        return "anywhere on this machine"
-    if ALLOWED_ROOTS:
-        return ", ".join(roots)
-    shown = shown_fence()
-    if not shown:
-        return "nothing yet: on a PC that is the folders chosen in Setup"
-    return ", ".join(shown) + " - the folders chosen in Setup, and Also allowed"
-
-
 # The container's own operating system, which appears at the top of the tree and
 # is never anybody's photos. Named rather than guessed, and only ever applied at
 # the ROOT of the machine: a folder called "media" or "opt" inside a photo tree is
@@ -319,77 +249,6 @@ def _cookies(header: str) -> dict:
     return out
 
 
-def path_allowed(p: str, roots: list | None = None) -> bool:
-    roots = fence() if roots is None else roots
-    if not roots:
-        return True
-    try:
-        rp = os.path.normcase(os.path.realpath(p))
-    except (OSError, ValueError):
-        return False
-    # normcase: on a PC `N:\photos` and the `N:\Photos` chosen in Setup are
-    # one folder. It changes nothing on Linux, where they are two.
-    for r in roots:
-        r = os.path.normcase(r).rstrip(os.sep)
-        if rp == r or rp.startswith(r + os.sep):
-            return True
-    return False
-
-
-def paths_in(option, value) -> list:
-    """The paths in one box, split exactly the way the task will split them.
-
-    `check_paths` used to split on newlines while `Folders.chosen` also split
-    on commas, so "/allowed/x,/elsewhere" was checked as one folder under
-    the allowed root and then walked as two. One splitter, so the check and the
-    task can never read a box differently.
-    """
-    if option.kind == "folders":
-        return R.Folders.chosen(value)
-    if option.kind == "folder" and getattr(option, "many", False):
-        return option.chosen(value)
-    text = str(value or "").strip()
-    return [text] if text else []
-
-
-def chooses_fence(task: R.Task, option) -> bool:
-    """Is this the box that decides where the PC fence is?
-
-    Setup's trees and the sample library's folder. Checked against the fence
-    they draw, they could never be moved anywhere new - the library could only
-    ever be where it already was.
-    """
-    if task.settings and option.setting in FENCE_KEYS:
-        return True
-    return task.name == "demo" and option.name == "folder"
-
-
-def check_paths(task: R.Task, opts: dict, choosing: bool = False) -> str | None:
-    """Every folder and file a task was given, against the fence. Lists included.
-
-    The lists used to be skipped, which is the wrong way round for a check like
-    this: a box holding twenty paths is more of a way out of the allowed folders
-    than a box holding one, not less. File boxes were skipped as well, so a
-    Reference photo or a Backup to restore could name anything on the disk.
-
-    `choosing`: the person asking may move the PC fence itself (they are at the
-    PC, or signed in), so the boxes that draw it answer to ALLOWED_ROOTS alone.
-    """
-    for o in task.options:
-        if o.kind not in ("folder", "folders", "file"):
-            continue
-        value = opts.get(o.name)
-        if not value:
-            continue
-        roots = ALLOWED_ROOTS if (choosing and chooses_fence(task, o)) else None
-        for one in paths_in(o, value):
-            if not path_allowed(one, roots):
-                said = ", ".join(roots) if roots is not None else fence_said()
-                return (f"{one} is outside the folders this is allowed to touch "
-                        f"({said}).")
-    return None
-
-
 def attachment(name: str) -> str:
     """A Content-Disposition for a download, whatever the file is called.
 
@@ -410,20 +269,20 @@ def attachment(name: str) -> str:
     return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 
-# Options that mean something only where the PC fence is in force: on the NAS
-# the compose file's ALLOWED_ROOTS is the fence, and a box that did nothing
-# there would be a box somebody fills in and trusts. Still registered, so the
-# command line is the same everywhere.
-PC_ONLY_OPTIONS = {("setup", "also_allowed")}
+# Options that mean something only where Setup draws the fence: where the compose
+# file's ALLOWED_ROOTS is the fence, a box that did nothing would be a box
+# somebody fills in and trusts. Still registered, so the command line is the
+# same everywhere.
+SETUP_FENCE_OPTIONS = {("setup", "also_allowed")}
 
 
-def _pc_options(described: dict, on_pc: bool) -> dict:
-    if on_pc and not ALLOWED_ROOTS:
+def _fence_options(described: dict) -> dict:
+    if not ALLOWED_ROOTS:
         return described
     name = described.get("name")
-    if not any(t == name for t, _o in PC_ONLY_OPTIONS):
+    if not any(t == name for t, _o in SETUP_FENCE_OPTIONS):
         return described
-    keep = lambda o: (name, o.get("name")) not in PC_ONLY_OPTIONS  # noqa: E731
+    keep = lambda o: (name, o.get("name")) not in SETUP_FENCE_OPTIONS  # noqa: E731
     out = dict(described)
     out["options"] = [o for o in described.get("options") or [] if keep(o)]
     out["groups"] = [dict(g, options=[o for o in g.get("options") or [] if keep(o)])
@@ -485,6 +344,20 @@ def health() -> dict:
 
     from core import access
     out = version.describe()
+    # A settings or flows file nobody could read used to be answered with the
+    # defaults and not a word, and the next save wrote those over it.
+    from core import settings as _set, store as _store
+    unread = [n for n, bad in ((_set.FILE, _set.damaged()),
+                               (_FLOWS.FILE, _FLOWS.damaged())) if bad]
+    if unread:
+        trouble += (f" {' and '.join(unread)} could not be read, so the defaults "
+                    f"are in use. The next save keeps the old file under "
+                    f"another name.")
+    if _store.BROKEN:
+        trouble += (f" A file that could not be read was kept as "
+                    f"{', '.join(_store.BROKEN)}. Check Setup, or restore a backup.")
+    trouble = trouble.strip()
+
     out["folders"] = folders
     out["trouble"] = trouble
     out["locked"] = access.is_on()
@@ -1048,6 +921,9 @@ class Job:
             # pay for it, and the next refresh reads only what actually moved.
             try:
                 from core import catalogue as _cat
+                # What moved is known to the file, so Photos has it at once.
+                # What was rewritten where it lies is for the next pass.
+                _cat.changed(moves=getattr(self.result, "moves", None) or ())
                 _cat.touch()
             except Exception:                          # noqa: BLE001
                 pass
@@ -1456,14 +1332,17 @@ class Handler(BaseHTTPRequestHandler):
             return False
 
     def _may_choose_fence(self) -> bool:
-        """May this request move the PC fence (Setup's trees, the sample)?
+        """May this request move the fence (Setup's trees, the sample)?
 
-        From the PC itself, or once a password is on and this request got past
-        it. Otherwise anything on the Wi-Fi could point the library at C:\\
-        and then download the disk through the fence it had just moved.
+        From the machine itself, or once a password is on and this request got
+        past it. Otherwise anything on the Wi-Fi could point the library at C:\\
+        and then download the disk through the fence it had just moved. A server
+        with no screen of its own has nobody sitting at it, so there the first
+        choice of all may come from another device; after that, a password.
         """
-        from core import access
-        return self._at_this_machine() or access.is_on()
+        from core import access, desktop
+        return (self._at_this_machine() or access.is_on()
+                or (not desktop.as_program() and nothing_chosen()))
 
     def _start(self) -> dict:
         from app import start as _start
@@ -1686,7 +1565,7 @@ class Handler(BaseHTTPRequestHandler):
             from core import wording as _wording
             shown = set(_fam.offered([t.name for t in R.all_tasks()], on_pc,
                                      _wording.developer_on()))
-            out = {"tasks": [_pc_options(d, on_pc) for d in R.describe_all()
+            out = {"tasks": [_fence_options(d) for d in R.describe_all()
                              if d["name"] in shown],
                    "roots": shown_fence(),
                    # The families the sidebar groups the features under. Sent
@@ -1754,8 +1633,10 @@ class Handler(BaseHTTPRequestHandler):
             by = str(flat.pop("by", "date") or "date")
             flat.pop("t", None)
             try:
-                ask = _b.album_ask(album) if album else (
-                    _find.from_dict(flat) if flat else None)
+                ask = _find.from_dict(flat) if flat else None
+                # An album narrowed: the search box and Filters work inside it.
+                if album:
+                    ask = _b.within_album(album, ask)
             except _find.Refused as bad:
                 return self._json({"error": str(bad)}, 400)
             return self._json(
@@ -2658,8 +2539,15 @@ class Handler(BaseHTTPRequestHandler):
                            "missing": missing})
 
     def _photo_edit(self):
-        """One change to one photo, from the viewer. Same fence as everything."""
-        from core import quickedit as QE
+        """One change to one photo, from the viewer. Same fence as everything.
+
+        The answer carries the index's own count of changes: the page has
+        already drawn this one, so it must not take the count going up for news.
+        """
+        from core import catalogue as _cat, quickedit as QE
+
+        def said(out):
+            return self._json(dict(out, changes=_cat.shared().changes))
         try:
             body = self._body()
         except ValueError:
@@ -2670,7 +2558,7 @@ class Handler(BaseHTTPRequestHandler):
             moves = [m for m in (body.get("moves") or [])
                      if isinstance(m, list) and len(m) == 2
                      and path_allowed(str(m[0])) and path_allowed(str(m[1]))]
-            return self._json(QE.undo(moves))
+            return said(QE.undo(moves))
         if not path_allowed(path):
             return self._json({"error": "outside the allowed folders"}, 403)
         value = body.get("value")
@@ -2700,7 +2588,7 @@ class Handler(BaseHTTPRequestHandler):
                              details=[f"{m[0]}  ->  {m[1]}" for m in out["moves"]]
                              + [f"{k}: left where it is - its share has no "
                                 f"Recycle Bin" for k in out.get("kept", [])])
-                return self._json(out)
+                return said(out)
             if do == "unlocate":
                 out = QE.unlocate(path)
                 from core import runlog
@@ -2708,19 +2596,19 @@ class Handler(BaseHTTPRequestHandler):
                                details=[f"location removed from {os.path.basename(path)}"
                                         f" and {out.get('copies', 1) - 1} copy(s)"])
                 runlog.record("unlocate", {"photo": path}, res)
-                return self._json(out)
+                return said(out)
             if do == "rename":
                 from core import filesops
                 try:
                     got = filesops.rename(path, str(body.get("name") or ""))
                     record_moves("rename", {"folder": os.path.dirname(path)},
                                  got.get("moves"))
-                    return self._json(got)
+                    return said(got)
                 except filesops.Refused as exc:
                     return self._json({"error": str(exc)}, 409)
             if do not in acts:
                 return self._json({"error": f"nothing called {do!r}"}, 400)
-            return self._json(acts[do](path, value))
+            return said(acts[do](path, value))
         except QE.Refused as exc:
             return self._json({"error": str(exc)}, 409)
         except Exception as exc:                       # noqa: BLE001
@@ -2754,7 +2642,7 @@ class Handler(BaseHTTPRequestHandler):
                 if refused:
                     return self._json({"error": refused, "busy": True}, 409)
                 job.started = True
-            threading.Thread(target=job.run, daemon=True).start()
+            threading.Thread(target=run_then_look, args=(job,), daemon=True).start()
             return self._json(job.state())
         except Exception:                          # noqa: BLE001
             return self._json({"error": traceback.format_exc(limit=4)}, 500)
@@ -2836,6 +2724,11 @@ class Handler(BaseHTTPRequestHandler):
             for f in flows:
                 for why in _FLOWS.refusals(f, saved):
                     refused.append(f"{f.name}: {why}")
+                for step in f.steps:
+                    task = R.get(step.task)
+                    why = task and check_step(task, _FLOWS.raw_for(task, step))
+                    if why:
+                        refused.append(f"{f.name}, {task.title}: {why}")
             # "every step is switched off" is a thing to say, not a reason to
             # refuse a save - you switch them off one at a time while building.
             refused = [r for r in refused if "would do nothing" not in r]
@@ -2900,6 +2793,16 @@ def automation_loop(stop=None) -> None:
 # Set when Setup is saved, so the index loop looks at once rather than on its
 # next minute.
 INDEX_NUDGE = threading.Event()
+# Set when a run somebody pressed the button for has ended. They are about to go
+# and look at what it did, so the pass starts now and not on the minute. A flow
+# does not set it: six steps would be six passes.
+INDEX_DUE = threading.Event()
+
+
+def run_then_look(job) -> None:
+    job.run()
+    INDEX_DUE.set()
+    INDEX_NUDGE.set()
 
 
 def index_loop(every: int = 60, glance: float = 2.0) -> None:
@@ -2931,7 +2834,7 @@ def index_loop(every: int = 60, glance: float = 2.0) -> None:
         now = _s.stamp()
         if now != stamp:
             stamp, look = now, True
-        due = waited >= every
+        due = waited >= every or INDEX_DUE.is_set()
         if not (look or due):
             continue
         if due:
@@ -2941,8 +2844,10 @@ def index_loop(every: int = 60, glance: float = 2.0) -> None:
             # next glance takes it.
             if look_at_index(due) not in ("busy", "stopped"):
                 look = False
+                INDEX_DUE.clear()
         except Exception:                              # noqa: BLE001
             look = False
+            INDEX_DUE.clear()
 
 
 def follow_setup() -> None:
@@ -3025,7 +2930,7 @@ def serve(port: int = PORT) -> None:
 
     where = fence_said()
     ok, data = store.writable()
-    print("Photo Manager")
+    print("Gallery Manager")
     from core import desktop as _desktop
     if _desktop.as_program():
         # A PC program has no port mapping; the container wording would send
@@ -3066,7 +2971,7 @@ def serve(port: int = PORT) -> None:
         print("  library    no library folder set yet (Setup)")
     threading.Thread(target=index_loop, daemon=True).start()
 
-    # Answer "is there a Photo Manager here?" shouted on the local network, so a
+    # Answer "is there a Gallery Manager here?" shouted on the local network, so a
     # phone finds this without anyone reading an address off a router page.
     # Never fatal: a network stack that will not have it, or a second copy
     # already listening, leaves the server itself untouched.

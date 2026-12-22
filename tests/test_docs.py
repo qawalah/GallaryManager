@@ -22,7 +22,7 @@ class TheReadme(unittest.TestCase):
         self.assertFalse(raw.startswith((b"\xff\xfe", b"\xfe\xff")),
                          "README.md is UTF-16")
         text = raw.decode("utf-8")
-        self.assertTrue(text.startswith("# Photo Manager"), text[:60])
+        self.assertTrue(text.startswith("# Gallery Manager"), text[:60])
 
     def test_it_points_at_both_install_guides(self):
         text = self.read("README.md").decode("utf-8")

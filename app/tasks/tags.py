@@ -3,7 +3,7 @@
 A star says how good a frame is. A colour says what you want DONE with it. A
 TAG is the one of the three that other programs can search: Synology Photos
 looks for it, Explorer shows it in its Tags column, Lightroom and darktable both
-read it, and none of them can search "the ones I marked green in Photo Manager".
+read it, and none of them can search "the ones I marked green in Gallery Manager".
 
 So tagging is the bridge out of this app, and there are three ways a photograph
 ends up needing one, all of them here rather than scattered:

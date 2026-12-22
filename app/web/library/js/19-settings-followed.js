@@ -97,8 +97,9 @@ function forgetIndexAnswers(){
 
 function redrawLibraryScreen(){
   if (SCREEN === "home") drawHomeScreen();
-  else if (SCREEN === "photos") loadShots(true);
+  else if (SCREEN === "photos") gridCatchUp();
   else if (SCREEN === "albums") drawAlbums();
   else if (SCREEN === "places") drawPlaces();
+  else if (SCREEN === "people") drawPeople();
   drawRail();
 }

@@ -101,6 +101,9 @@ def _forget(paths) -> None:
         r.save()
     except Exception:                                  # noqa: BLE001
         pass
+    # And the library's index, or Photos goes on showing the old stars.
+    from . import catalogue
+    catalogue.changed(paths)
 
 
 def state(path: str) -> dict:
@@ -390,7 +393,7 @@ def _gone(moves) -> None:
 
 def undo(moves) -> dict:
     """Put deleted files back - only out of a Recycle Bin, only where empty."""
-    back = 0
+    put: list = []
     for pair in moves or []:
         try:
             src_was, now = str(pair[0]), str(pair[1])
@@ -402,8 +405,9 @@ def undo(moves) -> dict:
             continue
         ensure_folder(os.path.dirname(src_was))
         shutil.move(now, src_was)
-        back += 1
-    return {"restored": back}
+        put.append(src_was)
+    _forget(put)
+    return {"restored": len(put)}
 
 
 # ------------------------------------------------------------ recent tags

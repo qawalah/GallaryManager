@@ -42,10 +42,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from dataclasses import dataclass, field, asdict
 
+from . import store
 from .store import store_path
 
 FILE = "flows.json"
@@ -153,17 +155,32 @@ def read() -> list:
     return [_as_flow(f) for f in stored if isinstance(f, dict)]
 
 
+def damaged() -> bool:
+    """Is there a flows file this version cannot read? A newer one counts."""
+    where = _path()
+    if not where or not os.path.isfile(where):
+        return False
+    try:
+        with open(where, "r", encoding="utf-8") as fh:
+            got = json.load(fh)
+        return not (isinstance(got, dict) and got.get("v") == VERSION
+                    and isinstance(got.get("flows"), list))
+    except (OSError, ValueError):
+        return True
+
+
 def write(flows: list) -> bool:
     """Best effort. A flow that cannot be written is not a reason to lose a run."""
     where = _path()
     if not where:
         return False
     try:
-        tmp = where + ".part"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"v": VERSION, "at": time.time(),
-                       "flows": [asdict(f) for f in flows]}, fh, indent=1)
-        os.replace(tmp, where)
+        with store.locked(where):
+            if damaged():
+                store.put_aside(where)       # not ours to write over
+            store.write_text(where, json.dumps(
+                {"v": VERSION, "at": time.time(),
+                 "flows": [asdict(f) for f in flows]}, indent=1))
         return True
     except OSError:
         return False
@@ -290,7 +307,8 @@ def watched_key(task, step=None) -> str:
     written, top to bottom in the order the work happens - so it is stated here,
     shown in the editor as "watches: the previews tree", and overridable. A task
     whose first folder names no Setup tree simply has no default, and the editor
-    asks rather than guessing.
+    asks rather than guessing. A box that takes several folders counts too: Sort
+    into folders and Tag photos have one, and a flow with either never ran.
     """
     if step is not None and step.watch:
         return step.watch
@@ -298,10 +316,39 @@ def watched_key(task, step=None) -> str:
         return ""
     if getattr(task, "watches", ""):
         return task.watches
-    for o in task.options:
-        if getattr(o, "kind", "") == "folder" and not getattr(o, "many", False):
-            return o.setting or ""
-    return ""
+    first = first_folder(task)
+    return (first.setting or "") if first is not None else ""
+
+
+def first_folder(task):
+    """The option a task works from: its first folder box, or None."""
+    for o in getattr(task, "options", None) or []:
+        if getattr(o, "kind", "") in ("folder", "folders"):
+            return o
+    return None
+
+
+def watched(task, step=None, saved=None) -> tuple:
+    """(the folders this step watches, what to call them).
+
+    A tree chosen on the step wins. Then the folders typed into the step, since
+    a step that sorts the inbox has no business waking up for the library. Then
+    the Setup tree. Nothing at all is an empty list and an empty name.
+    """
+    from . import settings as S
+    saved = S.load() if saved is None else saved
+    first = first_folder(task)
+    said = step is not None and step.watch or getattr(task, "watches", "")
+    if step is not None and not said and first is not None:
+        own = first.chosen((step.opts or {}).get(first.name))
+        if own:
+            return own, ", ".join(re.split(r"[\\/]", p.rstrip("/\\"))[-1] or p
+                                  for p in own)
+    key = watched_key(task, step)
+    if not key:
+        return [], ""
+    path = str(saved[key] or "").strip()
+    return ([path] if path else []), TREE_NAMES.get(key, key)
 
 
 def options_for(task, step, saved=None) -> dict:

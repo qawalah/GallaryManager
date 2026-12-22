@@ -47,7 +47,7 @@ FAMILIES: list[dict] = [
      "tasks": ["previews", "remirror_previews", "develop", "filed"]},
     {"key": "maintain", "label": "Maintain", "icon": "layers", "tone": "grey",
      "note": "Space, piles and what was done",
-     "tasks": ["space", "tidy", "cleanup", "delfolder", "history"]},
+     "tasks": ["space", "tidy", "cleanup", "delfolder", "mend_xmp", "history"]},
 ]
 
 # Automation is not one of the five, and that is the point: a flow is not a job

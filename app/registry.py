@@ -22,6 +22,7 @@ unchanged and its tests come with it.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -219,8 +220,20 @@ class Flag(Option):
         if raw is MISSING or raw is None:
             return bool(self.saved_default())
         if isinstance(raw, str):
-            return raw.strip().lower() in ("1", "true", "yes", "on")
+            said = self.meaning(raw)
+            # Not a word for on or off: what the tool does by default, which
+            # for a switch like Use the recycle bin is the careful answer.
+            return bool(self.saved_default()) if said is None else said
         return bool(raw)
+
+    YES = ("1", "true", "yes", "on", "y", "t", "enabled")
+    NO = ("", "0", "false", "no", "off", "n", "f", "disabled", "none", "null")
+
+    @classmethod
+    def meaning(cls, text: str):
+        """True, False, or None for a word that says neither."""
+        word = str(text).strip().lower()
+        return True if word in cls.YES else False if word in cls.NO else None
 
 
 @dataclass
@@ -262,6 +275,8 @@ class Number(Option):
         try:
             v = float(raw)
         except (TypeError, ValueError):
+            return self.saved_default()
+        if not math.isfinite(v):
             return self.saved_default()
         if self.minimum is not None:
             v = max(self.minimum, v)

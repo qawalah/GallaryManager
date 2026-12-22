@@ -225,15 +225,13 @@ async function eachPicked(body, saying){
         back = await r.json();
       }catch(e){ back = {}; }
       toast(back.restored ? "Put back" : "Could not put it back", 2500);
-      SUMS = null;
-      loadShots(true);
+      gridTouched();
     });
   } else {
     toast(said, failed ? 6000 : 2200);
   }
   pickClear();
-  SUMS = null;
-  loadShots(true);
+  gridTouched();
 }
 
 function rateThem(n){
@@ -252,12 +250,35 @@ function pickInto(task){
   const folders = pickFolders();
   const n = PICK.size;
   openFeature(task, {folders: folders});
-  setTimeout(() => {
-    const note = document.getElementById("followed");
-    if (note) note.textContent =
-      say("fromSelection", {n: n, folders: folders.length});
-  }, 60);
+  setTimeout(() => pickedNote(n, folders, 0), 60);
   pickClear(true);
+}
+
+/* Does the tool on screen take several folders, or one at a time? */
+function takesMany(){
+  return !!CURRENT && (CURRENT.options || []).some(
+    o => o.name === "folder" && (o.many || o.kind === "folders"));
+}
+
+/* What reached the form, said as it is. Most tools work on one folder, and the
+   note used to claim all of them while the box held the first. Now it names the
+   one that is in the box and has a button for each of the others. */
+function pickedNote(n, folders, at){
+  const note = document.getElementById("followed");
+  if (!note) return;
+  if (folders.length < 2 || takesMany()){
+    note.textContent = say("fromSelection", {n: n, folders: folders.length});
+    return;
+  }
+  note.innerHTML = `<span id="onefolder">${esc(say("fromSelectionOne",
+      {n: n, folders: folders.length, at: at + 1}))}</span>
+    <span class="fchips" id="otherfolders">${folders.map((f, i) =>
+      `<button type="button" class="fchip${i === at ? " on" : ""}" title="${esc(f)}"
+        >${esc(basename(f))}</button>`).join("")}</span>`;
+  note.querySelectorAll("#otherfolders button").forEach((b, i) => b.onclick = () => {
+    fillFolders([folders[i]]);
+    pickedNote(n, folders, i);
+  });
 }
 
 function fillFolders(folders){
@@ -265,9 +286,7 @@ function fillFolders(folders){
   const first = folders[0];
   const box = document.getElementById("o_folder");
   if (!box) return;
-  const many = CURRENT && (CURRENT.options || []).some(
-    o => o.name === "folder" && (o.many || o.kind === "folders"));
-  if (many){
+  if (takesMany()){
     box.value = folders.join("\n");
     if (typeof drawChips === "function") drawChips("folder");
   } else {
