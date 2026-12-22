@@ -191,7 +191,30 @@ function anyFilter(){ return filterCount() > 0; }
 
 function filterCount(){
   return Object.entries(FILTER)
-    .filter(([k, v]) => v !== "" && v != null && k !== "name").length;
+    .filter(([k, v]) => v !== "" && v != null
+      && !["name", "near_lon", "within_km", "all_tags"].includes(k)).length;
+}
+
+/* Criteria that have no box in the panel, and what each is called as a chip. A
+   place is three of them and one idea. They came from the map, from Search or
+   from an album, and the panel used to drop them without a word. */
+const UNSEEN = [
+  [["near_lat", "near_lon", "within_km"], "chipPlace"],
+  [["all_tags"], "chipAllTags"], [["focal35"], "chipFullFrame"],
+  [["faster_than"], "chipFaster"], [["slower_than"], "chipSlower"],
+];
+
+function unseenAsks(ask){
+  const out = {}, seen = FILTERS.map(f => f[0]).concat(["name"]);
+  for (const [k, v] of Object.entries(ask || {}))
+    if (seen.indexOf(k) < 0 && v !== "" && v != null && v !== false) out[k] = v;
+  return out;
+}
+
+function dropAsk(at){
+  FILTER = Object.assign({}, FILTER);
+  for (const k of UNSEEN[at][0]) delete FILTER[k];
+  drawPhotos();
 }
 
 async function filterPanel(){
@@ -220,19 +243,17 @@ async function filterPanel(){
 function applyFilters(){
   const box = document.getElementById("filters");
   const was = FILTER.name;
-  FILTER = {};
+  FILTER = unseenAsks(FILTER);
   if (was) FILTER.name = was;
   box.querySelectorAll("[data-f]").forEach(el => {
     const v = String(el.value || "").trim();
     if (v) FILTER[el.dataset.f] = v;
   });
-  ALBUM = "";
   drawPhotos();
 }
 
 function clearFilters(){
   FILTER = {};
-  ALBUM = "";
   drawPhotos();
 }
 
@@ -244,7 +265,10 @@ function drawQuick(){
     `<button type="button" class="fchip${now === key && !ALBUM ? " on" : ""}"
       onclick="quickPick('${key}')">${esc(label)}</button>`).join("")
     + (ALBUM ? `<button type="button" class="fchip on"
-        onclick="quickPick('')">${esc(albumTitle(ALBUM))} ${icon("cross")}</button>` : "");
+        onclick="quickPick('')">${esc(albumTitle(ALBUM))} ${icon("cross")}</button>` : "")
+    + UNSEEN.map(([keys, name], at) => keys.some(k => FILTER[k])
+      ? `<button type="button" class="fchip on unseen" onclick="dropAsk(${at})"
+          >${esc(S[name])} ${icon("cross")}</button>` : "").join("");
 }
 
 function quickPick(key){
@@ -255,14 +279,13 @@ function quickPick(key){
     const [k, v] = bit.split("=");
     FILTER[k] = v;
   }
-  drawQuick();
-  loadShots(true);
+  drawPhotos();            // the title, the search box and the count go with it
 }
 
 function shotQuery(offset){
-  const bits = [`offset=${offset}`, `limit=240`, `by=${VIEWBY}`];
+  const bits = [`offset=${offset}`, `limit=${gridPage()}`, `by=${VIEWBY}`];
   if (ALBUM) bits.push("album=" + encodeURIComponent(ALBUM));
-  else for (const [k, v] of Object.entries(FILTER))
+  for (const [k, v] of Object.entries(FILTER))
     if (v !== "" && v != null) bits.push(`${k}=${encodeURIComponent(v)}`);
   return bits.join("&");
 }
@@ -279,20 +302,22 @@ async function loadShots(reset){
   if (LOADING && !reset) return;
   const my = ++SHOTREQ;
   LOADING = true;
-  if (reset){ SHOTS = []; OFFSET = 0; MORE = true; pickClear(true); }
+  if (reset) gridReset();
   const tiles = document.getElementById("tiles");
-  if (tiles && reset) tiles.innerHTML = reading();
+  if (tiles && reset && !LANDAT) tiles.innerHTML = reading();
   let page;
   try{
     page = await (await fetch("api/timeline?" + shotQuery(OFFSET))).json();
   }catch(e){
     if (my !== SHOTREQ) return;
     LOADING = false;
+    LANDAT = null;
     if (tiles && reset) tiles.innerHTML = couldNotReach("");
     return;
   }
   if (my !== SHOTREQ) return;
   if (page.error){
+    LANDAT = null;
     if (tiles) tiles.innerHTML = `<div class="card bad">${esc(page.error)}</div>`;
     LOADING = false; return;
   }
@@ -302,10 +327,11 @@ async function loadShots(reset){
   TOTAL = page.total || 0;
   GROUPS = page.groups || [];
   SHOTS = reset ? (page.items || []) : SHOTS.concat(page.items || []);
-  OFFSET = SHOTS.length;
-  MORE = SHOTS.length < TOTAL;
+  OFFSET = BASE + SHOTS.length;
+  MORE = OFFSET < TOTAL;
   LOADING = false;
   drawShots();
+  gridLand();
   watchBottom();
 }
 
@@ -331,7 +357,13 @@ function drawShots(){
     const kids = ((WALL && WALL.folders) || []).length;
     tiles.innerHTML = (folderBrowsing() && kids)
       ? ""                       // the folders above ARE what is here
-      : (folderBrowsing()
+      : (folderBrowsing() && filterKey()
+         ? nothingHere({icon: "find", title: S.folderNoMatch,
+                        said: S.folderNoMatchSaid,
+                        acts: [{label: S.clearFilters, go: "clearFilters()"},
+                               {label: "Everything below it",
+                                go: "goDeeper(true)"}]})
+         : folderBrowsing()
          ? nothingHere({icon: "folder", title: "Nothing in this folder",
                         said: S.folderEmpty,
                         acts: [{label: "Everything below it",
@@ -538,7 +570,8 @@ async function jumpGroup(key){
     if (m.key === key) break;
     before += m.count;
   }
-  OFFSET = before;
+  OFFSET = BASE = before;
+  LANDAT = null;
   SHOTS = [];
   const my = ++SHOTREQ;
   LOADING = true;

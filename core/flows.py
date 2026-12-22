@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from dataclasses import dataclass, field, asdict
@@ -306,7 +307,8 @@ def watched_key(task, step=None) -> str:
     written, top to bottom in the order the work happens - so it is stated here,
     shown in the editor as "watches: the previews tree", and overridable. A task
     whose first folder names no Setup tree simply has no default, and the editor
-    asks rather than guessing.
+    asks rather than guessing. A box that takes several folders counts too: Sort
+    into folders and Tag photos have one, and a flow with either never ran.
     """
     if step is not None and step.watch:
         return step.watch
@@ -314,10 +316,39 @@ def watched_key(task, step=None) -> str:
         return ""
     if getattr(task, "watches", ""):
         return task.watches
-    for o in task.options:
-        if getattr(o, "kind", "") == "folder" and not getattr(o, "many", False):
-            return o.setting or ""
-    return ""
+    first = first_folder(task)
+    return (first.setting or "") if first is not None else ""
+
+
+def first_folder(task):
+    """The option a task works from: its first folder box, or None."""
+    for o in getattr(task, "options", None) or []:
+        if getattr(o, "kind", "") in ("folder", "folders"):
+            return o
+    return None
+
+
+def watched(task, step=None, saved=None) -> tuple:
+    """(the folders this step watches, what to call them).
+
+    A tree chosen on the step wins. Then the folders typed into the step, since
+    a step that sorts the inbox has no business waking up for the library. Then
+    the Setup tree. Nothing at all is an empty list and an empty name.
+    """
+    from . import settings as S
+    saved = S.load() if saved is None else saved
+    first = first_folder(task)
+    said = step is not None and step.watch or getattr(task, "watches", "")
+    if step is not None and not said and first is not None:
+        own = first.chosen((step.opts or {}).get(first.name))
+        if own:
+            return own, ", ".join(re.split(r"[\\/]", p.rstrip("/\\"))[-1] or p
+                                  for p in own)
+    key = watched_key(task, step)
+    if not key:
+        return [], ""
+    path = str(saved[key] or "").strip()
+    return ([path] if path else []), TREE_NAMES.get(key, key)
 
 
 def options_for(task, step, saved=None) -> dict:

@@ -67,6 +67,12 @@ def _blank() -> list:
 UNREADABLE_NAMES = 20
 
 
+# How many photographs are read again on the spot after a change. More than this
+# is a pass, which can be watched and stopped.
+READ_NOW = 200
+SAVE_SOON = 2.0
+
+
 class Catalogue:
     """The library as a list, with the locks that make it safe to read while
     it is being rebuilt.
@@ -111,6 +117,7 @@ class Catalogue:
         # old ones. Nothing may trust the index for them until a pass ends.
         self.unread = False
         self._stop = False
+        self._saving = None                # a save that is on its way
         self.last: dict = {}               # what the last background pass said
         if path:
             self.load()
@@ -338,8 +345,8 @@ class Catalogue:
         stars, the tags and the coordinates are all facts about the file, and
         the file is the same file - so its entry travels with it and only the
         signature is taken again, which is one stat and no read. A copy is the
-        same photograph in a second place, so its entry is copied too. Nothing
-        here opens a photograph.
+        same photograph in a second place, so its entry is copied too. The only
+        photographs opened are ones the index did not know, or knew wrongly.
 
         Paths are matched as paths: moving a FOLDER moves everything the index
         holds beneath it.
@@ -348,6 +355,7 @@ class Catalogue:
         """
         import shutil as _sh                            # noqa: F401  (symmetry)
         hit = 0
+        arrived: list = []
         with self._lock:
             if self.building:
                 # A pass is walking right now and will replace `files` with
@@ -356,14 +364,21 @@ class Catalogue:
                 # stale so the next pass reads it again rather than trusting it.
                 self.stale = True
                 self.writes += 1
-            def under(prefix: str) -> list:
+            names = {os.path.normcase(p): p for p in self.files}
+            belongs = self._belongs()
+
+            def under(prefix: str, folder: bool) -> list:
                 low = os.path.normcase(os.path.abspath(prefix))
-                out = []
-                for path in self.files:
-                    here = os.path.normcase(path)
-                    if here == low or here.startswith(low + os.sep):
-                        out.append(path)
-                return out
+                if low in names:
+                    return [names[low]]
+                if not folder:
+                    return []          # one file, and not one the index holds
+                low = low.rstrip("\\/") + os.sep
+                return [p for n, p in names.items() if n.startswith(low)]
+
+            def drop(path: str) -> None:
+                self.files.pop(path, None)
+                names.pop(os.path.normcase(path), None)
 
             def carry(was: str, now: str, keep: bool) -> int:
                 """The entry at `was` lands at `now`. `keep` leaves the original
@@ -371,7 +386,12 @@ class Catalogue:
                 n = 0
                 was_abs = os.path.abspath(was)
                 now_abs = os.path.abspath(now)
-                for path in under(was_abs):
+                held = under(was_abs, os.path.isdir(now_abs))
+                if not held:
+                    # Not one the index knew: put back out of a bin or a pile,
+                    # or brought in from another tree. Read below.
+                    arrived.append(now_abs)
+                for path in held:
                     rest = os.path.abspath(path)[len(was_abs):].lstrip("\\/")
                     to = os.path.join(now_abs, rest) if rest else now_abs
                     e = list(self.files[path])
@@ -382,13 +402,24 @@ class Catalogue:
                         # next pass rather than writing down a guess.
                         self.stale = True
                         continue
+                    if not keep:
+                        drop(path)
+                    n += 1
+                    if not belongs(to):
+                        continue         # a pile, or another tree: not in the grid
+                    # Signed afresh only when the entry was current before the
+                    # move. One marked since the index last read it is not, and
+                    # signing it kept the old stars for good: every later pass
+                    # took it for a photograph already read.
+                    sig = facts_signature(to, st)
+                    if e[_AT["sig"]] not in (sig, facts_signature(path) or None):
+                        arrived.append(to)
+                        sig = ""
                     e[_AT["size"]] = st.st_size
                     e[_AT["when"]] = st.st_mtime
-                    e[_AT["sig"]] = facts_signature(to, st)
+                    e[_AT["sig"]] = sig
                     self.files[to] = e
-                    if not keep:
-                        self.files.pop(path, None)
-                    n += 1
+                    names[os.path.normcase(to)] = to
                 return n
 
             for was, now in (moves or ()):
@@ -396,16 +427,121 @@ class Catalogue:
             for was, now in (copies or ()):
                 hit += carry(str(was), str(now), keep=True)
             for path in (gone or ()):
-                for one in under(str(path)):
-                    self.files.pop(one, None)
+                for one in under(str(path), True):
+                    drop(one)
                     hit += 1
             if hit:
                 self.changes += 1
                 self.when = time.time()
                 self._reorder()
+        hit += self.reread(arrived)
         if hit:
-            self.save()
+            self.save_soon()
         return hit
+
+    def _belongs(self):
+        """A question: would a pass over the library find this path?
+
+        A photograph put aside in `_Culled` has left the grid, and so has one
+        moved to another tree. Answered per folder and remembered, because a
+        run moves hundreds of files into one.
+        """
+        from . import exclude
+        from .paths import skip_folder
+        roots = [os.path.abspath(str(r)) for r in self.roots]
+        away = exclude.now()
+        known: dict = {}
+
+        def folder_belongs(folder: str) -> bool:
+            low = os.path.normcase(folder)
+            for root in roots:
+                base = os.path.normcase(root).rstrip("\\/")
+                if low == base or low.startswith(base + os.sep):
+                    rest = folder[len(base):].strip("\\/")
+                    return (not any(skip_folder(d) for d in rest.split(os.sep) if d)
+                            and not (away and exclude.blocks(folder, away)))
+            return not roots
+
+        def belongs(path: str) -> bool:
+            folder = os.path.dirname(os.path.abspath(path))
+            if folder not in known:
+                known[folder] = folder_belongs(folder)
+            return known[folder]
+        return belongs
+
+    def reread(self, paths) -> int:
+        """Read these photographs again, now: this app has just changed them.
+
+        A star set in the viewer used to reach Photos on the next walk of the
+        library, six minutes later. The app knew which file it had written the
+        whole time. One that is no longer there leaves the index. More than a
+        screenful is left to the next pass, which reports how far it has got.
+        """
+        from . import facts
+        from . import find
+        belongs = self._belongs()
+        wanted = []
+        for path in dict.fromkeys(os.path.abspath(str(p)) for p in paths or ()):
+            if path in self.files or (self.roots and belongs(path) and (
+                    is_picture(path) or kind(path) in ("raw", "video"))):
+                wanted.append(path)
+            elif os.path.isdir(path) and belongs(path):
+                self.touch()
+        if len(wanted) > READ_NOW:
+            self.touch()
+            wanted = wanted[:0]
+        reader = facts.reader()
+        got: dict = {}
+        for path in wanted:
+            try:
+                st = os.stat(path)
+            except OSError:
+                got[path] = None
+                continue
+            try:
+                got[path] = _read_entry(path, st, facts.signature(path, stat=st),
+                                        find, reader)
+            except Exception:                              # noqa: BLE001
+                self.touch()
+        if not got:
+            return 0
+        with self._lock:
+            if self.building:
+                self.stale = True      # the running pass may have read it before
+                self.writes += 1
+            order = False
+            for path, e in got.items():
+                was = self.files.get(path)
+                if e is None:
+                    order = self.files.pop(path, None) is not None or order
+                    continue
+                self.files[path] = e
+                order = order or was is None or key_of(was) != key_of(e)
+            self.changes += 1
+            self.when = time.time() if self.when else self.when
+            if order:
+                self._reorder()
+        self.save_soon()
+        return len(got)
+
+    def save_soon(self) -> None:
+        """Save, shortly, once: a burst of stars is one write and not fifty.
+
+        The index is one file, megabytes long on a large library. Losing the
+        last seconds of it costs nothing, because an entry that is behind its
+        photograph is read again on the next pass.
+        """
+        with self._lock:
+            if self._saving is not None:
+                return
+            self._saving = threading.Timer(SAVE_SOON, self._save_now)
+            self._saving.daemon = True
+            self._saving.start()
+
+    def _save_now(self) -> None:
+        with self._lock:
+            self._saving = None
+        self.save()
 
     def stop(self) -> None:
         self._stop = True
@@ -706,3 +842,21 @@ def touch() -> None:
         shared().touch()
     except Exception:                                      # noqa: BLE001
         pass
+
+
+def changed(paths=(), moves=(), copies=(), gone=()) -> None:
+    """This app has just written, moved or deleted these. Never raises.
+
+    The one call every writer makes, so what is on the disk and what Photos
+    shows are the same thing the moment the write is done. An index that cannot
+    be updated is a slower app; a write that failed because of it would be a
+    much worse thing, so it falls back to asking for a pass.
+    """
+    try:
+        cat = shared()
+        if moves or copies or gone:
+            cat.followed(moves=moves, copies=copies, gone=gone)
+        if paths:
+            cat.reread(paths)
+    except Exception:                                      # noqa: BLE001
+        touch()

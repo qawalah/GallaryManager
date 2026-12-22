@@ -354,24 +354,10 @@ def run(jobs, move: bool, progress=None, cancelled=None) -> dict:
 
 
 def _tell(moves=(), copies=(), gone=()) -> None:
-    """Hand the index what just happened here. Never raises, never blocks.
-
-    A late import and a bare except on purpose: an index that cannot be updated
-    is a slower app, and a file operation that failed because of it would be a
-    much worse thing than that. The periodic pass is still the backstop for
-    everything this app did not do itself.
-    """
-    if not (moves or copies or gone):
-        return
-    try:
+    """Hand the index what just happened here. Never raises."""
+    if moves or copies or gone:
         from . import catalogue
-        catalogue.shared().followed(moves=moves, copies=copies, gone=gone)
-    except Exception:                                      # noqa: BLE001
-        try:
-            from . import catalogue
-            catalogue.shared().touch()
-        except Exception:                                  # noqa: BLE001
-            pass
+        catalogue.changed(moves=moves, copies=copies, gone=gone)
 
 
 # ------------------------------------------------------- the smaller things

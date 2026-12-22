@@ -2843,6 +2843,314 @@ class InABrowser(unittest.TestCase):
             self.assertNotIn("Go ahead", button)
         self.page(work)
 
+    # ------------------------------------------------ links between screens
+    #
+    # The December 2026 audit: a link that promised 13 photos showed none, and
+    # what was done in the viewer had not happened when it closed.
+
+    def linked(self, name="Links"):
+        """Two folders of my own, marked, and an index that knows them."""
+        from core import catalogue as _cat, exifwrite as _ew, quickedit as _q
+        top = os.path.join(self.lib, name)
+        shutil.rmtree(top, ignore_errors=True)
+        out = {}
+        for folder, names in (("Lisbon", "ab"), ("Porto", "cde")):
+            os.makedirs(os.path.join(top, folder))
+            for n in names:
+                out[n] = os.path.join(top, folder, f"{name}-{n}.jpg")
+                shutil.copy(os.path.join(FIX, "plain.jpg"), out[n])
+        _ew.write_gps(out["c"], 41.15, -8.61)
+        for n in "cd":
+            _q.add_tag(out[n], name)
+        _cat.shared().refresh([self.lib])
+        self.addCleanup(_cat.shared().refresh, [self.lib])
+        self.addCleanup(shutil.rmtree, top, True)
+        out["top"] = top
+        return out
+
+    def settled(self, pg):
+        pg.wait_for_function("() => SCREEN === 'photos' && !LOADING && !LANDAT "
+                             "&& document.getElementById('tiles')", timeout=15000)
+        return pg.evaluate("() => ({total: TOTAL, by: VIEWBY, where: WHERE, "
+                           "shots: SHOTS.map(s => s.path)})")
+
+    def stand_in(self, pg, folder):
+        pg.evaluate("p => goScreen('photos', {filter: {}, album: '', by: 'folder', "
+                    "where: p})", folder)
+        return self.settled(pg)
+
+    def test_a_person_or_a_place_is_not_trapped_in_the_last_folder(self):
+        at = self.linked()
+
+        def work(pg):
+            for go in ("openPerson('Links')", "openPlace(41.15, -8.61)"):
+                self.assertEqual(self.stand_in(
+                    pg, os.path.dirname(at["a"]))["total"], 2)
+                pg.evaluate(go)
+                got = self.settled(pg)
+                self.assertIn(at["c"], got["shots"], go)
+                self.assertEqual(got["by"], "date")
+            self.assertIn("Near one place", pg.text_content("#quickchips"))
+            pg.click("#quickchips .unseen")
+            self.assertGreater(self.settled(pg)["total"], 4)
+            # Back is the folder again, with nothing lost on the way
+            self.stand_in(pg, os.path.dirname(at["a"]))
+            pg.evaluate("openPerson('Links')")
+            self.settled(pg)
+            pg.evaluate("goBack()")
+            pg.wait_for_function("() => VIEWBY === 'folder'", timeout=5000)
+            back = self.settled(pg)
+            self.assertEqual((back["where"], back["total"]),
+                             (os.path.dirname(at["a"]), 2))
+        self.page(work)
+
+    def test_a_folder_on_the_home_board_opens_that_folder(self):
+        at = self.linked()
+
+        def work(pg):
+            self.stand_in(pg, os.path.dirname(at["a"]))
+            for path, count in ((os.path.dirname(at["c"]), 3), (at["top"], 5)):
+                pg.evaluate("p => showFolder(p)", path)
+                got = self.settled(pg)
+                self.assertEqual((got["where"], got["total"]), (path, count))
+        self.page(work)
+
+    def test_latest_opens_the_photo_that_was_pressed(self):
+        self.linked()
+
+        def work(pg):
+            pg.evaluate("goScreen('photos', {filter: {kinds: 'video'}, album: ''})")
+            self.settled(pg)
+            pg.evaluate("goScreen('home')")
+            pg.wait_for_selector("#homestrip .shot", timeout=15000)
+            tile = pg.query_selector_all("#homestrip .shot")[2]
+            want = tile.get_attribute("data-p")
+            tile.click()
+            pg.wait_for_selector("#viewer")
+            self.assertEqual(pg.evaluate("viewerPath()"), want)
+            self.assertGreater(pg.evaluate("VIEW.list.length"), 2)
+            pg.evaluate("viewerClose(); peek('/not/in/it.jpg', ['/a.jpg', '/b.jpg'])")
+            self.assertEqual(pg.evaluate("viewerPath()"), "/not/in/it.jpg")
+        self.page(work)
+
+    def test_what_the_viewer_does_shows_behind_it(self):
+        at = self.linked()
+
+        def work(pg):
+            pg.evaluate("goScreen('photos', {filter: {name: 'Links-', stars_to: '0'}, "
+                        "album: ''})")
+            self.assertEqual(self.settled(pg)["total"], 5)
+            pg.evaluate("p => openShot(p)", at["a"])
+            pg.wait_for_function("() => viewItem(viewerPath()).fresh && INFO.data")
+            pg.keyboard.press("4")
+            pg.wait_for_function("() => !VIEW.busy && INFO.data.stars === 4")
+            self.assertEqual(pg.evaluate(
+                "p => SHOTS.find(s => s.path === p).stars", at["a"]), 4)
+            pg.keyboard.press("Escape")
+            pg.wait_for_function("() => TOTAL === 4", timeout=8000)
+            self.assertNotIn(at["a"], self.settled(pg)["shots"],
+                             "it is rated, and this is the list of unrated ones")
+            # the selection bar goes the same way
+            pg.evaluate("p => { pickToggle(p); return rateThem(3); }", at["b"])
+            pg.wait_for_function("() => TOTAL === 3", timeout=8000)
+        self.page(work)
+
+    def test_the_grid_catches_up_where_it_stands(self):
+        from core import catalogue as _cat
+        at = self.linked()
+
+        def work(pg):
+            pg.evaluate("goScreen('photos', {filter: {name: 'Links-'}, album: ''})")
+            self.assertEqual(self.settled(pg)["total"], 5)
+            pg.evaluate("document.getElementById('more').style.height = '4000px'")
+            pg.evaluate("window.scrollTo(0, 700)")
+            pg.evaluate("p => pickToggle(p)", at["e"])
+            was = pg.evaluate("window.scrollY")
+            # A pass nobody saw running, between two idle polls.
+            os.remove(at["d"])
+            _cat.shared().refresh([self.lib])
+            pg.evaluate("() => { IDXASKED = 0; return tickIndex(); }")
+            pg.wait_for_function("() => TOTAL === 4", timeout=8000)
+            self.settled(pg)
+            self.assertEqual(pg.evaluate("window.scrollY"), was)
+            self.assertEqual(pg.evaluate("[...PICK]"), [at["e"]])
+        self.page(work)
+
+    def test_filters_narrow_an_album_and_keep_what_they_cannot_show(self):
+        at = self.linked()
+        from core import quickedit as _q
+        _q.set_stars(at["d"], 5)
+
+        def work(pg):
+            pg.evaluate("goScreen('photos', {album: 'tag:Links', filter: {}})")
+            self.assertEqual(self.settled(pg)["total"], 2)
+            pg.fill("#findshots", "Links-c")
+            pg.wait_for_function("() => TOTAL === 1", timeout=8000)
+            pg.fill("#findshots", "")
+            pg.wait_for_function("() => TOTAL === 2", timeout=8000)
+            pg.click("#filtbtn")
+            pg.wait_for_selector("#filters [data-f=stars_from]")
+            pg.select_option("#filters [data-f=stars_from]", "5")
+            pg.click("#filters button:has-text('Show these')")
+            pg.wait_for_function("() => TOTAL === 1", timeout=8000)
+            self.assertEqual(self.settled(pg)["shots"], [at["d"]])
+            # A place has no box in the panel. Showing it unchanged changes nothing.
+            pg.evaluate("openPlace(41.15, -8.61)")
+            before = self.settled(pg)["total"]
+            self.assertEqual(pg.text_content("#filtbtn .n"), "1")
+            pg.click("#filtbtn")
+            pg.wait_for_selector("#filters [data-f=stars_from]")
+            pg.click("#filters button:has-text('Show these')")
+            self.assertEqual(self.settled(pg)["total"], before)
+            self.assertEqual(pg.evaluate("Number(FILTER.near_lat)"), 41.15)
+            # A quick chip takes the count with it.
+            pg.click("#quickchips .fchip >> nth=0")
+            self.settled(pg)
+            self.assertIsNone(pg.query_selector("#filtbtn .n"))
+        self.page(work)
+
+    def test_a_filter_that_matches_nothing_in_a_folder_says_so(self):
+        at = self.linked()
+
+        def work(pg):
+            self.stand_in(pg, os.path.dirname(at["a"]))
+            pg.evaluate("quickPick('stars_from=5')")
+            self.settled(pg)
+            self.assertIn("No match in this folder", pg.text_content("#tiles"))
+            pg.click("#tiles button:has-text('Clear filters')")
+            pg.wait_for_function("() => TOTAL === 2", timeout=8000)
+        self.page(work)
+
+    def test_a_search_of_one_folder_shows_that_folder_in_photos(self):
+        at = self.linked()
+
+        def work(pg):
+            self.open_tab(pg, "search")
+            pg.evaluate("p => { document.getElementById('o_folders').value = p; }",
+                        os.path.dirname(at["c"]))
+            pg.evaluate("showInPhotos()")
+            got = self.settled(pg)
+            self.assertEqual((got["where"], got["total"]),
+                             (os.path.dirname(at["c"]), 3))
+            pg.evaluate("p => { document.getElementById('o_folders').value = p; }",
+                        os.path.dirname(at["a"]) + "\n" + os.path.dirname(at["c"]))
+            self.assertIn("whole library", pg.evaluate("showInPhotosButton()"))
+        self.page(work)
+
+    def test_leaving_photos_takes_the_question_and_coming_back_drops_it(self):
+        at = self.linked()
+        from core import find as _find, settings as _set
+        was = _set.load()[_find.SAVED]
+        self.addCleanup(lambda: _set.save({_find.SAVED: was}))
+        _find.keep("By the river", _find.from_dict(
+            {"near_lat": 41.15, "near_lon": -8.61, "within_km": 25,
+             "tags": "Links"}))
+
+        def work(pg):
+            pg.evaluate("goScreen('albums')")
+            pg.wait_for_function("() => ALBUMS.length", timeout=15000)
+            # Editing it unchanged keeps the place, which has no box
+            pg.evaluate("albumEdit('kept:By the river')")
+            pg.wait_for_function("() => Number(albumAsk().near_lat) === 41.15",
+                                 timeout=8000)
+            pg.evaluate("openAlbum('kept:By the river')")
+            self.assertEqual(self.settled(pg)["shots"], [at["c"]])
+            pg.fill("#findshots", "Links-c")
+            pg.wait_for_function("() => FILTER.name === 'Links-c'", timeout=5000)
+            self.settled(pg)
+            pg.evaluate("searchInstead()")
+            pg.wait_for_function("() => (document.getElementById('o_name') || {})"
+                                 ".value === 'Links-c'", timeout=8000)
+            self.assertEqual(pg.input_value("#o_tags"), "Links")
+            # and See all photos is all of them
+            pg.evaluate("goScreen('home')")
+            pg.click("button:has-text('See all photos')")
+            got = self.settled(pg)
+            self.assertGreater(got["total"], 5)
+            self.assertEqual(pg.evaluate("ALBUM"), "")
+        self.page(work)
+
+    def test_a_selection_in_two_folders_says_which_one_the_tool_has(self):
+        at = self.linked()
+        folders = {os.path.dirname(at["a"]), os.path.dirname(at["c"])}
+
+        def work(pg):
+            for tool, many in (("cull", False), ("bydate", True)):
+                pg.evaluate("goScreen('photos', {filter: {name: 'Links-'}, album: ''})")
+                self.settled(pg)
+                pg.evaluate("ps => { ps.forEach(p => PICK.add(p)); }",
+                            [at["a"], at["c"]])
+                pg.evaluate("t => pickInto(t)", tool)
+                pg.wait_for_function("() => document.getElementById('followed')"
+                                     ".textContent.includes('selection')", timeout=5000)
+                box = lambda: set(pg.input_value("#o_folder").split("\n"))  # noqa: E731
+                if many:
+                    self.assertEqual(box(), folders)
+                    continue
+                self.assertIn("folder 1 of 2", pg.text_content("#followed"))
+                first = box()
+                pg.click("#otherfolders button >> nth=1")
+                self.assertEqual(first | box(), folders)
+                self.assertIn("folder 2 of 2", pg.text_content("#followed"))
+        self.page(work)
+
+    def test_back_to_a_tool_finds_its_form_and_its_list(self):
+        at = self.linked()
+
+        def work(pg):
+            self.open_tab(pg, "blur")
+            pg.fill("#o_folder", at["top"])
+            pg.click("#go")
+            pg.wait_for_function("() => PLAN && CURRENT.name === 'blur'", timeout=60000)
+            said = pg.text_content("#out")
+            pg.evaluate("goScreen('photos')")
+            self.settled(pg)
+            pg.evaluate("goBack()")
+            pg.wait_for_function("() => SCREEN === 'feature'", timeout=5000)
+            self.assertEqual(pg.input_value("#o_folder"), at["top"])
+            self.assertEqual(pg.text_content("#out"), said)
+        self.page(work)
+
+    def test_a_tag_typed_at_the_open_menu_is_a_tag(self):
+        """It used to rate the photo, and Backspace put it in the Recycle Bin."""
+        at = self.linked()
+
+        def work(pg):
+            pg.evaluate("goScreen('photos', {filter: {name: 'Links-'}, album: ''})")
+            self.settled(pg)
+            pg.evaluate("p => openShot(p)", at["a"])
+            pg.wait_for_function("() => viewItem(viewerPath()).fresh")
+            pg.evaluate("() => { viewerMenu('vtagpop'); document.activeElement.blur(); }")
+            pg.keyboard.type("a2")
+            pg.keyboard.press("Backspace")
+            self.assertEqual(pg.input_value("#vtagin"), "a")
+            pg.evaluate("() => { viewerMenu(''); viewerMenu('vcolpop'); "
+                        "document.activeElement.blur(); }")
+            pg.keyboard.press("Backspace")
+            pg.keyboard.press("3")
+            pg.wait_for_timeout(200)
+            self.assertEqual(pg.evaluate("[viewItem(viewerPath()).stars, VIEW.busy]"),
+                             [0, 0])
+            self.assertTrue(os.path.isfile(at["a"]))
+        self.page(work)
+
+    def test_the_viewers_menu_is_not_under_the_stars_on_a_phone(self):
+        at = self.linked()
+
+        def work(pg):
+            pg.evaluate("p => peek(p, [p])", at["a"])
+            pg.click("#vmore")
+            pg.wait_for_selector("#vmorepop .vopt")
+            under = pg.evaluate("""() => [...document.querySelectorAll('#vmorepop .vopt')]
+              .map(b => { b.scrollIntoView({block: 'nearest'});
+                const r = b.getBoundingClientRect();
+                const top = document.elementFromPoint(r.left + r.width / 2,
+                                                      r.top + r.height / 2);
+                return b.contains(top) ? '' : b.textContent.trim(); })
+              .filter(Boolean)""")
+            self.assertEqual(under, [])
+        self.phone(work)
+
     def test_a_plan_that_finds_nothing_says_so_rather_than_drawing_nothing(self):
         """You pressed the button, the page flickered, and the only honest
         reading of that was that it had broken."""

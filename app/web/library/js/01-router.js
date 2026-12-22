@@ -85,6 +85,10 @@ function remembered(){
    library nobody had touched. */
 const IDX_BUSY_MS = 2500, IDX_IDLE_MS = 45000;
 let IDXASKED = 0;
+/* A run has just ended and the index is about to read what it did, so for the
+   next little while the page asks as often as when it is being read. */
+let IDXSOON = 0;
+function indexSoon(){ IDXSOON = Date.now() + 90000; IDXASKED = 0; }
 
 async function refreshIndex(){
   IDXASKED = Date.now();
@@ -99,7 +103,8 @@ async function refreshIndex(){
    because a page that polls every few seconds on a library that has not
    changed in a week is a page warming somebody's NAS for nothing. */
 async function tickIndex(){
-  if (!IDX.building && Date.now() - IDXASKED < IDX_IDLE_MS) return;
+  const every = Date.now() < IDXSOON ? IDX_BUSY_MS : IDX_IDLE_MS;
+  if (!IDX.building && Date.now() - IDXASKED < every - 100) return;
   const was = IDX.building, count = IDX.photos, changes = IDX.changes,
         unread = IDX.unreadable;
   await refreshIndex();
@@ -112,14 +117,29 @@ async function tickIndex(){
      redrawing for it is why Home flickered on a library nobody had touched. */
   const moved = IDX.photos !== count || IDX.changes !== changes
                 || IDX.unreadable !== unread;
-  if (was && !IDX.building && moved){
-    forgetIndexAnswers();
-    redrawLibraryScreen();
-  }
+  /* Whether or not a pass was seen running: a short one starts and ends between
+     two idle polls, and a page that waited to see it kept its dead tiles. */
+  if (moved) drawRail();                 // the count beside Photos
+  if (!IDX.building && moved) gridTouched();
 }
 
 function goScreen(name, how){
   how = how || {};
+  /* A tool being left keeps its form and its list, as it does when another tool
+     takes its place, so Back finds them. */
+  if (SCREEN === "feature" && name !== "feature" && document.getElementById("out"))
+    keepWhereYouWere();
+  /* ONE WAY INTO PHOTOS. Every link lands here, and brings its whole question:
+     a person, a place or a filter means the library, not whichever folder the
+     grid was last standing in. A folder is said with `where`. */
+  if (name === "photos"){
+    if (how.by) VIEWBY = how.by;
+    else if (VIEWBY === "folder" && Object.keys(how.filter || {}).length)
+      VIEWBY = "date";
+    if (how.where !== undefined){
+      WHERE = how.where || ""; DEEPER = !!how.deeper; WALL = null;
+    }
+  }
   /* Get started is where you are sent, never where you were. */
   if (name !== "feature" && name !== "start"){
     try{ localStorage.setItem("pm-screen", name); }catch(e){}

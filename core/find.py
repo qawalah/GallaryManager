@@ -544,7 +544,9 @@ def search(folders, ask: Ask, progress=None, cancelled=None, cap: int = CAP,
 def _clean(ask: Ask) -> dict:
     out = {}
     for key, value in ask.__dict__.items():
-        if value in ("", None, (), [], False):
+        # Nought is an answer: "at most 0 stars" is the unrated photos, and
+        # `0 in (..., False)` is true, which kept that search as everything.
+        if value is None or value is False or value in ("", (), []):
             continue
         out[key] = list(value) if isinstance(value, tuple) else value
     return out

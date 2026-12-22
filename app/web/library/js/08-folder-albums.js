@@ -26,6 +26,7 @@ function intoFeature(task, folder){
 }
 
 async function keepAsAlbum(){
+  if (ALBUM) return toast(S.keepInAlbum, 4500);
   const ask = {};
   for (const [k, v] of Object.entries(FILTER))
     if (v !== "" && v != null && k !== "name") ask[k] = v;
@@ -83,7 +84,7 @@ async function drawPeople(){
     box.innerHTML = `<div style="grid-column:1/-1">${nothingHere({
       icon: "people", title: "No names yet",
       said: S.peopleNone,
-      acts: [{label: "Go to Photos", go: "goScreen('photos')"},
+      acts: [{label: "Go to Photos", go: "goScreen('photos', {filter: {}, album: ''})"},
              {label: "Tag a folder", go: "openFeature('tags')"}]})}</div>`;
     return;
   }

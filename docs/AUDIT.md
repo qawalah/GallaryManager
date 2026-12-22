@@ -3,7 +3,7 @@
 What the app is like today, before making it leaner: every bug found, what a
 first-time user trips on, and a suggestion for each tool. Release 4.0.1, on
 Linux, with the 400-photo sample library. Fixed since: the
-sample library, and everything in the table of section 1.
+sample library, everything in the table of section 1, and causes A, B and C of section 2.
 
 Eight separate audits ran. Their full reports, with steps, causes, fixes and
 tests to add, are in [`docs/audit/2026-12-22/`](audit/2026-12-22/). An id such as RM1 points into them.
@@ -57,14 +57,16 @@ Close behind, all high:
 - **MD5, MD14**: sidecar writes can vanish, or truncate the file.
 - **RM6**: Clean up also deletes files that arrived after the list was made. Fixed.
 - **ND2 (R for ratings)**: typing in Tags fires shortcuts. A digit rates the
-  photo; Backspace deletes it.
+  photo; Backspace deletes it. Fixed.
 - **NP2 (R)**: on a phone, the viewer's "..." items sit under the stars, so a
-  tap there rates the photo.
-- **LB4 (R)**: Home's Latest can open a different photo from the one pressed.
+  tap there rates the photo. Fixed.
+- **LB4 (R)**: Home's Latest can open a different photo from the one pressed. Fixed.
 
 ## 2. Links between features
 
-The complaint is right. Three causes explain most of it.
+The complaint is right. Three causes explain most of it. **All three are fixed**
+(tests: `tests/test_index_follows.py`, and "links between screens" in
+`tests/test_page_behaviour.py`).
 
 **A. The index is not told when a file changes.** LB3 (R), LT3, NP3, PL12,
 ND7, LT4, LT5, PL9, ND10, RM7. A star, tag or delete made in the viewer takes
@@ -83,8 +85,8 @@ folder})` used by every link.*
 folders reach 7 of 10 tools as the first folder only, while the page says four.
 *Fix: pass every folder, or say "1 of 4" and offer the rest.*
 
-Also: Back loses the scroll position and the form (LB12, LB20, NP4), and flows
-with Sort into folders never run (ND6, LT10).
+Also fixed: Back to a tool lost its form (LB12), and flows with Sort into folders
+never ran (ND6, LT10). Still open: filter changes are not steps of Back (LB20).
 
 No chain of moves and undos in the links audit lost a file. The disk is usually
 right and the screen wrong. The full matrices are in both links reports.
@@ -165,7 +167,7 @@ metadata on this shot" routine. These also fix many of the bugs above.
 
 1. **Data loss** (section 1), each with its test. MD1 also needs a repair for
    `.xmp` files already written.
-2. **Causes A, B and C** (section 2).
+2. **Causes A, B and C** (section 2). Done.
 3. **First-time defaults** (section 3, items 2 to 7).
 4. **The other high and medium bugs**, by area.
 5. **Leaner** (section 5), one merge per pull request, measured against section 4.
