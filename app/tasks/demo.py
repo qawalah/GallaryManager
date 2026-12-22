@@ -32,7 +32,7 @@ import json
 import os
 
 from app.registry import Choice, Flag, Folder, Plan, Result, Row, Task, register
-from core import demo, settings as S
+from core import demo, demoart, settings as S
 
 # Which Setup boxes the sample borrows, and what it puts in each.
 TREES = [("library", demo.LIBRARY), ("raw", demo.RAWTREE),
@@ -42,6 +42,10 @@ TREES = [("library", demo.LIBRARY), ("raw", demo.RAWTREE),
 
 def _root(opts) -> str:
     return str(opts.get("folder") or "").strip()
+
+
+def _size(opts) -> str:
+    return "small" if str(opts.get("size") or "") == "small" else "full"
 
 
 def _stashed() -> dict:
@@ -56,7 +60,8 @@ def plan(opts) -> Plan:
     p = Plan(task="demo", opts=dict(opts))
     root = _root(opts)
     doing = str(opts.get("doing") or "build")
-    recipe = demo.recipe()
+    size = _size(opts)
+    recipe = demo.recipe(size)
     # Two of them; the page adds "Where" itself, and a row with a `target` would
     # make it add "From" and "To" as well and slide every value one column over.
     p.columns = ["Folder", "What goes in it"]
@@ -96,8 +101,8 @@ def plan(opts) -> Plan:
 
     p.stats = [("Folder", root),
                ("Photos", f"{recipe['pictures']:,}"),
-               ("Negatives", f"{recipe['negatives']:,}"),
-               ("Clips", f"{recipe['clips']:,}")]
+               ("RAW files", f"{recipe['negatives']:,}"),
+               ("Videos", f"{recipe['clips']:,}")]
     p.notes = list(recipe["notes"])
     p.impact = {"verb": "Build", "unit": "files",
                 # One row is a folder. What is being written is files, and that
@@ -110,13 +115,10 @@ def plan(opts) -> Plan:
                        f"({here['files']:,} files). Nothing in it is "
                        f"overwritten - anything missing is added.")
     for folder in recipe["folders"]:
-        n = len([s for s in demo.SHOTS if os.path.dirname(s[0]) == folder])
-        raws = len([s for s in demo.SHOTS
-                    if s[7].get("raw") and demo._raw_home(s) == folder])
-        clips = len([c for c in demo.CLIPS if os.path.dirname(c[0]) == folder])
-        what = ", ".join(x for x in [f"{n} photographs" if n else "",
-                                     f"{raws} negatives" if raws else "",
-                                     f"{clips} clips" if clips else ""] if x)
+        n, raws, clips = recipe["in"][folder]
+        what = ", ".join(x for x in [f"{n} photos" if n else "",
+                                     f"{raws} RAW files" if raws else "",
+                                     f"{clips} videos" if clips else ""] if x)
         p.rows.append(Row(what="build", name=folder, cells=[what, root]))
     if opts.get("point"):
         p.notes.append("Setup will be pointed at the sample while you practise. "
@@ -125,11 +127,18 @@ def plan(opts) -> Plan:
     return p
 
 
-def _point_at(root: str) -> None:
+def _point_at(root: str, size: str = "full") -> None:
     """Borrow the Setup boxes, remembering what was in them."""
     saved = S.load()
-    was = {key: str(saved[key] or "") for key, _rel in TREES}
+    # Pointed at the sample already: what is in the boxes is the sample's, and
+    # writing that down would lose the real folders for good.
+    lib, old = str(saved["library"] or ""), str(saved["demo_folder"] or "")
+    borrowed = old and lib == os.path.join(old, demo.LIBRARY)
+    was = (borrowed and _stashed()) or {key: str(saved[key] or "")
+                         for key in [k for k, _rel in TREES] + ["people_tags"]}
+    people = ", ".join(demoart.WHO) if size == "full" else ""
     S.save({"demo_folder": root, "demo_stash": json.dumps(was),
+            "people_tags": people or was.get("people_tags", ""),
             **{key: os.path.join(root, *rel.split("/")) for key, rel in TREES}})
 
 
@@ -140,6 +149,7 @@ def _hand_back() -> list:
         S.save({"demo_folder": "", "demo_stash": ""})
         return []
     S.save({"demo_folder": "", "demo_stash": "",
+            "people_tags": was.get("people_tags", str(S.load()["people_tags"] or "")),
             **{key: was.get(key, "") for key, _rel in TREES}})
     return [key for key, _rel in TREES if was.get(key)]
 
@@ -166,7 +176,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                               "in it.")
         return result
 
-    out = demo.build(root, progress=progress)
+    out = demo.build(root, progress=progress, size=_size(plan.opts or {}))
     result.done = len(out["made"])
     for line in out["failed"]:
         result.blame(line.split(":")[0], line)
@@ -174,7 +184,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                     ("Already there", f"{len(out['kept']):,}"),
                     ("Built in", root)]
     if (plan.opts or {}).get("point"):
-        _point_at(root)
+        _point_at(root, _size(plan.opts or {}))
         result.stats.append(("Setup now points at", root))
         result.details.append(
             "Every tool opens on the sample now. Remove it when you are "
@@ -189,7 +199,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
 register(Task(
     name="demo",
-    line="A small library with real EXIF, to practise every tool on.",
+    line="A library of drawn photos with real EXIF, to practise every tool on.",
     verb="Build",
     unit="files",
     title="Sample library",
@@ -197,7 +207,7 @@ register(Task(
     parent="setup",
     icon="play",
     order=99,
-    summary="Builds a small sample library to try every tool on, without "
+    summary="Builds a sample library to try every tool on, without "
             "touching your own photos.",
     options=[
         Folder("folder", "Sample folder", default="", must_exist=False,
@@ -211,6 +221,11 @@ register(Task(
                help="Build makes the sample. Remove deletes a sample this "
                     "app built. It checks for the marker file the build "
                     "left, and does nothing in any other folder."),
+        Choice("size", "Sample size", default="full",
+               choices=[("full", "Full"), ("small", "Small")],
+               help="Full is several hundred photos of things you can tell "
+                    "apart, over seven years of trips. Small is 32 photos, "
+                    "with one or two of each kind of problem."),
         Flag("point", "Point Setup at it", default=False,
              help="Writes the sample's folders into Setup, so every tool "
                   "opens on the sample. Your own folders are saved first and "

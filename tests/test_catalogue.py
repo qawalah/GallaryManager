@@ -37,7 +37,7 @@ class ReadingALibrary(unittest.TestCase):
         cls.home = tempfile.mkdtemp(prefix="cat-")
         os.environ["PM_DATA"] = os.path.join(cls.home, "config")
         cls.sample = os.path.join(cls.home, "Sample")
-        demo.build(cls.sample)
+        demo.build(cls.sample, size="small")
         cls.photos = os.path.join(cls.sample, demo.LIBRARY)
         cls.inbox = os.path.join(cls.sample, demo.INBOX)
         S.save({"library": cls.photos, "raw": os.path.join(cls.sample, demo.RAWTREE)})
@@ -421,7 +421,7 @@ class SayingWhatItIsDoing(unittest.TestCase):
         cls.home = tempfile.mkdtemp(prefix="idx-")
         os.environ["PM_DATA"] = os.path.join(cls.home, "config")
         cls.sample = os.path.join(cls.home, "Sample")
-        demo.build(cls.sample)
+        demo.build(cls.sample, size="small")
         cls.photos = os.path.join(cls.sample, demo.LIBRARY)
         S.save({"library": cls.photos})
 

@@ -241,10 +241,19 @@ decide whether it is broken.
 
 Every other tab in here moves somebody's real photographs, which makes this a bad
 app to learn by trying. **Setup, Sample library** builds one of its own
-(`core/demo.py`): forty-odd files with real EXIF written by Pillow - capture
-times across two years, two cameras and three lenses, ISO, aperture, shutter,
-focal length, stars, positions - plus the faults a real library has, because a
-feature with nothing to find teaches nothing:
+(`core/demo.py`): about four hundred photos over seven years of trips, with real EXIF written by
+Pillow - capture times, cameras and lenses, ISO, aperture, shutter, focal
+length, stars, tags, colour labels, positions - plus the faults a real library
+has, because a feature with nothing to find teaches nothing.
+
+Every picture is of something with a name: a lighthouse, a camel, a bicycle, or
+one of three drawn people whose names are their tags (`core/demoart.py`). They
+were coloured gradients once, and nobody could look at a filtered grid of those
+and say whether the filter was right. Drawn rather than bundled, so there is no
+licence to carry and no real person's face in it.
+
+**Small** (Sample size) is the hand-written table it began as, 32 photos. Full
+holds all of it, adds the trips, and has more of each fault. In both:
 
     an unsorted heap, three shoots and two years deep
     negatives beside their JPEGs, and in a mirrored RAW tree - some, not all

@@ -3,6 +3,21 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## Unreleased
+
+### Changed
+
+- **The sample library is big enough to learn on, and its photos are of
+  things.** About 400 photos over seven years of trips, each one a drawing you
+  can name (a lighthouse, a camel, a birthday cake) with tags, stars, colour
+  labels, places and three people. It was 32 coloured gradients. The old size
+  is still there: Sample size, Small.
+
+### Fixed
+
+- Building the sample a second time with Point Setup at it on no longer
+  forgets where your own folders were.
+
 ## 4.0.0 - 2026-10-21
 
 A new look: the page is printed like an exhibition catalogue, with the
