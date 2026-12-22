@@ -1307,6 +1307,30 @@ def _gzipped(body: bytes) -> bytes:
 MAX_BODY = 8 * 1024 * 1024
 
 
+class _Counted:
+    """A request's body, which must not be read past its end: the socket stays
+    open after it, so asking for more waits for bytes that never come."""
+
+    # Past this a refused file is not worth hearing out to the end.
+    PATIENCE = 256 * 1024 * 1024
+
+    def __init__(self, stream, length: int):
+        self.stream, self.left = stream, length
+
+    def read(self, n: int) -> bytes:
+        got = self.stream.read(min(n, self.left)) if self.left > 0 else b""
+        self.left -= len(got)
+        return got
+
+    def drain(self) -> None:
+        try:
+            if self.left <= self.PATIENCE:
+                while self.read(1024 * 1024):
+                    pass
+        except OSError:
+            pass
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "PhotoManager"
     _answered = False
@@ -2058,6 +2082,9 @@ class Handler(BaseHTTPRequestHandler):
             # body would be taken for the next request.
             self.close_connection = True
             return self._json({"error": foreign}, 403)
+        if (urlparse(self.path).path.rstrip("/")) == "/api/upload":
+            # Before the body is read as JSON: this one IS the photo.
+            return self._upload()
         refused = self._read_body()
         if refused:
             return self._json({"error": refused}, 400)
@@ -2231,6 +2258,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(exc)}, 400)
         if route == "/api/files-of":
             return self._files_of()
+        if route == "/api/upload/have":
+            from core import receive
+            body = self._body()
+            into = str(body.get("into") or "")
+            if not into.strip() or not path_allowed(into):
+                return self._json({"error": f"{into or 'No folder'} is outside "
+                                            f"the allowed folders"}, 403)
+            files = body.get("files")
+            return self._json({"have": receive.have(
+                into, files if isinstance(files, list) else [])})
         if route == "/api/patterns":
             from core import naming
             try:
@@ -2517,6 +2554,48 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": str(exc)}, 409)
         except Exception as exc:                       # noqa: BLE001
             return self._json({"error": f"could not do that: {exc}"}, 500)
+
+    def _upload(self):
+        """One photo or video from the phone, as the body of the request.
+
+        Signed in FIRST, and nothing read off the wire until then. A refusal
+        after that reads the rest of the body before answering: closing on a
+        phone in the middle of sending loses the sentence that says why.
+        """
+        from core import receive
+        if not self._let_in():
+            self.close_connection = True
+            return None
+        try:
+            length = int(self.headers.get("Content-Length") or -1)
+        except ValueError:
+            length = -1
+        if length < 0:
+            self.close_connection = True
+            return self._json({"error": "The request did not say how long the "
+                                        "file is."}, 411)
+        q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items() if v}
+        into, rel = q.get("into", ""), q.get("rel", "")
+        body = _Counted(self.rfile, length)
+        try:
+            when = float(q.get("mtime") or 0)
+        except ValueError:
+            when = 0.0
+        try:
+            if into.strip() and not path_allowed(into):
+                body.drain()
+                return self._json({"error": f"{into} is outside the allowed "
+                                            f"folders"}, 403)
+            return self._json(receive.take(
+                body, length, into, rel, sha=q.get("sha256", ""),
+                replaces=q.get("replaces", ""), mtime=when))
+        except receive.Refused as exc:
+            body.drain()
+            return self._json({"error": str(exc)}, 409)
+        except OSError as exc:
+            body.drain()
+            return self._json({"error": f"It could not be written here "
+                                        f"({exc.strerror or exc})."}, 500)
 
     def _rename_many(self):
         """The power rename table: check it, fill it from a pattern, or do it.
