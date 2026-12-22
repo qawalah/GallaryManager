@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon (Android 13+): the same mark in one colour, the paper lines cut out rather than painted. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.93"
+        android:scaleY="0.93">
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M26,51.76V45a4,4 0 0 1 4,-4H37.3V50.3H30A6.2,6.2 0 0 0 26,51.76Z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M64.7,36.08A3,3 0 0 1 66.3,35.5H78a4,4 0 0 1 4,4V57.26A6.2,6.2 0 0 0 78,55.8H64.7Z" />
+        <path
+            android:fillColor="#FF000000"
+            android:fillType="evenOdd"
+            android:pathData="M42.9,25.5H59.1a3.4,3.4 0 0 1 3.4,3.4V55.8H48.96L45.6,52.2A5.2,5.2 0 0 0 41.7,50.3H39.5V28.9a3.4,3.4 0 0 1 3.4,-3.4Z M46.4,36.4a4.6,4.6 0 1 0 9.2,0a4.6,4.6 0 1 0 -9.2,0Z M39.76,50.3L47,42.18L52.01,49.19L56.57,44.13L62.5,51.75L62.5,55.65L56.43,47.87L51.79,53.01L46.8,46.02L42.89,50.4Z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M26,77V56.5a4,4 0 0 1 4,-4H41.7a3,3 0 0 1 2.3,1.2L48,58H78a4,4 0 0 1 4,4V77a4,4 0 0 1 -4,4H30a4,4 0 0 1 -4,-4Z" />
+    </group>
+</vector>

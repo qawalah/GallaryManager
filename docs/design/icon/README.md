@@ -1,7 +1,7 @@
 # The app icon: designs kept
 
-**Not in use yet.** The app still ships the blue icon drawn by `tools/make_icon.py`. These two were picked by the owner
-on 2026-12-22 to choose from, out of seven rounds in the style of SunWhere's icon (paper ground, night blue, flat shapes).
+**In use: P, Drawn from the index** (owner, 2026-12-22). S is kept in case the owner changes their mind. Both came out of
+seven rounds in the style of SunWhere's icon (paper ground, night blue, flat shapes).
 
 | Design | Files | What it says |
 |---|---|---|
@@ -16,6 +16,9 @@ so a real monochrome drawable needs them cut out.
 
 `folder-and-photo-2026-12-22.png` is the sheet they were chosen from (P, Q, R, S), with small sizes and SunWhere beside them.
 
-To put one in use, change all of these together: `tools/make_icon.py` (then run it: `app/icons.py`,
-`windows/PhotoManager.ico`), `icon.ico`, `store/icon.png`, and `android/app/src/main/res` (`ic_launcher_foreground.xml`,
-the background colour, a monochrome layer). At 16 to 24 px draw a simpler version.
+Where the icon in use is drawn, to change together:
+
+- `tools/make_icon.py`, then run it: it writes `app/icons.py`, `windows/PhotoManager.ico`, `icon.ico` and `store/icon.png`.
+  At 16 to 24 px it draws a simpler version (larger, no hills or shadow).
+- `android/app/src/main/res`: `drawable/ic_launcher_foreground.xml`, `drawable/ic_launcher_monochrome.xml` and the ground in
+  `values/colors.xml`.
