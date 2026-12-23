@@ -219,7 +219,8 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
 
         Section("Send") {
             Destination(model, set, What.INBOX)
-            if (inbox.sent > 0) OutlinedButton(onClick = { clearing = true }) {
+            val asking by t.checking.collectAsStateWithLifecycle()
+            if (inbox.sent > 0) OutlinedButton(onClick = { clearing = true }, enabled = asking == null) {
                 Text("Remove sent photos from this phone")
             }
         }
@@ -259,7 +260,7 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             dismissButton = { TextButton(onClick = { pinning = false }) { Text("Cancel") } })
     }
     if (clearing) Sure("Remove ${inbox.sent} sent photos?",
-        "The server confirmed a full copy of each. ${size(inbox.sentBytes)} is freed on this phone. This cannot be undone here.",
+        "The server is asked first, and only what it still has in full is removed. Up to ${size(inbox.sentBytes)} is freed on this phone. This cannot be undone here.",
         "Remove", { clearing = false }) { t.clearSent() }
 }
 
@@ -313,6 +314,7 @@ private fun Destination(model: AppViewModel, set: TransferSettings, what: What) 
     var paying by remember { mutableStateOf(false) }
     val go = rememberPhotoAccess({ model.say(it) }) { if (t.metered()) paying = true else t.send(what) }
     val waits = counts[what]
+    val checking by t.checking.collectAsStateWithLifecycle()
     if (paying) Sure("Send on mobile data?", "This phone is not on Wi-Fi. ${size(waits?.waitingBytes ?: 0)} would go over a connection that may cost money.",
                      "Send", { paying = false }) { t.send(what) }
 
@@ -344,8 +346,25 @@ private fun Destination(model: AppViewModel, set: TransferSettings, what: What) 
                 val at = android.text.format.DateUtils.getRelativeTimeSpanString(it.at).toString()
                 if (it.trouble) Text("$at: ${it.words}", color = MaterialTheme.colorScheme.error) else Line("$at: ${it.words}")
             }
+            set.behind(what)?.takeIf { (waits?.waiting ?: 0) > 0 }?.let {
+                Text("Nothing has finished sending for $it days.", color = MaterialTheme.colorScheme.error)
+            }
+            if ((waits?.sent ?: 0) > 0) {
+                val asking = checking?.takeIf { !it.over }
+                OutlinedButton(onClick = { t.check(what) }, enabled = checking == null) { Text("Check the server's copies") }
+                if (asking?.what == what) Line("Asking the server. ${asking.done} of ${asking.total}")
+            }
             LaunchedEffect(set.last[what.name]) { t.recount() }
         }
+    }
+    waits?.passed?.takeIf { it.isNotEmpty() }?.let { kinds ->
+        Text("${kinds.values.sum()} not sent, the server does not take this kind: ${kinds.keys.sorted().joinToString(", ")}",
+             color = MaterialTheme.colorScheme.error)
+    }
+    checking?.takeIf { it.over && it.what == what }?.let { c ->
+        Sure("Send ${c.missing.size} files again?",
+             "${target.name} no longer has them as they were sent. Any deleted there on purpose would come back.",
+             "Send again", { t.forgetCheck() }) { t.sendMissing(c) }
     }
     if (picking) {
         var api by remember { mutableStateOf<Api?>(null) }
@@ -382,8 +401,10 @@ fun BackupScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             val c = counts[What.PHONE]
             if (c != null && c.known) Line(waiting(c, "on this phone").ifBlank { "No photos in these folders." } +
                                            if (c.waiting > 0) "  ·  ${size(c.waitingBytes)}" else "")
+            if (c != null && c.away.isNotEmpty())
+                Text("Not readable now, so not backed up: ${c.away.joinToString(", ")}", color = MaterialTheme.colorScheme.error)
             Destination(model, set, What.PHONE)
-            Line("Each copy is checked after it lands. Nothing is removed from this phone. " +
+            Line("Each copy is checked as it arrives. Nothing is removed from this phone. " +
                  "A photo you change here later updates its own copy.")
         }
         Section("From these folders") {

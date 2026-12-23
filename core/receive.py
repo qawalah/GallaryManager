@@ -23,7 +23,10 @@ Recycle Bin, and anything else gets a name of its own.
 
 **Marks given on both sides are joined, not kept as two photos.** A copy that
 was rated here since takes the phone's stars, colour and tags. A sidecar is
-never numbered: x_1.xmp would belong to nothing, or to another photo.
+never numbered: x_1.xmp would belong to nothing, or to another photo. Joining
+never drops what else a copy says, a caption or develop settings
+(`core/extras.py`): a photo that would lose some gets a name of its own, and of
+two sidecars the later one stays with the other in the Recycle Bin.
 
 A copy that was sorted into another folder here is found through History and
 updated there.
@@ -32,7 +35,9 @@ updated there.
 whatever it is sent to a disk is an address that will be sent something else.
 
 The answer carries the fingerprint of what is on the disk. That is what lets
-the phone offer to free its own space: it compares, rather than hoping.
+the phone offer to free its own space: it compares, rather than hoping. And it
+asks again at that moment (`still`), because a copy that was confirmed in May
+may have been deleted here in June.
 """
 
 from __future__ import annotations
@@ -45,9 +50,9 @@ import threading
 import time
 import uuid
 
-from . import perms, photo
+from . import extras, perms, photo
 from .paths import already_at, ensure_folder, number_together
-from .replace import replace_file
+from .replace import replace_file, write_over
 
 BLOCK = 1024 * 1024
 MOST = 64 * 1024 ** 3              # one long clip; past this it is a mistake
@@ -73,6 +78,11 @@ _PLACING = threading.Lock()
 # Where files arrived, and when. A flow that sorted a shot between its photo
 # and its RAW left the RAW and the stars behind for good.
 _LATELY: dict = {}
+
+# Uploads under way, by the start of their temporary names. A whole one waiting
+# for its place has the photo's own date already, which made it look like a half
+# left behind years ago, and a second upload into the folder swept it away.
+_COMING: set = set()
 
 
 def arriving(folder: str) -> bool:
@@ -198,7 +208,9 @@ def take(stream, length: int, root: str, rel: str, sha: str = "",
                       f"({exc.strerror or exc})") from exc
     if free - length < SPARE:
         raise Refused("The server's disk is too full for this file.")
-    temp = os.path.join(folder, f".{uuid.uuid4().hex}{TEMP}")
+    coming = f".{uuid.uuid4().hex}"
+    temp = os.path.join(folder, coming + TEMP)
+    _COMING.add(coming)
     try:
         got = _write(stream, length, temp)
         if sha and got != sha.lower():
@@ -215,11 +227,15 @@ def take(stream, length: int, root: str, rel: str, sha: str = "",
         with _PLACING:
             asked = path
             status, path = _place(temp, path, got, replaces.lower(), allowed)
+            part = status == "partly"
+            if part:
+                status = "joined"
     finally:
         try:
             os.remove(temp)
         except FileNotFoundError:
             pass
+        _COMING.discard(coming)
     _LATELY[os.path.normcase(os.path.dirname(os.path.abspath(path)))] = \
         time.monotonic()
     if status == "twin":
@@ -229,8 +245,11 @@ def take(stream, length: int, root: str, rel: str, sha: str = "",
     # Moved since: the phone goes on asking for the name it knows, which is what
     # finds the copy again next time.
     known = asked if status in ("same", "replaced", "joined") else path
-    return {"status": status, "path": path, "sha256": got, "size": length,
+    said = {"status": status, "path": path, "sha256": got, "size": length,
             "rel": os.path.relpath(known, root).replace(os.sep, "/")}
+    if part:
+        said["left_out"] = True         # only its marks were taken
+    return said
 
 
 def _write(stream, length: int, temp: str) -> str:
@@ -256,7 +275,8 @@ def _sweep(folder: str) -> None:
         with os.scandir(folder) as found:
             for one in found:
                 if LEFT.match(one.name) and \
-                        time.time() - one.stat().st_mtime > STALE:
+                        time.time() - one.stat().st_mtime > STALE \
+                        and one.name[:33] not in _COMING:
                     os.remove(one.path)
     except OSError:
         pass
@@ -341,16 +361,37 @@ def _join(temp: str, here: str, edited: bool) -> str:
         return ""
     if _where(temp) != _where(here):
         return ""
+    with open(temp, "rb") as fh:
+        sent = fh.read()
+    with open(here, "rb") as fh:
+        held = fh.read()
+    mine, theirs = extras.in_jpeg(sent), extras.in_jpeg(held)
+    over = extras.lost(mine, theirs)
+    if over and extras.lost(theirs, mine):
+        return ""                       # each says something the other does not
     stars, was = exifwrite.rating_of(temp), exifwrite.rating_of(here)
-    if stars and stars != was and (edited or not was):
-        exifwrite.set_rating(here, stars)
-    colour, was = labels.colour_of(temp), labels.colour_of(here)
-    if colour and colour != was and (edited or not was):
-        labels.set_label(here, colour)
-    known = {w.lower() for w in tags.tags_of(here)}
-    words = [w for w in tags.tags_of(temp) if w.lower() not in known]
-    if words:
-        tagwrite.add(here, words)
+    colour, had = labels.colour_of(temp), labels.colour_of(here)
+    # Where both say something: the phone's if it was edited since, else ours.
+    stars = stars if stars and (edited or not was) else was
+    colour = colour if colour and (edited or not had) else had
+    words, own = tags.tags_of(temp), tags.tags_of(here)
+    if over:
+        # The phone's copy says more, so it is the one kept, with our marks.
+        words, own = own, words
+        replace_file(temp, here)
+    try:
+        if stars and stars != exifwrite.rating_of(here):
+            exifwrite.set_rating(here, stars)
+        if colour and colour != labels.colour_of(here):
+            labels.set_label(here, colour)
+        known = {w.lower() for w in own}
+        words = [w for w in words if w.lower() not in known]
+        if words:
+            tagwrite.add(here, words)
+    except (OSError, ValueError):
+        if over:
+            write_over(here, held, ".backtmp")
+        raise
     return "joined"
 
 
@@ -366,20 +407,144 @@ def _join_sidecar(temp: str, here: str, edited: bool) -> str:
     except OSError:
         return ""
     later = edited or os.path.getmtime(temp) > os.path.getmtime(here)
+    mine, theirs = extras.in_xmp(new), extras.in_xmp(old)
+    over = extras.lost(mine, theirs, extras.CARRIED)
+    clash = over and extras.lost(theirs, mine, extras.CARRIED)
+    # Two sets of develop settings are one photo developed twice, and half of
+    # each is neither. The later one stays, once the other is safe in the bin.
+    if clash and not (later and mine is not None and _aside(here)):
+        over = False
+    was_bytes = b""
+    if over:
+        with open(here, "rb") as fh:
+            was_bytes = fh.read()
+        replace_file(temp, here)
+        sidecar.forget(os.path.dirname(here))
+        new, old, later = old, new, not later      # ours are the ones to carry
+    try:
+        _carry(new, old, here, later)
+    except (OSError, ValueError):
+        if over:
+            write_over(here, was_bytes, ".backtmp")
+        raise
+    return "partly" if clash and not over else "joined"
+
+
+def _carry(new: str, old: str, here: str, later: bool) -> None:
+    """The marks, place and time in `new`, into the sidecar `here` (`old`)."""
+    from . import sidecar
     said, was = sidecar.values_in(new), sidecar.values_in(old)
     values = {k: v for k, v in said.items()
               if v and v != was.get(k) and (later or not was.get(k))}
-    have = [w for part in sidecar.keyword_lists(old) for w in part]
+    have = _words(old)
     known = {w.lower() for w in have}
-    words = [w for part in sidecar.keyword_lists(new) for w in part
-             if w.lower() not in known]
+    words = [w for w in _words(new) if w.lower() not in known]
     # Written through the photo it belongs to, which need not be here.
     owner = os.path.splitext(here)[0] + ".jpg"
     if values:
         sidecar.write(owner, **values)
     if words:
         sidecar.set_keywords(owner, have + words, added=words)
-    return "joined"
+
+
+def _words(text: str) -> list:
+    from . import sidecar
+    return [w for part in sidecar.keyword_lists(text) for w in part]
+
+
+# ------------------------------------------------- is it still here?
+
+HERE, ASIDE, GONE = "here", "aside", ""
+_ASIDE = {"#recycle", "_culled", "_duplicates"}
+_SAME_NAME = 20                    # files of one name looked at in the library
+
+
+def still(root: str, files, allowed=None) -> list:
+    """For each {rel, size, sha, picture, text} the phone sent once: "here",
+    "aside" (culled, or in the Recycle Bin), or "" when no copy was found.
+
+    Asked before the phone removes its own copy, so it is answered from the
+    files as they are now, read through, and never from what was once written
+    down. A copy sorted since is found through History, and one moved by
+    another program by its name in the library. A JPEG rated here since is the
+    same `picture` with another header; a sidecar holds `text` when it says all
+    of it. Whatever is not certain is "", and then the phone keeps its own.
+    """
+    from . import catalogue, runlog
+    out, asked = [], []
+    for one in files:
+        out.append(GONE)
+        if not isinstance(one, dict):
+            continue
+        try:
+            path = inside(root, clean(str(one.get("rel") or "")))
+        except (Refused, ValueError):
+            continue
+        asked.append((len(out) - 1, one, path))
+    trail = runlog.places(p for _n, _one, p in asked)
+    named: dict = {}
+    if asked:
+        want = {os.path.basename(p).lower() for _n, _one, p in asked}
+        for path in list(catalogue.shared().files):
+            low = os.path.basename(path).lower()
+            if low in want:
+                named.setdefault(low, []).append(path)
+    for n, one, path in asked:
+        for here in _candidates(path, trail.get(path, ()), named.get(
+                os.path.basename(path).lower(), ())):
+            if allowed and not allowed(here):
+                continue
+            try:
+                if not _holds(here, one):
+                    continue
+            except (OSError, ValueError):
+                continue
+            parts = {p.lower() for p in here.replace("\\", "/").split("/")}
+            out[n] = ASIDE if parts & _ASIDE else HERE
+            if out[n] == HERE:
+                break
+    return out
+
+
+def _candidates(path: str, moved, named):
+    seen = set()
+    stem, ext = os.path.splitext(path)
+    numbered, n, at = [], 0, path
+    while os.path.isfile(at):
+        numbered.append(at)
+        n += 1
+        at = f"{stem}_{n}{ext}"
+    for here in [*numbered, *moved, *list(named)[:_SAME_NAME]]:
+        low = os.path.normcase(os.path.abspath(here))
+        if low not in seen and os.path.isfile(here):
+            seen.add(low)
+            yield here
+
+
+def _holds(here: str, one: dict) -> bool:
+    """Is this file the one the phone means, with nothing of it missing?"""
+    sha, picture = str(one.get("sha") or ""), str(one.get("picture") or "")
+    if sha and os.path.getsize(here) == int(one.get("size") or -1) \
+            and fingerprint(here) == sha.lower():
+        return True
+    kind = photo.kind(here)
+    if picture and kind == "jpeg":
+        from . import jpegseg
+        with open(here, "rb") as fh:
+            data = fh.read()
+        at = jpegseg.scan_start(data)
+        return at >= 0 and hashlib.sha256(data[at:]).hexdigest() == picture.lower()
+    text = one.get("text")
+    if kind == "sidecar" and isinstance(text, str) and text.strip():
+        from . import sidecar
+        held = sidecar.text_of(here)
+        if extras.lost(extras.in_xmp(text), extras.in_xmp(held), extras.CARRIED):
+            return False
+        now = sidecar.values_in(held)
+        known = {w.lower() for w in _words(held)}
+        return all(now.get(k) for k, v in sidecar.values_in(text).items() if v) \
+            and all(w.lower() in known for w in _words(text))
+    return False
 
 
 def _land(temp: str, path: str) -> None:

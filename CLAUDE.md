@@ -115,7 +115,9 @@ CHANGELOG.md     what each release (RELEASE in app/version.py) changed
 ```
 
 `core/receive.py` is the receiving end of `/api/upload`: it never overwrites
-and checks every file's SHA-256 as it lands. `app/` and `core/` also run inside
+and checks every file's SHA-256 as it lands; its `still` answers `/api/upload/still`,
+what the phone asks before it removes its own copies. `core/extras.py` says what a
+file holds besides its marks, so a join drops nothing. `app/` and `core/` also run inside
 the Android app (`android/app/src/main/python/pm_phone.py` starts them, with
 Python 3.13 and Pillow, no ffmpeg), so nothing they import at start may need a
 package that is not in the standard library. `tests/test_phone.py` covers it.
