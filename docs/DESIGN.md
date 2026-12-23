@@ -259,15 +259,17 @@ were coloured gradients once, and nobody could look at a filtered grid of those
 and say whether the filter was right. Drawn rather than bundled, so there is no
 licence to carry and no real person's face in it.
 
-**Small** (Sample size) is the hand-written table it began as, 32 photos. Full
+**Small** (Sample size) is the hand-written table it began as, with one walk added, 48 photos. Full
 holds all of it, adds the trips, and has more of each fault. In both:
 
-    an unsorted heap, three shoots and two years deep
+    an unsorted heap, four shoots and three years deep
     negatives beside their JPEGs, and in a mirrored RAW tree - some, not all
     a bracketed set of three: one second, one stop apart
     two pairs of duplicates, identical bytes, different names
     two blurry frames, one photograph with no EXIF at all
     a phone two hours fast, carrying a position that proves it
+    a walk on two devices: the phone located, the camera a day behind
+    a short list of towns, so sorting by place needs no download
     two clips with real MP4 headers, so Separate video has something to move
 
 The negatives are JPEG bytes under a `.RW2` or `.ARW` name. That is not a
@@ -930,6 +932,22 @@ nothing is waiting for is "Optional" rather than "Worth a look".
 **The sample is one press** and a yes, in a new folder named on the button's own
 line (`start.sample_folder`). It is the Sample library tool that runs, so its
 History entry and its Remove are the usual ones.
+
+**The tour is one chain, not ten tips.** Take a tour (`library/js/27-tour.js`)
+goes through the main tools on the sample in the order real photos need them,
+and each step uses what the one before it did. Geotag matches by time, so the
+clock comes first, and the sample has a walk (`demo._walk`) where Geotag places
+none of the camera's photos until it is right. Sorting by place needs locations
+and town names. A cull needs stars, and putting a run back needs a run. The card
+opens each tool filled in and follows along, but the person presses every button,
+because pressing them is what is being learned. It is not a dialog, so the page
+under it works. Where it is up to is kept in the browser, for that one sample
+library. A sample already practised on is offered a new build first
+(`demo.untouched`).
+
+The sample's seventeen towns are taken away with the sample, and when Setup goes
+back to the person's own library: left behind, they would name a real photo after
+the nearest of seventeen places. A table the person imported is never touched.
 
 **A form may open on something other than its defaults.** Sort into folders opens
 on the Inbox when photos wait there (`Task.opens_with`). Only the page's form

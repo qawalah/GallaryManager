@@ -222,6 +222,8 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         before = S.load()
         saved = S.save(demo.leaving({k: plan.opts[k] for k in FIELDS
                                      if k in plan.opts}))
+        if demo.shown(before) and not demo.shown(saved):
+            demo.forget_towns()
         F.moved_house({k: (before[k], saved[k]) for k in F.TREE_NAMES})
         result.done = len(plan.rows)
         result.stats = [("Settings saved", f"{result.done:,}"),

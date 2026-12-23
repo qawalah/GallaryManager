@@ -51,7 +51,9 @@ function startLibrary(){
         <button type="button" class="ghost" onclick="startBrowse()">Choose another folder</button>
         ${s.may_choose && !s.sample.shown ? sampleButton() : ""}</div>${
         s.sample.shown ? `<div class="note">${esc(S.sampleShown)}
-          <button type="button" class="quiet" onclick="openFeature('demo')">Sample library</button></div>`
+          <button type="button" class="quiet" onclick="openFeature('demo')">Sample library</button></div>
+          <div class="act"><button type="button" class="ghost" onclick="takeTour()">${esc(S.tourTake)}</button></div>
+          <div id="samplebar" role="status"></div>`
         : s.may_choose ? sampleLine() : ""}`;
   if (!s.may_choose)
     return `<div class="note">${esc(S.startNotHere)}</div>`;

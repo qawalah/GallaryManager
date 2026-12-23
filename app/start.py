@@ -147,9 +147,27 @@ def _sample(roots: list, library: str) -> dict:
     from core import demo
     folder = sample_folder(roots) if demo.have_pillow() else ""
     built = bool(folder) and demo.built(folder)
+    shown = built and library == os.path.join(folder, demo.LIBRARY)
     return {"folder": folder, "built": built,
             # Is the app showing it now, rather than the person's own photos?
-            "shown": built and library == os.path.join(folder, demo.LIBRARY)}
+            "shown": shown,
+            # What the tour fills its forms in with.
+            "tour": _tour(folder) if shown else None}
+
+
+def _tour(root: str) -> dict:
+    """The sample's folders, and whether anybody has practised on it yet."""
+    from core import demo, places
+    from core.store import store_path
+
+    def at(rel: str) -> str:
+        return os.path.join(root, *rel.split("/"))
+
+    return {"inbox": at(demo.INBOX), "library": at(demo.LIBRARY),
+            "camera": at(demo.WALK_CAMERA), "towns": at(demo.TOWNS_FILE),
+            "days": demo.WALK_DAYS_BEHIND,
+            "named": places.store_info(store_path("places.tsv"))["ok"],
+            "untouched": demo.untouched(root)}
 
 
 def _through(task_name: str, raw: dict, refuse=None) -> str:

@@ -196,7 +196,9 @@ login.html (standalone)
   accent under Appearance.
 - What a new user needs first is in `library/js/26-first-use.js`: the one-press
   sample, photos waiting in the Inbox (`/api/waiting`), the buttons on a result,
-  ready-made flows (`RECIPES` in `core/flows.py`). `Task.opens_with` fills the
+  ready-made flows (`RECIPES` in `core/flows.py`). `library/js/27-tour.js` is the
+  tour of the sample: its steps are the table `TOURSTEPS`, each needing the one
+  before it, and `tests/test_tour.py` goes through all of them. `Task.opens_with` fills the
   page's form only, never a flow or the command line.
 - Lists of tools shown to the user (menus, selection bar, Tools cards) are
   built from the registry (`/api/tasks`), not written by hand.

@@ -29,12 +29,16 @@ and says why.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 
 from app.registry import Choice, Flag, Folder, Plan, Result, Row, Task, register
-from core import demo, demoart, settings as S
+from core import demo, demoart, places, settings as S
 from core.paths import under
+from core.store import store_path
+
+PLACES = "places.tsv"
 
 # Which Setup boxes the sample borrows, and what it puts in each.
 TREES = [("library", demo.LIBRARY), ("raw", demo.RAWTREE),
@@ -165,6 +169,7 @@ def _point_at(root: str, size: str = "full") -> None:
 
 def _hand_back() -> list:
     """Put the person's own folders back. Says what it restored."""
+    forget_towns()
     was = _stashed()
     if not was:
         S.save({"demo_folder": "", "demo_stash": ""})
@@ -177,6 +182,22 @@ def _hand_back() -> list:
             "people_tags": was.get("people_tags", str(saved["people_tags"] or "")),
             **mine})
     return [key for key, folder in mine.items() if folder]
+
+
+def forget_towns() -> None:
+    """Take away the sample's short list of towns, if that is the one imported.
+
+    Left behind, it would name a real photo after the nearest of seventeen
+    towns. A table of the person's own is never the sample's, so it stays."""
+    store = store_path(PLACES)
+    if places.store_info(store)["source"] == demo.TOWNS_FILE:
+        with contextlib.suppress(OSError):
+            os.remove(store)
+
+
+def shown(saved) -> bool:
+    """Is the library Setup points at the sample's?"""
+    return _on_sample(saved["library"], str(saved["demo_folder"] or ""))
 
 
 def _on_sample(folder, sample: str) -> bool:
@@ -252,8 +273,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     else:
         S.save({"demo_folder": root})
     result.details.append(
-        "Start with Library to see what is in it, then Sort into folders on the "
-        "Inbox - that is the heap, and it is the thing this app is for.")
+        "Take the tour from Get started: it goes through the main tools in the "
+        "order you would use them. Or start with Library, then Sort into "
+        "folders on the Inbox.")
     return result
 
 
@@ -285,7 +307,7 @@ register(Task(
                choices=[("full", "Full"), ("small", "Small")],
                only_when="doing=build",
                help="Full is several hundred photos of things you can tell "
-                    "apart, over seven years of trips. Small is 32 photos, "
+                    "apart, over seven years of trips. Small is 48 photos, "
                     "with one or two of each kind of problem."),
         Flag("point", "Show the sample", default=True,
              only_when="doing=build",

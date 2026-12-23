@@ -22,6 +22,8 @@ everything in small, and the list that follows is true of both.
     two pairs of duplicates     identical pixels, different names
     two blurry frames           for the blur check to find
     a camera whose clock is wrong   two hours fast, with GPS to prove it
+    a walk on two devices       the phone located, the camera a day behind
+    a list of towns             so photos can be sorted by place offline
     one photograph with no EXIF at all
     two clips                   so Separate video has something to move
     an already-tidy tree        with stars and a matching RAW tree
@@ -65,6 +67,13 @@ SIGNATURE = b"Photo Manager sample library"
 # What an operating system leaves in a folder by itself. Not somebody's file.
 LITTER = {".DS_Store", "Thumbs.db", "desktop.ini"}
 
+# The towns the sample's photos were taken near, in the layout GeoNames uses, so
+# that sorting by place can be practised without a download. The name is also
+# how `app/tasks/demo.py` knows the imported table is the sample's own: a real
+# one is never taken away. Annotated, so the test that lists what a backup has to
+# keep does not take a file of the sample's for one of the app's own settings.
+TOWNS_FILE: str = "sample-towns.txt"
+
 INBOX = "Inbox"
 LIBRARY = "Photos"
 RAWTREE = "Photos Raw"
@@ -88,6 +97,29 @@ PHONE = ("Samsung", "SM-G991B", "")
 DOHA = (25.3089, 51.5310)
 DESERT = (24.6300, 51.1500)
 SPAIN = (37.1760, -3.5881)
+LISBON = (38.7139, -9.1334)
+
+# One walk through Lisbon on two devices, for the tour (library/js/27-tour.js).
+# The phone knows where it was. The camera does not, and its clock is a day
+# behind, so Geotag finds nothing for it until Fix the clock has run.
+WALK_PHONE = f"{INBOX}/Lisbon phone"
+WALK_CAMERA = f"{INBOX}/Lisbon camera"
+WALK_DAYS_BEHIND = 1
+_WALK = ("train", "castle", "coffee", "bridge", "cat", "skyline", "dhow", "beach")
+
+
+def _walk() -> list:
+    out = []
+    for i, subject in enumerate(_WALK):
+        lat, lon = LISBON[0] - i * .0021, LISBON[1] - i * .0063
+        out.append((f"{WALK_PHONE}/20260509_{10 + i:02d}0500.jpg",
+                    f"2026:05:09 {10 + i:02d}:05:00", PHONE, 50, 1.8, 500, 26,
+                    {"subject": subject, "light": "day", "gps": (lat, lon)}))
+        out.append((f"{WALK_CAMERA}/P{1020501 + i}.JPG",
+                    f"2026:05:08 {10 + i:02d}:{12 + i:02d}:30", GH4, 200, 5.6,
+                    400, 25, {"subject": subject, "light": "day"}))
+    return out
+
 
 SHOTS: list[tuple] = [
     # ---- the heap: a card copied off in one go, three shoots deep
@@ -149,7 +181,41 @@ SHOTS: list[tuple] = [
      200, 8.0, 400, 25, {"gps": DOHA}),
     (f"{LIBRARY}/2024/Doha Corniche/P1010390.JPG", "2024:11:09 17:30:52", GH4,
      800, 4.0, 125, 35, {"gps": DOHA, "stars": 2}),
+    # ---- a walk on two devices, one of them with the wrong date
+    *_walk(),
 ]
+
+# (name, latitude, longitude, country, people)
+TOWNS: list[tuple] = [
+    ("Lisbon", 38.7167, -9.1333, "PT", 517802),
+    ("Doha", 25.2855, 51.5310, "QA", 344939),
+    ("Umm Salal", 25.4152, 51.4065, "QA", 90835),
+    ("Mesaieed", 24.9909, 51.5493, "QA", 37530),
+    ("Granada", 37.1882, -3.6067, "ES", 234325),
+    ("Istanbul", 41.0138, 28.9497, "TR", 14804116),
+    ("Nevsehir", 38.6250, 34.7122, "TR", 94127),
+    ("Edinburgh", 55.9521, -3.1965, "GB", 464990),
+    ("London", 51.5085, -0.1257, "GB", 8961989),
+    ("San Francisco", 37.7749, -122.4194, "US", 864816),
+    ("Zanzibar", -6.1639, 39.1979, "TZ", 403658),
+    ("Zermatt", 46.0213, 7.7472, "CH", 5644),
+    ("Tromso", 69.6489, 18.9551, "NO", 52436),
+    ("Cape Town", -33.9258, 18.4232, "ZA", 3433441),
+    ("Kyoto", 35.0211, 135.7538, "JP", 1463723),
+    ("Ponta Delgada", 37.7394, -25.6687, "PT", 20056),
+    ("Muscat", 23.5841, 58.4078, "OM", 797000),
+]
+
+
+def towns_text() -> str:
+    """GeoNames' own nineteen columns. The first line carries the signature and
+    is too short to be a town, so the import steps over it."""
+    lines = ["# " + SIGNATURE.decode("ascii")]
+    for i, (name, lat, lon, country, people) in enumerate(TOWNS, 1):
+        cells = [str(i), name, name, "", str(lat), str(lon), "P", "PPL", country,
+                 "", "", "", "", "", str(people), "", "", "", ""]
+        lines.append("\t".join(cells))
+    return "\n".join(lines) + "\n"
 
 # The clips. Separate video has nothing to do without them, and a clip is not a
 # picture: it gets a real MP4 header with a real creation time in it.
@@ -392,7 +458,7 @@ def recipe(size: str = "full") -> dict:
     if size == "small":
         faults = ("a bracketed set of three, two pairs of duplicates, two blurry "
                   "frames, one photo with no EXIF")
-        where = f"{heap} photos in an unsorted heap, from three shoots and two years"
+        where = f"{heap} photos in an unsorted heap, from four shoots and three years"
     else:
         faults = ("three bracketed sets, a burst, duplicates, blurry frames, "
                   "photos too bright and too dark, scans with no EXIF")
@@ -403,7 +469,7 @@ def recipe(size: str = "full") -> dict:
         "negatives": len(raws),
         "clips": len(films),
         "sidecars": len(sides),
-        "files": len(rows) + len(raws) + len(films) + len(sides) + 1,  # + marker
+        "files": len(rows) + len(raws) + len(films) + len(sides) + 2,  # + marker, towns
         "folders": sorted(folders),
         "in": folders,
         "notes": [
@@ -413,6 +479,9 @@ def recipe(size: str = "full") -> dict:
             faults,
             "a phone whose clock is two hours fast, with a position that "
             "proves it",
+            "a camera whose clock is a day behind, on a walk the phone was "
+            "on too",
+            "a short list of towns, for sorting by place",
         ],
     }
 
@@ -723,6 +792,22 @@ def built(root: str) -> bool:
     return os.path.isfile(os.path.join(root, MARK))
 
 
+def untouched(root: str) -> bool:
+    """Is the walk still as it was built? The tour starts with it, so a sample
+    somebody has already practised on is offered a new build first."""
+    from .photo import read_capture
+    if not os.path.isfile(os.path.join(root, TOWNS_FILE)):
+        return False
+    for shot in _walk():
+        path = os.path.join(root, *shot[0].split("/"))
+        if not os.path.isfile(path):
+            return False
+        taken = read_capture(path).taken
+        if not taken or taken.strftime("%Y:%m:%d %H:%M:%S") != shot[1]:
+            return False
+    return True
+
+
 def present(root: str) -> dict:
     """What is in there now - so a plan can say "already built" rather than
     offering to build a second copy over the top of the first."""
@@ -757,6 +842,13 @@ def build(root: str, progress=None, size: str = "full") -> dict:
         fh.write("Built by Gallery Manager as a sample library to practise on.\n"
                  "Removing this file stops the app from being willing to "
                  "delete the folder for you.\n")
+    towns = os.path.join(root, TOWNS_FILE)
+    if os.path.exists(towns):
+        kept.append(TOWNS_FILE)
+    else:
+        with open(towns, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(towns_text())
+        made.append(TOWNS_FILE)
     rows, films = shots(size), clips(size)
     total = len(rows) + len(films)
     for i, shot in enumerate(rows):

@@ -482,6 +482,7 @@ function noLibraryYet(){
     icon: "photos", title: "No library yet",
     said: S.noLibrary,
     acts: [{label: "Get started", go: "goScreen('start')"},
+           {label: S.tourTake, go: "takeTour()"},
            {label: "Build a sample library", go: "openFeature('demo')"}]});
 }
 
