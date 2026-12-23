@@ -347,6 +347,14 @@ def quit(code: int = 0) -> None:                            # noqa: A001
         os.remove(os.path.join(data_home(), "desktop.pid"))
     except OSError:
         pass
+    # `os._exit` runs nothing on the way out, so what is waiting to be written
+    # down about the library is written here.
+    try:
+        from . import catalogue, facts
+        catalogue.flush()
+        facts.flush()
+    except Exception:                                      # noqa: BLE001
+        pass
     os._exit(code)
 
 

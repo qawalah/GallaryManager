@@ -30,7 +30,6 @@ import contextlib
 import datetime as dt
 import json
 import os
-import shutil
 
 from app.registry import FilePath, Choice, Flag, Folder, Number, Option, Plan, Result, Row, Task, register
 from core import perms
@@ -39,6 +38,7 @@ from core.exifwrite import set_datetime
 from core.pairs import build_index, find_partner
 from core.paths import BEFORE_RETIME, ensure_folder, safe_target, under
 from core.photo import is_picture, is_video, kind, read_capture
+from core.replace import copy_kept
 from core.store import locked, store_path, write_text
 
 BACKUP = BEFORE_RETIME
@@ -399,7 +399,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 # Numbered when there is one: a second correction kept its own
                 # "original" over the only copy of the real one.
                 kept = safe_target(os.path.join(spare, os.path.basename(path)))
-                shutil.copy2(path, kept)
+                copy_kept(path, kept)
                 perms.like(kept, path)
             where = set_datetime(path, when)
             back = read_capture(path).taken

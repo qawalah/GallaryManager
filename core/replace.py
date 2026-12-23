@@ -16,8 +16,11 @@ real failure slower to say so.
 
 from __future__ import annotations
 
+import errno
 import functools
 import os
+import shutil
+import stat
 import threading
 import time
 import uuid
@@ -62,6 +65,66 @@ def replace_file(src: str, dst: str, retry: bool | None = None,
             dst) from exc
 
 
+# What a drive with no such thing as "write it down now" answers. Not an error in
+# the file: some network drives cannot be asked, and a write there is as safe as
+# it ever was. Anything else (a failing disk, no room left) is raised.
+_CANNOT_ASK = {errno.EINVAL, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP}
+
+
+def force(fh) -> None:
+    """Have what was written to this open file on the disk before going on.
+
+    A finished write is only in memory, for up to half a minute. Deleting the
+    original in that time, or putting the new file in its place, and then losing
+    the power could leave neither of the two."""
+    fh.flush()
+    try:
+        os.fsync(fh.fileno())
+    except OSError as exc:
+        if exc.errno not in _CANNOT_ASK:
+            raise
+
+
+def force_folder(folder: str) -> None:
+    """The name of a new file, on the disk too. Best effort: Windows has no way
+    to ask, and neither have some network drives."""
+    if _on_windows():
+        return
+    try:
+        fd = os.open(folder or ".", os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def copy_kept(source: str, target: str) -> str:
+    """`shutil.copy2`, and the copy is on the disk when it returns. For a copy
+    whose original is about to be deleted or changed."""
+    shutil.copy2(source, target)
+    if not _on_windows():
+        with open(target, "rb") as fh:
+            force(fh)
+    else:
+        # Windows only does this for a file open for writing, and a copy of a
+        # read-only file is read-only.
+        mode = os.stat(target).st_mode
+        if not mode & stat.S_IWRITE:
+            os.chmod(target, mode | stat.S_IWRITE)
+        try:
+            with open(target, "r+b") as fh:
+                force(fh)
+        finally:
+            if not mode & stat.S_IWRITE:
+                os.chmod(target, mode)
+    force_folder(os.path.dirname(target))
+    return target
+
+
 # One edit to a shot at a time. Stars, a colour and a tag sent close together
 # each read the file, changed their own part and put it back, and the last one
 # won: 4 in 18 lost something. By name, because the copies of a shot share it.
@@ -95,6 +158,7 @@ def write_over(path: str, data: bytes, suffix: str) -> None:
     try:
         with open(tmp, "wb") as fh:
             fh.write(data)
+            force(fh)
         replace_file(tmp, path)
     except BaseException:
         try:

@@ -8,6 +8,8 @@ both, which is what the container sets.
 from __future__ import annotations
 
 import contextlib
+import itertools
+import json
 import os
 import tempfile
 import threading
@@ -156,6 +158,30 @@ def write_text(path: str, text: str) -> None:
         with contextlib.suppress(OSError):
             os.remove(tmp)
         raise
+
+
+ROWS_AT_ONCE = 2000
+
+
+def write_rows(fh, head: dict, name: str, rows: dict) -> None:
+    """`{**head, name: rows}` as JSON, for the files with a row per photograph.
+
+    `json.dump` into a file goes through the slow, pure Python writer. One
+    `json.dumps` is the fast one, but nothing else in the program runs until it
+    is done: a second or more, on a NAS, of a page that does not answer. So it
+    is the fast one, a couple of thousand rows at a time.
+    """
+    def said(what) -> str:
+        return json.dumps(what, separators=(",", ":"))
+    fh.write(said(head)[:-1] + ("," if head else "") + said(name) + ":{")
+    left, first = iter(rows.items()), True
+    while True:
+        some = dict(itertools.islice(left, ROWS_AT_ONCE))
+        if not some:
+            break
+        fh.write(("" if first else ",") + said(some)[1:-1])
+        first = False
+    fh.write("}}")
 
 
 def put_aside(path: str) -> str:
