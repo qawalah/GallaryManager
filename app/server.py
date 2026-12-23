@@ -2377,6 +2377,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(exc)}, 400)
         if route == "/api/files-of":
             return self._files_of()
+        if route == "/api/upload/still":
+            from core import receive
+            body = self._body()
+            into = str(body.get("into") or "")
+            if not into.strip() or not path_allowed(into):
+                return self._json({"error": f"{into or 'No folder'} is outside "
+                                            f"the allowed folders"}, 403)
+            files = body.get("files")
+            return self._json({"still": receive.still(
+                into, files if isinstance(files, list) else [], path_allowed)})
         if route == "/api/upload/have":
             from core import receive
             body = self._body()
@@ -2434,7 +2444,8 @@ class Handler(BaseHTTPRequestHandler):
     TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".jpe": "image/jpeg",
              ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
              ".tif": "image/tiff", ".tiff": "image/tiff",
-             ".heic": "image/heic", ".heif": "image/heif"}
+             ".heic": "image/heic", ".heif": "image/heif",
+             ".hif": "image/heif"}
     MAX_FILE = 80 * 1024 * 1024
     # A download is a file leaving the NAS through this app. Generous enough
     # for a RAW and small enough that nobody tries to take the library home

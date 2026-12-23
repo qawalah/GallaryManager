@@ -11,7 +11,7 @@ contract and the decisions not to undo.
 ## Build and test (from this folder)
 
 ```
-./gradlew assembleDebug testDebugUnitTest lintDebug   # 82 tests, lint 0 errors
+./gradlew assembleDebug testDebugUnitTest lintDebug   # 88 tests, lint 0 errors
 ./gradlew assembleDebug -Pemulator                    # adds x86_64, for an emulator
 PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest   # adds ScreensTest
 ```

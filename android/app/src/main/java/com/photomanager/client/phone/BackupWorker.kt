@@ -64,7 +64,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     catch (e: Exception) { BackupResult(0, 0, emptyList(), e.message ?: "It did not run.") }
                 words = say(got)
                 remember(what, words, trouble = !got.offline && !stop && (got.failed.isNotEmpty() || got.stopped.isNotBlank()),
-                         tell = !byHand)
+                         tell = !byHand, whole = got.failed.isEmpty() && got.stopped.isBlank())
                 got
             } finally {
                 _sending.value = _sending.value.copy(what = null, said = _sending.value.said + (what to words))
@@ -78,10 +78,12 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     }
 
     /** Kept for the page, and said out loud once if nobody was there to see it fail. */
-    private suspend fun remember(what: What, words: String, trouble: Boolean, tell: Boolean) {
+    private suspend fun remember(what: What, words: String, trouble: Boolean, tell: Boolean, whole: Boolean) {
         val store = TransferStore(applicationContext)
         val was = store.now().last[what.name]
-        store.change { it.copy(last = it.last + (what.name to LastSent(words, System.currentTimeMillis(), trouble))) }
+        val now = System.currentTimeMillis()
+        store.change { it.copy(last = it.last + (what.name to LastSent(words, now, trouble)),
+                               good = if (whole) it.good + (what.name to now) else it.good) }
         if (trouble && tell && !(was?.trouble == true && was.words == words))
             Notices.trouble(applicationContext, "${what.words} needs a look", words)
     }
@@ -92,7 +94,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         if (r.already > 0) bits += "${r.already} there already"
         if (r.failed.isNotEmpty()) bits += "${r.failed.size} not sent (${r.failed.first().first}: ${r.failed.first().second})"
         if (r.stopped.isNotBlank() && r.failed.none { it.second == r.stopped }) bits += r.stopped
-        return if (bits.isEmpty()) "Everything is on the server." else bits.joinToString(". ").trimEnd('.') + "."
+        return if (bits.isEmpty()) "Nothing new to send." else bits.joinToString(". ").trimEnd('.') + "."
     }
 
     private suspend fun send(what: What, byHand: Boolean): BackupResult = withContext(Dispatchers.IO) {
@@ -104,7 +106,10 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val into = if (what == What.PHONE) set.backupInto else set.inboxInto
         if (target == null || into.isBlank()) return@withContext no("Choose where to send them first.")
         val files = Backup.due(files(app, what, set), ledger(app), place(set, what))
-        if (files.isEmpty()) return@withContext BackupResult(0, 0, emptyList())
+        // A folder that is not there has nothing due, which is not "all sent".
+        val away = if (what == What.PHONE) Backup.missing(chosen(set)) else emptyList()
+        val without = if (away.isEmpty()) "" else away.joinToString(", ") { it.name } + " could not be read on this phone."
+        if (files.isEmpty()) return@withContext BackupResult(0, 0, emptyList(), without)
 
         val http = Api.http()
         val link = Link(http)
@@ -123,7 +128,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 told = System.currentTimeMillis()
                 try { setForeground(info("Sending to ${target.name}", p.done, p.total)) } catch (e: Exception) { }
             }
-        }
+        }.let { if (it.stopped.isBlank()) it.copy(stopped = without) else it }
     }
 
     override suspend fun getForegroundInfo() = info("Sending photos", 0, 0)
@@ -151,7 +156,10 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
         /** The folders to back up: the ones chosen, or the camera roll. */
         fun folders(set: TransferSettings): List<File> =
-            set.folders.map(::File).ifEmpty { listOf(Storage.camera) }.filter { it.isDirectory }
+            chosen(set).filter { it.isDirectory }
+
+        fun chosen(set: TransferSettings): List<File> =
+            set.folders.map(::File).ifEmpty { listOf(Storage.camera) }
 
         fun files(context: Context, what: What, set: TransferSettings): List<LocalFile> =
             if (what == What.INBOX)
@@ -193,6 +201,31 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             // Asked again every hour too: a day out on a hotel's Wi-Fi used up
             // the few tries there were, and the photos never left the phone.
             hourly("inbox", What.INBOX, set.sendInbox, wifi = true, charging = false)
+            // With no conditions at all: the hourly one says nothing when Android
+            // never starts it, and that is the failure nobody hears of.
+            if (set.auto || set.sendInbox)
+                w.enqueueUniquePeriodicWork("behind", ExistingPeriodicWorkPolicy.KEEP,
+                    PeriodicWorkRequestBuilder<BehindWorker>(1, TimeUnit.DAYS).build())
+            else w.cancelUniqueWork("behind")
         }
+    }
+}
+
+/** Once a day: is a backup that runs by itself really running? Says so when photos have waited for days. */
+class BehindWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val app = applicationContext
+        val set = TransferStore(app).now()
+        for (what in What.entries) {
+            val days = set.behind(what) ?: continue
+            val waiting = if (!Storage.allowed(app)) 0 else
+                Backup.due(BackupWorker.files(app, what, set), BackupWorker.ledger(app), BackupWorker.place(set, what))
+                    .count { Backup.isShot(it.file.name) }
+            if (waiting > 0 || !Storage.allowed(app))
+                Notices.trouble(app, "${what.words} has not finished for $days days",
+                    (if (waiting > 0) "$waiting photos and videos are only on this phone. " else "") +
+                    set.last[what.name]?.words.orEmpty())
+        }
+        Result.success()
     }
 }

@@ -45,8 +45,28 @@ data class TransferSettings(
     /** How the last sending of each kind ended, by its name. Kept, because the
      *  one that matters ran in the night and the app has been closed since. */
     val last: Map<String, LastSent> = emptyMap(),
+
+    /** When each kind last ran to its end with nothing left over, by its name. */
+    val good: Map<String, Long> = emptyMap(),
 ) {
+    fun automatic(what: What) = if (what == What.PHONE) auto else sendInbox
+
+    /** Whole days a kind that sends by itself has gone without finishing, once that is too many. */
+    fun behind(what: What, now: Long = System.currentTimeMillis()): Long? {
+        val since = good[what.name] ?: return null
+        return ((now - since) / DAY).takeIf { automatic(what) && it >= PATIENCE }
+    }
+
+    /** The count of days starts when sending by itself is turned on, not in 1970. */
+    fun counting(now: Long = System.currentTimeMillis()) = copy(good = What.entries
+        .filter(::automatic).associate { it.name to (good[it.name] ?: now) })
+
     val onBlurry get() = Blurry.entries.firstOrNull { it.name == blurry } ?: Blurry.LEAVE
+
+    companion object {
+        private const val DAY = 24 * 3600_000L
+        const val PATIENCE = 3L
+    }
 }
 
 class TransferStore(private val context: Context) {
