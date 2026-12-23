@@ -458,10 +458,10 @@ GUIDE = [
      "open": ""},
     {"title": "Practise on a sample", "art": "sample",
      "body": ["Sample library, under Settings, builds one of its own: real "
-              "dates and cameras, RAWs, duplicates, a bracketed set, a clock "
-              "two hours fast.",
+              "dates and cameras, RAWs, duplicates, a wrong clock.",
               "While it is shown, every tool works on that instead of your "
-              "photos. Remove it and your own folders come back."],
+              "photos. Remove it and your own folders come back. "
+              "Take a tour, under the menu, shows you the main tools."],
      "open": "demo"},
     {"title": "RAW, preview, sidecar", "art": "plan",
      "body": ["A RAW file is the camera's own file beside the JPEG: bigger, "

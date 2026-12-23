@@ -3,6 +3,21 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.3.0 - 2026-12-23
+
+A guided first hour on the sample library.
+
+### Added
+
+- **Take a tour.** Ten steps through the main tools on the sample library, in the
+  order real photos need them: fix the clock, geotag, import place names, sort by
+  place, see the map, sort the rest by date, find duplicates, rate, cull, and put
+  the cull back. A card says why each step comes when it does, opens the tool
+  with its boxes filled in, and follows along. It is on Get started, at the foot
+  of the menu, and offered when the sample has been built.
+- The sample library has a walk photographed on two devices, one with its clock a
+  day behind, and a short list of towns. The towns are removed with the sample.
+
 ## 4.2.0 - 2026-12-23
 
 A phone's backup that can be trusted when the phone is cleared (Android app 2.1.0).

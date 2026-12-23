@@ -10,27 +10,31 @@
 
 function sampleButton(){
   const s = START && START.sample;
-  if (!s || !s.folder) return `<button type="button" class="ghost" onclick="openFeature('demo')"
+  const tour = `<button type="button" class="ghost" onclick="takeTour()">${esc(S.tourTake)}</button> `;
+  if (!s || !s.folder) return tour + `<button type="button" class="ghost" onclick="openFeature('demo')"
       >Build a sample library</button>`;
-  return `<button type="button" class="ghost" id="trysample" onclick="trySample()"
+  return tour + `<button type="button" class="ghost" id="trysample" onclick="trySample()"
       >Build a sample library</button>`;
 }
 
 function sampleLine(){
   const s = START && START.sample;
   return s && s.folder ? `<div class="note">${esc(say("sampleWhere", {folder: s.folder}))}</div>
+    <div class="note">${esc(S.tourWhat)}</div>
     <div id="samplebar" role="status"></div>` : "";
 }
 
 /* One press and a yes: a folder of its own, Setup pointed at it, and Photos.
    It is the Sample library tool that runs, so its History and its Remove are
-   the ones that were always there. */
-async function trySample(){
+   the ones that were always there. Ends with the tour: on its first step when
+   that is what was pressed, and otherwise offered. `afresh` takes the old sample
+   away first. */
+async function trySample(tour, afresh){
   if (SCREEN !== "start"){ await goScreen("start"); }
-  if (!START){ try{ START = await (await fetch("api/start")).json(); }catch(e){} }
+  if (!START || afresh){ try{ START = await (await fetch("api/start")).json(); }catch(e){} }
   const s = START && START.sample;
   if (!s || !s.folder || !START.may_choose) return openFeature("demo");
-  if (!await askSure({title: "Build the sample library?",
+  if (!afresh && !await askSure({title: "Build the sample library?",
       body: say("sampleAsk", {folder: s.folder}), yes: "Build it"})) return;
   const say1 = text => {
     const bar = document.getElementById("samplebar");
@@ -52,27 +56,37 @@ async function trySample(){
     }
     return {error: S.notAnswering};
   };
-  let why = "";
-  try{
-    const asked = await post("api/plan", {task: "demo", options:
-      {folder: s.folder, doing: "build", size: "full", point: true}});
-    const plan = asked.id ? await until(asked.id, g => g.phase !== "planning") : asked;
-    why = plan.error || plan.blocked || (plan.plan && plan.plan.blocked) || "";
-    if (!why){
+  /* One run of the Sample library tool. The reason it did not work, or "". */
+  const through = async (folder, doing) => {
+    try{
+      const asked = await post("api/plan", {task: "demo", options:
+        {folder: folder, doing: doing, size: "full", point: true}});
+      const plan = asked.id ? await until(asked.id, g => g.phase !== "planning") : asked;
+      const no = plan.error || plan.blocked || (plan.plan && plan.plan.blocked) || "";
+      if (no) return no;
       const go = await post("api/apply", {id: asked.id});
       pollJobs();
       const end = go.error ? go : await until(asked.id, g => g.finished);
-      why = end.error || (end.result && end.result.failed && !end.result.done
-                          ? (end.result.details || [])[0] : "") || "";
-    }
-  }catch(e){ why = S.notAnswering; }
+      return end.error || (end.result && end.result.failed && !end.result.done
+                           ? (end.result.details || [])[0] : "") || "";
+    }catch(e){ return S.notAnswering; }
+  };
+  let folder = s.folder;
+  let why = afresh ? await through(folder, "remove") : "";
+  if (!why && afresh){
+    /* A file of somebody's own left in there means another folder is used. */
+    try{ folder = (await (await fetch("api/start", {cache: "no-store"})).json()).sample.folder || folder; }
+    catch(e){}
+  }
+  if (!why) why = await through(folder, "build");
   document.querySelectorAll("#trysample").forEach(b => b.disabled = false);
   if (why) return say1(why);
   START = null;
   await refreshTasks();
   await refreshIndex();
   drawRail();
-  if (SCREEN === "start") goScreen("photos", {filter: {}, album: "", by: "date"});
+  if (SCREEN === "start") goScreen("photos", {filter: {}, album: "", by: "date", where: ""});
+  if (TREES.library) tourBegin(tour ? 0 : -1);
 }
 
 /* ------------------------------------------------- photos waiting in the Inbox
