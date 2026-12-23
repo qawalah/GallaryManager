@@ -62,6 +62,7 @@ CAN = [
     "bands",         # the brackets a chart groups by
     "cameras",       # display names for camera codes
     "upload",        # /api/upload, /api/upload/have - a phone's backup
+    "still",         # /api/upload/still - is what it sent still here?
 ]
 
 

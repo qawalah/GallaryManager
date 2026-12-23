@@ -10,7 +10,7 @@ from . import exif as E
 from . import sidecar as _sc
 
 JPEG_EXTS = {".jpg", ".jpeg", ".jpe"}
-OTHER_IMAGE_EXTS = {".heic", ".heif", ".png", ".tif", ".tiff", ".webp"}
+OTHER_IMAGE_EXTS = {".heic", ".heif", ".hif", ".png", ".tif", ".tiff", ".webp"}
 RAW_EXTS = {".arw", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".raf", ".orf",
             ".rw2", ".dng", ".pef", ".srw", ".sr2", ".srf", ".erf", ".mrw",
             ".kdc", ".dcr", ".x3f", ".3fr"}

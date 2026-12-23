@@ -3,7 +3,9 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
-## 4.2.0 - 2026-12-23
+## 4.3.0 - 2026-12-23
+
+A guided first hour on the sample library.
 
 ### Added
 
@@ -15,6 +17,37 @@ in `app/version.py`, and the page header shows it.
   of the menu, and offered when the sample has been built.
 - The sample library has a walk photographed on two devices, one with its clock a
   day behind, and a short list of towns. The towns are removed with the sample.
+
+## 4.2.0 - 2026-12-23
+
+A phone's backup that can be trusted when the phone is cleared (Android app 2.1.0).
+
+### Added
+
+- **The server can be asked what it still has.** `POST /api/upload/still` answers
+  for each file a phone sent: here, culled or in the Recycle Bin, or not found. It
+  reads the copies as they are now, wherever a run or another program moved them.
+  `/api/client` lists it as `still`.
+- **HEIF photos from cameras** (`.hif`: Sony, Canon, Fujifilm) are read, shown and
+  received like HEIC.
+- Phone app: **Check the server's copies**, which offers to send again what is no
+  longer there. A notification when a backup that runs by itself has not finished
+  for three days. Files of a kind that is not sent are counted and named.
+
+### Fixed
+
+- **"Remove sent photos" on the phone trusted an old record.** It could remove the
+  last copy of a photo deleted on the server since. It now asks the server first,
+  and removes a shot only when the server has all of it.
+- **Joining a photo marked on both sides dropped its other metadata.** A caption
+  or develop settings from the phone were lost while the answer said all was well.
+  They are kept; two sets of develop settings keep the later one, with the other in
+  the Recycle Bin, or say what was left out where there is no bin.
+- A photo waiting for its name could be swept away by a second upload into the
+  same folder. It was reported and sent again, never lost.
+- The phone said "Everything is on the server" when a chosen folder could not be
+  read, such as a memory card taken out.
+- One long video that could not finish kept every newer photo on the phone.
 
 ## 4.1.0 - 2026-12-22
 

@@ -297,8 +297,161 @@ class Uploading(Served):
         with urllib.request.urlopen(r) as f:
             self.assertEqual({"Camera/IMG_1.jpg": sha(A)}, json.load(f)["have"])
 
+    # ---------------------------------------------- nothing dropped by a join
+
+    CRS = 'xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"'
+
+    def _side(self, stars, more=""):
+        from core import sidecar
+        return sidecar.TEMPLATE.format(
+            body=f' {self.CRS} xmp:Rating="{stars}" {more}').encode()
+
+    @staticmethod
+    def _caption(data, words):
+        return (data[:2] + b"\xff\xfe" + (len(words) + 2).to_bytes(2, "big")
+                + words + data[2:])
+
+    def test_a_caption_from_the_phone_survives_the_join(self):
+        from core import exifwrite, tags, tagwrite
+        path = self.send(A)[1]["path"]
+        tagwrite.add(path, ["Beach"])
+        got = self.send(self._caption(A5, b"Our boat"), replaces=sha(A))[1]
+        self.assertEqual(("joined", path), (got["status"], got["path"]))
+        with open(path, "rb") as fh:
+            self.assertIn(b"Our boat", fh.read())
+        self.assertEqual((5, ["Beach"]), (exifwrite.rating_of(path), tags.tags_of(path)))
+
+    def test_two_captions_are_two_photos(self):
+        self.send(self._caption(A, b"Here"))
+        got = self.send(self._caption(A, b"There"))[1]
+        self.assertEqual(("saved", "Camera/IMG_1_1.jpg"), (got["status"], got["rel"]))
+
+    def test_develop_settings_from_the_phone_survive_the_join(self):
+        self.send(self._side(2), rel="Camera/IMG_9.xmp")
+        got = self.send(self._side(4, 'crs:Exposure2012="+1.25"'),
+                        rel="Camera/IMG_9.xmp", replaces=sha(b"older"))[1]
+        self.assertEqual("joined", got["status"])
+        self.assertNotIn("left_out", got)
+        held = self.held("Camera/IMG_9.xmp")
+        self.assertIn(b'crs:Exposure2012="+1.25"', held)
+        self.assertIn(b'xmp:Rating="4"', held)
+
+    def test_a_photo_developed_twice_keeps_both(self):
+        here = self._side(2, 'crs:Exposure2012="-1.00"')
+        phone = self._side(4, 'crs:Exposure2012="+1.25"')
+        self.send(here, rel="Camera/IMG_9.xmp")
+        got = self.send(phone, rel="Camera/IMG_9.xmp", replaces=sha(b"older"))[1]
+        self.assertTrue(got["left_out"], "no bin, so ours stays and it says so")
+        self.assertIn(b"-1.00", self.held("Camera/IMG_9.xmp"))
+        self.assertIn(b'xmp:Rating="4"', self.held("Camera/IMG_9.xmp"))
+        os.makedirs(os.path.join(self.into, "#recycle"))
+        got = self.send(phone, rel="Camera/IMG_9.xmp", replaces=sha(b"older"))[1]
+        self.assertNotIn("left_out", got)
+        self.assertIn(b"+1.25", self.held("Camera/IMG_9.xmp"))
+        binned = os.listdir(os.path.join(self.into, "#recycle"))
+        self.assertIn(b"-1.00", self.held("#recycle/" + binned[0]))
+
+    def test_an_upload_waiting_for_its_place_is_not_swept(self):
+        real = receive._place
+
+        def place(temp, *a):
+            receive._sweep(os.path.dirname(temp))    # another one arrives
+            return real(temp, *a)
+        with mock.patch.object(receive, "_place", place):
+            self.assertEqual("saved", self.send(A, mtime="1500000000")[1]["status"])
+
+    def test_a_camera_heif_is_taken(self):
+        self.assertEqual("saved", self.send(b"heif", rel="Camera/DSC1.HIF")[1]["status"])
+
+    # ---------------------------------------------- is it still here?
+
+    def still(self, *files, into=None):
+        r = urllib.request.Request(
+            self.base + "api/upload/still", data=json.dumps({
+                "into": into or self.into, "files": list(files)}).encode())
+        with urllib.request.urlopen(r) as f:
+            return json.load(f)["still"]
+
+    @staticmethod
+    def _of(data, rel="Camera/IMG_1.jpg", **more):
+        return {"rel": rel, "size": len(data), "sha": sha(data), **more}
+
+    def test_a_copy_that_went_is_not_still_here(self):
+        path = self.send(A)[1]["path"]
+        self.assertEqual(["here", "", "", ""], self.still(
+            self._of(A), self._of(B), self._of(A, rel="../x.jpg"), "junk"))
+        os.remove(path)
+        self.assertEqual([""], self.still(self._of(A)))
+
+    def test_a_damaged_copy_is_not_still_here(self):
+        path = self.send(A)[1]["path"]
+        with open(path, "r+b") as fh:
+            fh.seek(-60, 2)
+            fh.write(b"\x55" * 40)
+        self.assertEqual([""], self.still(self._of(A, picture=self._picture(A))))
+
+    @staticmethod
+    def _picture(data):
+        from core import jpegseg
+        return sha(data[jpegseg.scan_start(data):])
+
+    def test_a_copy_rated_here_since_is_still_here(self):
+        from core import exifwrite
+        path = self.send(A)[1]["path"]
+        exifwrite.set_rating(path, 3)
+        self.assertEqual(["", "here"], self.still(
+            self._of(A), self._of(A, picture=self._picture(A))))
+
+    def test_a_copy_sorted_or_culled_since_is_found(self):
+        from core import runlog
+        from app.registry import Result
+        path = self.send(A)[1]["path"]
+        for folder, says in (("2024", "here"), ("_Culled", "aside"),
+                             ("#recycle", "aside")):
+            to = os.path.join(self.lib, folder, "renamed.jpg")
+            os.makedirs(os.path.dirname(to))
+            os.rename(path, to)
+            res = Result(done=1)
+            res.moves = [(path, to)]
+            runlog.record("sort", {}, res)
+            self.assertEqual([says], self.still(self._of(A)), folder)
+            path = to
+
+    def test_a_name_used_twice_is_followed_to_both(self):
+        from core import runlog
+        with mock.patch.object(runlog, "read_lines", lambda: [
+                {"moves": [["/a", "/b"]]}, {"moves": [["/a", "/c"], ["/b", "/d"]]}]):
+            self.assertEqual({"/a": ["/b", "/c", "/d"], "/z": []},
+                             runlog.places(["/a", "/z"]))
+
+    def test_a_copy_moved_by_another_program_is_found_by_name(self):
+        from core import catalogue
+        path = self.send(A)[1]["path"]
+        to = os.path.join(self.lib, "Trip", "IMG_1.jpg")
+        os.makedirs(os.path.dirname(to))
+        os.rename(path, to)
+        self.assertEqual([""], self.still(self._of(A)))
+        with mock.patch.object(catalogue, "shared",
+                               lambda: mock.Mock(files={to: []})):
+            self.assertEqual(["here"], receive.still(self.into, [self._of(A)]))
+
+    def test_a_sidecar_is_here_only_when_all_of_it_is(self):
+        self.send(self._side(3), rel="Camera/IMG_9.xmp")
+        def ask(data):
+            return self.still(self._of(data, rel="Camera/IMG_9.xmp",
+                                       text=data.decode()))
+        self.assertEqual(["here"], ask(self._side(5)))
+        self.assertEqual([""], ask(self._side(3, 'crs:Exposure2012="+1"')))
+        self.assertEqual([""], ask(xmp(3, "Beach")))
+
+    def test_asking_outside_the_allowed_folders(self):
+        with mock.patch.object(S, "path_allowed", lambda p: False), \
+                self.assertRaises(urllib.error.HTTPError) as e:
+            self.still(self._of(A))
+        self.assertEqual(403, e.exception.code)
+
     def test_a_client_is_told_this_server_takes_uploads(self):
-        self.assertIn("upload", self.get("api/client")["can"])
+        self.assertLessEqual({"upload", "still"}, set(self.get("api/client")["can"]))
 
 
 if __name__ == "__main__":

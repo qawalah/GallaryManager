@@ -299,6 +299,26 @@ def followed(path: str) -> str:
     return at if at != path else ""
 
 
+def places(paths) -> dict:
+    """{path: every place a file that was there has been moved to since}.
+
+    All of them, and in one reading of the log for a whole list: a camera uses
+    a name again, so two photos may have left the same path for two places."""
+    out: dict = {p: [] for p in paths}
+    if not out:
+        return out
+    came = {p: {p} for p in out}             # a place -> whose file may be there
+    for entry in read_lines():                         # oldest first
+        for move in entry.get("moves") or ():
+            if len(move) >= 2 and move[0] in came:
+                to = str(move[1])
+                came.setdefault(to, set()).update(came[move[0]])
+                for p in came[move[0]]:
+                    if to != p and to not in out[p]:
+                        out[p].append(to)
+    return out
+
+
 def forget(task: str = "", days: float = 0.0) -> dict:
     """Throw away log lines. Returns what went and what is left.
 
