@@ -34,6 +34,7 @@ class Ledger(private val file: File) {
     private val held = HashMap<String, Sent>()
     private val bySha = HashMap<String, Sent>()
     private val byShot = HashMap<String, Sent>()
+    private val byName = HashMap<String, ArrayList<Sent>>()
 
     init {
         if (file.isFile) file.forEachLine { line ->
@@ -45,9 +46,15 @@ class Ledger(private val file: File) {
 
     private fun key(place: String, path: String) = "$place\n$path"
 
+    /** By server and not by folder: a photo is on it wherever it was sent. */
+    private fun named(place: String, name: String, size: Long) =
+        "${place.substringBefore('|')}\n${name.lowercase()}\n$size"
+
     private fun keep(s: Sent) {
         val shot = key(s.place, Backup.shot(s.path))
-        bySha[key(s.place, s.sha)] = s
+        if (s.sha.isNotBlank()) bySha[key(s.place, s.sha)] = s
+        if (s.place != ARRIVED)
+            byName.getOrPut(named(s.place, s.path.substringAfterLast('/'), s.size)) { ArrayList(1) } += s
         if (s.gone) {
             held.remove(key(s.place, s.path))
             if (byShot[shot]?.path == s.path) byShot.remove(shot)
@@ -68,11 +75,34 @@ class Ledger(private val file: File) {
     @Synchronized fun forget(place: String, path: String) { of(place, path)?.let { add(it.copy(gone = true)) } }
 
     @Synchronized fun add(s: Sent) {
-        keep(s)
+        // Stars or a place were written into it between the camera and here. The
+        // camera's own file is then on the server too, as this one.
+        val came = if (s.gone) null else held[key(ARRIVED, s.path)]
+        if (came != null && came.sha != s.sha && bySha[key(s.place, came.sha)] == null)
+            write(listOf(came.copy(place = s.place, rel = s.rel, gone = true)))
+        write(listOf(s))
+    }
+
+    @Synchronized fun addAll(some: List<Sent>) { if (some.isNotEmpty()) write(some) }
+
+    private fun write(some: List<Sent>) {
+        some.forEach(::keep)
         file.parentFile?.mkdirs()
         // Starts on a line of its own, whatever the last one was cut down to.
-        file.appendText("\n" + json.encodeToString(s))
+        file.appendText(some.joinToString("") { "\n" + json.encodeToString(it) })
     }
+
+    /** What came from the camera, as it came: its card holds the same bytes. */
+    fun arrived(f: File, sha: String, size: Long) = add(Sent(ARRIVED, f.path, size, 0, sha, ""))
+
+    /** The camera gave it another name a moment later. */
+    @Synchronized fun renamed(from: File, to: File) {
+        of(ARRIVED, from.path)?.let { addAll(listOf(it.copy(gone = true), it.copy(path = to.path))) }
+    }
+
+    /** Everything that server was sent with this name and size, from anywhere. */
+    @Synchronized fun like(place: String, name: String, size: Long): List<Sent> =
+        byName[named(place, name, size)]?.toList().orEmpty()
 
     /**
      * Is the file, exactly as it is now, on the server? Asked of every photo each time, so it is not read.
@@ -95,6 +125,8 @@ class Ledger(private val file: File) {
      */
     @Synchronized fun movedFrom(place: String, sha: String): Sent? =
         bySha[key(place, sha)]?.takeIf { it.gone || !File(it.path).exists() }
+
+    private companion object { const val ARRIVED = "arrived" }
 }
 
 data class BackupProgress(val done: Int = 0, val total: Int = 0, val now: String = "",
@@ -102,7 +134,11 @@ data class BackupProgress(val done: Int = 0, val total: Int = 0, val now: String
 
 data class BackupResult(val sent: Int, val already: Int, val failed: List<Pair<String, String>>,
                         /** Set when it had to give up before the end: the reason, in words. */
-                        val stopped: String = "", val offline: Boolean = false)
+                        val stopped: String = "", val offline: Boolean = false,
+                        /** Where on the server the new ones went. */
+                        val rels: List<String> = emptyList(),
+                        /** What became of their locations, in words. */
+                        val placed: String = "")
 
 object Backup {
     // The server's own lists (core/photo.py): it refuses anything else.
@@ -180,9 +216,11 @@ object Backup {
 
     fun due(all: List<LocalFile>, ledger: Ledger, place: String) = all.filterNot { ledger.holds(place, it) }
 
-    fun fingerprint(f: File): String {
+    fun fingerprint(f: File): String = fingerprint(f.inputStream())
+
+    fun fingerprint(from: java.io.InputStream): String {
         val d = MessageDigest.getInstance("SHA-256")
-        f.inputStream().use { s ->
+        from.use { s ->
             val block = ByteArray(1 shl 18)
             while (true) { val n = s.read(block); if (n < 0) break; d.update(block, 0, n) }
         }

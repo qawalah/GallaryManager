@@ -111,6 +111,34 @@ class ScreensTest {
     private fun stars(path: String) = photo(path)["stars"]!!.jsonPrimitive.int
     private fun tags(path: String) = photo(path)["tags"]!!.jsonArray.map { it.jsonPrimitive.content }
 
+    @Test fun aCardIsLookedThroughAndOnlyWhatIsNewIsOffered() {
+        val fixtures = generateSequence(java.io.File(".").absoluteFile) { it.parentFile }
+            .map { java.io.File(it, "tests/fixtures") }.first { it.isDirectory }
+        val card = java.io.File(ui.activity.cacheDir, "card/DCIM/100TEST").apply { mkdirs() }
+        // Bytes no server has seen, whatever was sent to it before.
+        java.io.File(card, "DSC_9001.JPG").writeBytes(java.io.File(fixtures, "burst1.jpg").readBytes() + "${System.nanoTime()}".toByteArray())
+        ui.onNodeWithText("Transfer").performClick()
+        ui.onNodeWithText("Card or USB camera").performScrollTo().performClick()
+        assertEquals(Where.CARD, vm.where.value)
+        ui.onNodeWithText("Nothing yet.", substring = true).assertExists()
+        until(15_000) { vm.transfer.settings.value.inboxInto.isNotBlank() }
+        ui.waitForIdle()
+        vm.transfer.look(com.photomanager.client.phone.CardSource.Folder(card.parentFile!!.parentFile!!, "Test card"))
+        until(20_000) { vm.transfer.card.value.looked || vm.transfer.card.value.error.isNotBlank() }
+        assertEquals("", vm.transfer.card.value.error)
+        until(5_000) { ui.onAllNodesWithText("1 of 1 are not backed up yet.").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Send 1 now").performScrollTo().assertExists()
+        ui.onNodeWithText("Sort into folders").performScrollTo().performClick()
+        until(15_000) { vm.where.value == Where.TOOLS && vm.tools.run.value != null }
+        val run = vm.tools.run.value!!
+        assertEquals("bydate", run.tool.name)
+        assertEquals(vm.transfer.settings.value.inboxInto, run.values["folder"])
+        assertTrue(run.values["into"].orEmpty().isNotBlank())
+        ui.waitForIdle()
+        ui.activity.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
+        until(5_000) { vm.where.value == Where.CARD }
+    }
+
     @Test fun homeShowsTheLibrary() {
         ui.onNodeWithText("Everything, all trees").assertExists()
         ui.onAllNodesWithText("Which camera").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
@@ -258,6 +286,9 @@ class ScreensTest {
         ui.onNodeWithText("Camera").performClick()
         ui.onNodeWithText("Start receiving").assertExists()
         ui.onNodeWithText("2121").assertExists()
+        ui.onNodeWithText("Locations").performScrollTo().performClick()
+        ui.onNodeWithText("Put them into new photos").assertExists()
+        ui.onNodeWithText("None written down yet.").assertExists()
         ui.onNodeWithText("As photos arrive").performScrollTo().performClick()
         ui.onNodeWithText("Blurry photos", substring = true).assertExists()
         ui.onNodeWithText("View").performClick()

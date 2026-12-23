@@ -38,8 +38,6 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.time.Instant
 import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentLinkedQueue
 
 data class Receiving(
@@ -63,6 +61,7 @@ class PhoneService : Service() {
     private var awake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
     private var listener: LocationListener? = null
+    @Volatile private var every = 0L
     private var settle: Job? = null
     private var working = false
     private var opening = false
@@ -135,9 +134,14 @@ class PhoneService : Service() {
             ftp = f; opening = false
             _state.update { Receiving(on = true, port = f.port, addresses = addresses()) }
             stayAwake()
-            launch(Dispatchers.Main) { if (set.track) writeTrack(); show() }
+            if (set.locating != Locate.NEVER) launch(Dispatchers.Main) { writeTrack(IDLE); show() } else launch(Dispatchers.Main) { show() }
+            var near = 0L
             while (ftp === f) {             // the hotspot comes on, the Wi-Fi changes
                 delay(3000)
+                // Cameras come and go with every photo, so "connected" lasts a while.
+                if (state.value.cameras > 0) near = System.currentTimeMillis()
+                val pace = if (System.currentTimeMillis() - near < 10 * 60_000) CLOSE else IDLE
+                if (listener != null && pace != every) launch(Dispatchers.Main) { if (ftp === f) writeTrack(pace) }
                 val now = addresses()
                 if (now != state.value.addresses) { _state.update { it.copy(addresses = now) }; show() }
             }
@@ -154,7 +158,10 @@ class PhoneService : Service() {
             _state.update { it.copy(now = "", error = "$name did not all arrive ($why). The camera can send it again.") }
             if (arrived.isNotEmpty()) after()
         }
+        override fun arrived(file: File, sha: String, size: Long) =
+            BackupWorker.ledger(this@PhoneService).arrived(file, sha, size)
         override fun renamed(from: File, to: File) {
+            BackupWorker.ledger(this@PhoneService).renamed(from, to)
             arrived -= from; arrived += to
             _state.update { it.copy(last = to.name) }
             after()
@@ -196,9 +203,8 @@ class PhoneService : Service() {
                     Tools.runNow(api, "blur", mapOf("folder" to Storage.inbox.path,
                         "do" to if (set.onBlurry == Blurry.TAG) "tag" else "aside"))
                 }
-                if (set.geotag) {
+                if (set.insert && PhoneLibrary.takePositions(this, days(new)) > 0) {
                     doing("Adding locations")
-                    PhoneLibrary.takeTrack(track(this))
                     Tools.runNow(api, "geotag", mapOf("folder" to Storage.inbox.path,
                                                       "order" to "timeline_only"))
                 }
@@ -233,15 +239,15 @@ class PhoneService : Service() {
     // ---------------------------------------------------------------- where the phone was
 
     @SuppressLint("MissingPermission")              // checked on the first line
-    private fun writeTrack() {
-        if (ftp == null || !canLocate(this)) return
+    private fun writeTrack(pace: Long) {
+        if (ftp == null || !Whereabouts.allowed(this)) return
         val m = getSystemService(LocationManager::class.java)
         val l = object : LocationListener {
             private var last = 0L
             override fun onLocationChanged(at: Location) {
-                if (at.time - last < 30_000 || (at.hasAccuracy() && at.accuracy > 200)) return
+                if (at.time - last < pace / 2 || !Whereabouts.good(at)) return
                 last = at.time
-                scope.launch { note(this@PhoneService, at) }
+                scope.launch { Whereabouts.note(this@PhoneService, at) }
                 _state.update { it.copy(positions = it.positions + 1) }
             }
             // Called by older Androids, where they have no body to fall back on.
@@ -251,8 +257,9 @@ class PhoneService : Service() {
             override fun onStatusChanged(p: String?, s: Int, e: android.os.Bundle?) {}
         }
         for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER))
-            if (p in m.allProviders) m.requestLocationUpdates(p, 60_000L, 0f, l, Looper.getMainLooper())
-        listener = l
+            if (p in m.allProviders) m.requestLocationUpdates(p, pace, 0f, l, Looper.getMainLooper())
+        listener?.let(m::removeUpdates)
+        listener = l; every = pace
     }
 
     // ---------------------------------------------------------------- a tool at work
@@ -273,6 +280,13 @@ class PhoneService : Service() {
         private const val STOP = "stop"
         private const val WORK = "work"
         private const val QUIET = 8000L
+        /** Between positions: while waiting for a camera, and with one about. */
+        private const val IDLE = 60_000L
+        private const val CLOSE = 15_000L
+
+        /** When photos were taken, near enough, by their files' dates; and today, for a camera that sets none. */
+        fun days(files: List<File>): Set<java.time.LocalDate> = files.mapTo(HashSet()) {
+            Instant.ofEpochMilli(it.lastModified()).atZone(ZoneId.systemDefault()).toLocalDate() } + java.time.LocalDate.now()
 
         private val _state = MutableStateFlow(Receiving())
         val state: StateFlow<Receiving> = _state.asStateFlow()
@@ -285,34 +299,16 @@ class PhoneService : Service() {
         fun stop(context: Context) { if (state.value.on) go(context, STOP) }
         fun work(context: Context) { try { go(context, WORK) } catch (e: IllegalStateException) { } }
 
-        fun canLocate(context: Context) =
-            Storage.has(context, android.Manifest.permission.ACCESS_FINE_LOCATION) ||
-            Storage.has(context, android.Manifest.permission.ACCESS_COARSE_LOCATION)
-
         /** The newest position the phone has, as "lat, lon". It does not wake the GPS for it. */
         @SuppressLint("MissingPermission")
         fun lastPosition(context: Context): String? {
-            if (!canLocate(context)) return null
+            if (!Whereabouts.allowed(context)) return null
             val m = context.getSystemService(LocationManager::class.java)
             val at = try { m.allProviders.mapNotNull { m.getLastKnownLocation(it) }.maxByOrNull { it.time } }
                      catch (e: SecurityException) { null } ?: return null
             // "Now" has to mean it: an hour-old fix is another town.
             if (System.currentTimeMillis() - at.time > 15 * 60_000) return null
             return "%.6f, %.6f".format(java.util.Locale.US, at.latitude, at.longitude)
-        }
-
-        fun track(context: Context) = File(context.filesDir, "track.tsv")
-
-        /** One position, as wall-clock time where the phone is: that is what a camera records. */
-        @Synchronized fun note(context: Context, at: Location) {
-            val t = ZonedDateTime.ofInstant(Instant.ofEpochMilli(at.time), ZoneId.systemDefault())
-            track(context).appendText(listOf(
-                DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).format(t),
-                t.offset.totalSeconds / 60,
-                "%.7f".format(java.util.Locale.US, at.latitude),
-                "%.7f".format(java.util.Locale.US, at.longitude),
-                "%.1f".format(java.util.Locale.US, if (at.hasAccuracy()) at.accuracy else 0f),
-            ).joinToString("\t") + "\n")
         }
 
         /** Every address a camera could reach, the phone's own hotspot included. */

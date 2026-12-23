@@ -3,25 +3,33 @@ package com.photomanager.client
 import android.content.Context
 import com.photomanager.client.data.Api
 import com.photomanager.client.data.Backup
+import com.photomanager.client.data.Card
 import com.photomanager.client.data.Link
 import com.photomanager.client.data.LocalFile
 import com.photomanager.client.data.Server
+import com.photomanager.client.data.Servers
 import com.photomanager.client.data.list
 import com.photomanager.client.data.bool
 import com.photomanager.client.data.str
 import com.photomanager.client.phone.BackupWorker
+import com.photomanager.client.phone.CardSource
+import com.photomanager.client.phone.Cards
+import com.photomanager.client.phone.Locate
 import com.photomanager.client.phone.PhoneLibrary
 import com.photomanager.client.phone.PhoneService
 import com.photomanager.client.phone.Storage
 import com.photomanager.client.phone.TransferSettings
 import com.photomanager.client.phone.TransferStore
 import com.photomanager.client.phone.What
+import com.photomanager.client.phone.Whereabouts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -31,6 +39,15 @@ import java.io.File
 /** What is on the phone, and how much of it the server has confirmed. */
 data class Counted(val shots: Int = 0, val waiting: Int = 0, val waitingBytes: Long = 0,
                    val sent: Int = 0, val sentBytes: Long = 0, val known: Boolean = false)
+
+/** A day on a card: how many were taken, and how many of them the server lacks. */
+data class CardDay(val day: java.time.LocalDate, val shots: Int, val new: Int)
+
+data class CardNow(val source: CardSource? = null,
+                   /** Looking: what at, how far. Blank when done. */
+                   val doing: String = "", val done: Int = 0, val total: Int = 0,
+                   val looked: Boolean = false, val shots: Int = 0, val new: Int = 0,
+                   val days: List<CardDay> = emptyList(), val asked: Boolean = true, val error: String = "")
 
 /** Receiving from a camera and backing up: everything the Transfer pages show and press. */
 class TransferState(
@@ -52,8 +69,27 @@ class TransferState(
 
     fun change(how: (TransferSettings) -> TransferSettings) = scope.launch {
         store.change(how)
-        BackupWorker.schedule(context, store.now())
+        BackupWorker.schedule(context, store.now()); Whereabouts.schedule(context, store.now())
         recount()
+    }
+
+    // ---------------------------------------------------------------- where the phone was
+
+    private val _kept = MutableStateFlow<Pair<Int, java.time.LocalDate?>>(0 to null)
+    val positions: StateFlow<Pair<Int, java.time.LocalDate?>> = _kept.asStateFlow()
+
+    fun countPositions() = scope.launch { _kept.value = withContext(Dispatchers.IO) { Whereabouts.kept(context).kept() } }
+
+    fun forgetPositions() = scope.launch {
+        withContext(Dispatchers.IO) { Whereabouts.kept(context).forget() }
+        say("The positions on this phone are gone."); countPositions()
+    }
+
+    /** The last month's, for photos on the server that were sent before. */
+    suspend fun handOver(api: Api?) = withContext(Dispatchers.IO) {
+        val today = java.time.LocalDate.now()
+        Whereabouts.kept(context).around((0L..30L).mapTo(HashSet()) { today.minusDays(it) })
+            .chunked(5000).forEach { api?.positions(it) }
     }
 
     fun ready() = scope.launch { store.withPassword(); recount() }
@@ -61,7 +97,7 @@ class TransferState(
     fun recount() = scope.launch {
         if (!Storage.allowed(context)) return@launch
         val set = store.now()
-        for (w in What.entries) {
+        for (w in listOf(What.PHONE, What.INBOX)) {
             val c = withContext(Dispatchers.IO) {
                 val all = BackupWorker.files(context, w, set)
                 val (sent, waiting) = all.partition { set.server.isNotBlank() &&
@@ -131,6 +167,68 @@ class TransferState(
     }
 
     fun stopSending() = BackupWorker.stop()
+
+    // ---------------------------------------------------------------- a card, a drive, a camera on a cable
+
+    val cards get() = Cards.here
+    private val _card = MutableStateFlow(CardNow())
+    val card: StateFlow<CardNow> = _card.asStateFlow()
+    private var looking: Job? = null
+
+    fun listenForCards() = Cards.listen(context)
+
+    /** Connected means here: worth a line, for the last photos before it. */
+    private fun noteHere() = scope.launch {
+        if (store.now().locating != Locate.NEVER) { Whereabouts.noteNow(context); countPositions() }
+    }
+
+    fun refreshCards() = Cards.refresh(context)
+    fun pickCard(tree: android.net.Uri) = scope.launch {
+        withContext(Dispatchers.IO) { Cards.pick(context, tree) }
+        cards.value.filterIsInstance<CardSource.Picked>().firstOrNull()?.let(::look)
+    }
+
+    /** It was pulled out, or another destination was chosen: what was found no longer holds. */
+    fun forgetCard() {
+        looking?.cancel(); BackupWorker.card = null; _card.value = CardNow()
+        _counts.update { it - What.CARD }
+    }
+
+    /** Read what is on it and find what the server does not have. Sends nothing. */
+    fun look(source: CardSource) {
+        forgetCard()
+        _card.value = CardNow(source, doing = "Reading ${source.name}")
+        Cards.allow(context, source) { yes ->
+            if (!yes) { _card.value = CardNow(source, error = "Android was told not to let the app use this camera."); return@allow }
+            noteHere()
+            looking = scope.launch {
+                try {
+                    val set = store.now()
+                    val to = Servers(context).all.first().firstOrNull { it.id == set.server && !it.local }
+                    if (to == null || set.inboxInto.isBlank()) { _card.value = CardNow(source); return@launch }
+                    val api = apiOf(to) ?: throw java.io.IOException("${to.name} did not answer.")
+                    val can = (api.client()["can"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                        .any { (it as? kotlinx.serialization.json.JsonPrimitive)?.content == "known" }
+                    val found = withContext(Dispatchers.IO) {
+                        val job = coroutineContext[Job]
+                        Card.look(api, set.inboxInto, BackupWorker.place(set, What.CARD), Cards.files(context, source),
+                                  BackupWorker.ledger(context), can, stopped = { job?.isActive == false }) { done, all ->
+                            _card.update { it.copy(doing = "Comparing with ${to.name}", done = done, total = all) }
+                        }
+                    }
+                    BackupWorker.card = found
+                    val new = found.new.filter { Backup.isShot(it.name) }
+                    val fresh = new.toSet()
+                    fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                    _counts.update { it + (What.CARD to Counted(found.all.size, new.size, found.new.sumOf { f -> f.size }, known = true)) }
+                    _card.value = CardNow(source, looked = true, shots = found.all.size, new = new.size, asked = found.asked,
+                        days = found.all.groupBy { day(it.modified) }.map { (d, on) -> CardDay(d, on.size, on.count { it in fresh }) }
+                            .sortedByDescending { it.day })
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { _card.value = CardNow(source, error = e.message ?: "It could not be read.") }
+            }
+        }
+    }
 
     // ---------------------------------------------------------------- making room
 

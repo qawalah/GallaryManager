@@ -11,8 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
-import com.photomanager.client.phone.PhoneService
 import com.photomanager.client.phone.Storage
+import com.photomanager.client.phone.Whereabouts
 
 /**
  * Ask for the phone's photos, and go on with what was pressed once they are
@@ -61,10 +61,36 @@ fun rememberReceivingAccess(track: Boolean, then: () -> Unit): () -> Unit {
         val ask = buildList {
             if (Build.VERSION.SDK_INT >= 33 && !Storage.has(context, Manifest.permission.POST_NOTIFICATIONS))
                 add(Manifest.permission.POST_NOTIFICATIONS)
-            if (track && !PhoneService.canLocate(context)) {
+            if (track && !Whereabouts.allowed(context)) {
                 add(Manifest.permission.ACCESS_COARSE_LOCATION); add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
         }
         if (ask.isEmpty()) go() else dialog.launch(ask.toTypedArray())
+    }
+}
+
+/**
+ * The location, and for all day also with the app closed. Android wants the
+ * second asked by itself, after the first, and answers it on a settings screen.
+ */
+@Composable
+fun rememberLocationAccess(refused: (String) -> Unit, then: () -> Unit): (Boolean) -> Unit {
+    val context = LocalContext.current
+    val go by rememberUpdatedState(then)
+    val no by rememberUpdatedState(refused)
+    val always = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (Whereabouts.allDay(context)) go()
+        else no("For all day, choose Allow all the time under Location. Until then it is only written down while receiving.")
+    }
+    val wanted = androidx.compose.runtime.remember { booleanArrayOf(false) }
+    fun next() = if (wanted[0] && !Whereabouts.allDay(context)) always.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) else go()
+    val first = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (Whereabouts.allowed(context)) next()
+        else no("Allow location for Gallery Manager in Android's settings first.")
+    }
+    return { allDay ->
+        wanted[0] = allDay
+        if (Whereabouts.allowed(context)) next()
+        else first.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
     }
 }

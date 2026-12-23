@@ -51,7 +51,7 @@ enum class Where(val mode: Mode?) {
     HOME(Mode.VIEW), PHOTOS(Mode.VIEW), ALBUMS(Mode.VIEW), FOLDERS(Mode.VIEW),
     SEARCH(Mode.VIEW), FILES(Mode.VIEW),
     TOOLS(Mode.TOOLS), RUNS(Mode.TOOLS), PAGE(Mode.TOOLS),
-    TRANSFER(Mode.TRANSFER), CAMERA(Mode.TRANSFER), BACKUP(Mode.TRANSFER),
+    TRANSFER(Mode.TRANSFER), CAMERA(Mode.TRANSFER), CARD(Mode.TRANSFER), BACKUP(Mode.TRANSFER),
     SERVERS(null),
 }
 
@@ -331,8 +331,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = PhoneLibrary.start(getApplication()) ?: run { openPhone(); return@launch }
         servers.rememberPhone(s, andShow = true)
         _server.first { it?.url == s.url }
-        PhoneLibrary.takeTrack(PhoneService.track(getApplication()))
+        if (tool == "geotag") PhoneLibrary.takePositions(getApplication(), PhoneService.days(
+            Storage.inbox.walkTopDown().filter { it.isFile }.toList()))
         tools.open(tool, mapOf("folder" to Storage.inbox.path) + filled, look = true, from = Where.CAMERA).join()
+        go(Where.TOOLS)
+    }
+
+    /** The library the camera's photos are sent to, on screen. */
+    private suspend fun destination(): Boolean {
+        val id = transfer.settings.value.server
+        if (known.value.none { it.id == id }) return false
+        servers.show(id)
+        _server.first { it?.id == id }
+        return true
+    }
+
+    /** The photos that were sent, where they are now. */
+    fun seeSent() = viewModelScope.launch { if (destination()) seeFolder(transfer.settings.value.inboxInto) }
+
+    /** One of the server's tools, on the folder the camera's photos are sent to. */
+    fun onSent(tool: String) = viewModelScope.launch {
+        val from = _where.value
+        if (!destination()) return@launch
+        val at = transfer.settings.value.inboxInto
+        val filled = HashMap(mapOf("folder" to at))
+        // What the phone wrote down goes ahead, so the list has it to work with.
+        if (tool == "geotag") try { transfer.handOver(api()) }
+            catch (e: Exception) { say(e.message ?: "The positions were not sent."); return@launch }
+        if (tool == "bydate") try {
+            api()?.client()?.list("trees")?.firstOrNull { it.str("key") == "library" }?.str("path")
+                ?.takeIf { it.isNotBlank() }?.let { filled["into"] = it }
+        } catch (e: Exception) { say(e.message ?: "The server did not answer."); return@launch }
+        tools.open(tool, filled, from = from).join()
         go(Where.TOOLS)
     }
 
@@ -380,6 +410,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Where.FILES -> if (_folder.value.path.isEmpty()) openFolder("")
             Where.TOOLS -> if (tools.list.value.families.isEmpty()) tools.load()
             Where.TRANSFER, Where.CAMERA, Where.BACKUP -> transfer.recount()
+            Where.CARD -> transfer.listenForCards()
             else -> {}
         }
     }

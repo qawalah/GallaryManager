@@ -1,10 +1,10 @@
-# Gallery Manager: Android app 2.0.0
+# Gallery Manager: Android app 2.1.0
 
 Photo Manager on a phone: on the photos of a server (release 2.0.0 or later;
-4.1.0 or later to send photos to it) or on the phone's own.
+4.1.0 or later to send photos to it, 4.2.0 to recognize what is on a card) or on the phone's own.
 
-    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-2.0.0-debug.apk
-    ./gradlew testDebugUnitTest    → 82 JVM tests (needs python3)
+    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-2.1.0-debug.apk
+    ./gradlew testDebugUnitTest    → 100 JVM tests (needs python3)
     ./gradlew lintDebug
 
 ## What it does
@@ -57,6 +57,8 @@ Choices are drop-downs throughout — no chips, pills or segmented controls.
 - `FtpServerTest` — the camera's side of FTP, over real sockets.
 - `WholeRoadTest` — camera inbox → geotag → verified upload, between two real
   copies of the Python server.
+- `CardTest` — a camera's card against a real server: formatted, pulled out,
+  half of it sent over Wi-Fi before, the rest sorted and rated since.
 - `MarkingTest` — the gesture arithmetic and the batch applier.
 - `ScreensTest` — the screens on Robolectric, driven with synthetic touches
   against a real server. Opt-in: `PM_TEST_SERVER=http://host:port`.

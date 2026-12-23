@@ -28,6 +28,7 @@ import datetime as dt
 import json
 import os
 import re
+import threading
 from dataclasses import dataclass, field
 
 from .photo import sane_coordinate
@@ -375,6 +376,41 @@ def read_store(path: str, since: dt.datetime | None = None,
     return out
 
 
+PHONE = "phone"
+_ADDING = threading.Lock()          # read, joined and written back as one step
+
+
+def add_positions(path: str, lines, source: str = "") -> int:
+    """Join positions the phone app wrote down to the store. Returns how many
+    could be read; one that is there already is not kept twice.
+
+    A line is local time, minutes from UTC, latitude, longitude and metres of
+    accuracy, separated by tabs. They go where Import Timeline puts its own, so
+    Geotag needs to know nothing new.
+    """
+    new = []
+    for line in lines:
+        bits = str(line).rstrip("\n").split("\t")
+        try:
+            when = parse_time(bits[0])
+            point = parse_point(f"{bits[2]},{bits[3]}")
+            if when is None or point is None:
+                continue
+            new.append(Fix(local=when[0], offset_minutes=int(bits[1]),
+                           lat=point[0], lon=point[1], kind=PHONE,
+                           accuracy_m=float(bits[4])))
+        except (ValueError, IndexError):
+            continue                   # a line cut short by a dead battery
+    if new:
+        with _ADDING:
+            info = store_info(path)
+            held = read_store(path) if info.ok else []
+            both = merge(held, new)
+            if len(both) != len(held):
+                write_store(path, both, info.source or source)
+    return len(new)
+
+
 def import_export(export_path: str, store_path: str, progress=None) -> StoreInfo:
     """The one-time conversion: Google's export in, the app's own store out.
 
@@ -390,7 +426,11 @@ def import_export(export_path: str, store_path: str, progress=None) -> StoreInfo
             f"No positions found in {export_path}.\n"
             f"If this came from Google Takeout it is probably the settings-only "
             f"export - Timeline data now has to be exported from the phone instead.")
-    write_store(store_path, fixes, export_path)
+    with _ADDING:
+        # What the phone app wrote down is in nobody's export, so it stays.
+        ours = ([f for f in read_store(store_path) if f.kind == PHONE]
+                if store_info(store_path).ok else [])
+        write_store(store_path, merge(fixes, ours) if ours else fixes, export_path)
     info = store_info(store_path)
     info.odd = len(odd)
     return info

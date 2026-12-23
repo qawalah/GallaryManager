@@ -37,8 +37,11 @@ data class TransferSettings(
     val ftpUser: String = "camera",
     val ftpPassword: String = "",
 
+    /** Before 2.1.0 only on or off, while receiving. Still read, for whoever turned it off. */
     val track: Boolean = true,
-    val geotag: Boolean = false,
+    val locate: String = "",
+    /** Put what was written down into new photos, whichever way they came. */
+    val insert: Boolean = true,
     val blurry: String = Blurry.LEAVE.name,
     val sendInbox: Boolean = false,
 
@@ -46,6 +49,7 @@ data class TransferSettings(
      *  one that matters ran in the night and the app has been closed since. */
     val last: Map<String, LastSent> = emptyMap(),
 ) {
+    val locating get() = Locate.entries.firstOrNull { it.name == locate } ?: if (track) Locate.CAMERA else Locate.NEVER
     val onBlurry get() = Blurry.entries.firstOrNull { it.name == blurry } ?: Blurry.LEAVE
 }
 

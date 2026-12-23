@@ -36,3 +36,9 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   DSC_0001 was sent as an edit of the old one. Clearing writes that down too. (2026-12-22)
 - **Send a shot's files together and under the name the first one was given.** The server numbers a taken name, and a
   RAW sent on its own took the number of nobody. (2026-12-22)
+- **"Is it backed up?" is asked of the photo, never of its path or name**, and in doubt the answer is no. Cards are
+  formatted, numbers start again, and the copy at home was sorted and rated since. (2026-12-23) → DevStore
+- **Look at the repository's default branch before building on a branch of your own.** Another session had already
+  released this one's work, improved. (2026-12-23) → DevStore
+- **Count again after the thing that was too new to count.** The inbox left out files written in the last seconds, and
+  nothing asked again, so it said it was empty with a photo in it. (2026-12-23)

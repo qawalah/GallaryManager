@@ -62,6 +62,8 @@ CAN = [
     "bands",         # the brackets a chart groups by
     "cameras",       # display names for camera codes
     "upload",        # /api/upload, /api/upload/have - a phone's backup
+    "positions",     # /api/positions - where a phone was, for Geotag
+    "known",         # /api/upload/known - what of a camera's card is here
 ]
 
 

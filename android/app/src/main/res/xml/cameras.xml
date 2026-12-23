@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Still image devices: every camera that speaks PTP or MTP. -->
+<resources>
+    <usb-device class="6" subclass="1" protocol="1" />
+</resources>

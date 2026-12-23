@@ -19,7 +19,10 @@ import com.photomanager.client.data.Api
 import com.photomanager.client.data.Backup
 import com.photomanager.client.data.BackupProgress
 import com.photomanager.client.data.BackupResult
+import com.photomanager.client.data.Card
 import com.photomanager.client.data.Ledger
+import com.photomanager.client.data.Look
+import com.photomanager.client.data.Placing
 import com.photomanager.client.data.Link
 import com.photomanager.client.data.LocalFile
 import com.photomanager.client.data.Servers
@@ -34,8 +37,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-/** The two things that are sent, each to a folder of its own. */
-enum class What(val words: String) { PHONE("Phone backup"), INBOX("Camera inbox") }
+/** What is sent. The camera's photos go to one folder, whichever way they came. */
+enum class What(val words: String) { PHONE("Phone backup"), INBOX("Camera inbox"), CARD("Card backup") }
 
 data class Sending(val what: What? = null, val progress: BackupProgress = BackupProgress(),
                    /** How the last one ended, per kind, until the next starts. */
@@ -90,6 +93,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val bits = ArrayList<String>()
         if (r.sent > 0) bits += "${r.sent} sent"
         if (r.already > 0) bits += "${r.already} there already"
+        if (r.placed.isNotBlank()) bits += r.placed
         if (r.failed.isNotEmpty()) bits += "${r.failed.size} not sent (${r.failed.first().first}: ${r.failed.first().second})"
         if (r.stopped.isNotBlank() && r.failed.none { it.second == r.stopped }) bits += r.stopped
         return if (bits.isEmpty()) "Everything is on the server." else bits.joinToString(". ").trimEnd('.') + "."
@@ -98,13 +102,16 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     private suspend fun send(what: What, byHand: Boolean): BackupResult = withContext(Dispatchers.IO) {
         val app = applicationContext
         fun no(why: String) = BackupResult(0, 0, emptyList(), why)
-        if (!Storage.allowed(app)) return@withContext no("Gallery Manager may not see the photos on this phone.")
+        val card = card.takeIf { what == What.CARD }
+        if (what == What.CARD && card == null) return@withContext no(Card.PULLED)
+        if (card == null && !Storage.allowed(app)) return@withContext no("Gallery Manager may not see the photos on this phone.")
         val set = TransferStore(app).now()
         val target = Servers(app).all.first().firstOrNull { it.id == set.server && !it.local }
         val into = if (what == What.PHONE) set.backupInto else set.inboxInto
         if (target == null || into.isBlank()) return@withContext no("Choose where to send them first.")
-        val files = Backup.due(files(app, what, set), ledger(app), place(set, what))
-        if (files.isEmpty()) return@withContext BackupResult(0, 0, emptyList())
+        val files = if (card != null) emptyList() else Backup.due(files(app, what, set), ledger(app), place(set, what))
+        val many = card?.new?.size ?: files.size
+        if (many == 0) return@withContext BackupResult(0, 0, emptyList())
 
         val http = Api.http()
         val link = Link(http)
@@ -113,18 +120,36 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             return@withContext BackupResult(0, 0, emptyList(), "${target.name} did not answer.", offline = true)
         // Only once there is something to do and somewhere to do it: a
         // notification every hour to say nothing happened is one people turn off.
-        try { setForeground(info("Sending ${files.size} to ${target.name}", 0, files.size)) }
+        try { setForeground(info("Sending $many to ${target.name}", 0, many)) }
         catch (e: Exception) { }                 // in the background, not always allowed
         var told = 0L
-        Backup.send(Api(target, http, link), into, place(set, what), files, ledger(app),
-                    stopped = { isStopped || stop }) { p ->
+        val tell: suspend (BackupProgress) -> Unit = { p ->
             _sending.value = _sending.value.copy(progress = p)
             if (System.currentTimeMillis() - told > 1500) {
                 told = System.currentTimeMillis()
                 try { setForeground(info("Sending to ${target.name}", p.done, p.total)) } catch (e: Exception) { }
             }
         }
+        val api = Api(target, http, link)
+        val enough = { isStopped || stop }
+        if (card != null) Card.send(api, into, place(set, what), card, ledger(app), enough, tell).let {
+            if (set.insert && it.rels.isNotEmpty() && !it.offline) it.copy(placed = placed(api, into, it.rels, card)) else it }
+        else Backup.send(api, into, place(set, what), files, ledger(app), enough, tell)
     }
+
+    /** Never a reason to call the sending failed: the photos are there, and Add locations can be pressed again. */
+    private suspend fun placed(api: Api, into: String, rels: List<String>, card: Look): String = try {
+        val days = card.new.mapTo(HashSet()) {
+            java.time.Instant.ofEpochMilli(it.modified).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
+        val some = Whereabouts.kept(applicationContext).around(days)
+        if (some.isEmpty()) "" else {
+            val can = (api.client()["can"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                .any { (it as? kotlinx.serialization.json.JsonPrimitive)?.content == "positions" }
+            if (!can) "Adding locations there needs server 4.2.0"
+            else Placing.onServer(api, some, Placing.folders(into, rels)).let { "$it given a location" }
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+    catch (e: Exception) { "Locations were not added (${e.message})" }
 
     override suspend fun getForegroundInfo() = info("Sending photos", 0, 0)
 
@@ -141,6 +166,9 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private val turn = Mutex()
         @Volatile private var stop = false
         private var book: Ledger? = null
+
+        /** What the last look at a card found. Gone with the app, as the card may be. */
+        @Volatile var card: Look? = null
 
         /** One for the whole app: two would each miss what the other wrote. */
         @Synchronized fun ledger(context: Context): Ledger =

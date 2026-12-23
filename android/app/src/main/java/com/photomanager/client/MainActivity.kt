@@ -47,6 +47,7 @@ import com.photomanager.client.ui.AlbumsScreen
 import com.photomanager.client.ui.BackupScreen
 import com.photomanager.client.ui.BrowseScreen
 import com.photomanager.client.ui.CameraScreen
+import com.photomanager.client.ui.CardScreen
 import com.photomanager.client.ui.FoldersScreen
 import com.photomanager.client.ui.HomeScreen
 import com.photomanager.client.ui.PageScreen
@@ -68,6 +69,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { PhotoManagerTheme { App(model) } }
+        if (savedInstanceState == null) plugged(intent)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); plugged(intent) }
+
+    /** A camera was connected, and Android opened the app for it. */
+    private fun plugged(intent: android.content.Intent?) {
+        if (intent?.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+            model.transfer.refreshCards(); model.go(Where.CARD)
+        }
     }
 }
 
@@ -141,6 +152,7 @@ private fun App(model: AppViewModel) {
             Where.PAGE -> PageScreen(model, m)
             Where.TRANSFER -> TransferScreen(model, m)
             Where.CAMERA -> CameraScreen(model, m)
+            Where.CARD -> CardScreen(model, m)
             Where.BACKUP -> BackupScreen(model, m)
             Where.SERVERS -> ServersScreen(model, m)
         }

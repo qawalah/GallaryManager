@@ -49,10 +49,12 @@ import com.photomanager.client.ToolsState
 import com.photomanager.client.Where
 import com.photomanager.client.data.Api
 import com.photomanager.client.phone.Blurry
+import com.photomanager.client.phone.Locate
 import com.photomanager.client.phone.PhoneService
 import com.photomanager.client.phone.Storage
 import com.photomanager.client.phone.TransferSettings
 import com.photomanager.client.phone.What
+import com.photomanager.client.phone.Whereabouts
 
 private fun size(bytes: Long): String = when {
     bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1e9)
@@ -67,6 +69,8 @@ fun TransferScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val counts by model.transfer.counts.collectAsStateWithLifecycle()
     val sending by model.transfer.sending.collectAsStateWithLifecycle()
     val binned by model.transfer.binned.collectAsStateWithLifecycle()
+    val plugged by model.transfer.cards.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { model.transfer.listenForCards() }
     var emptying by remember { mutableStateOf(false) }
 
     @Composable fun Way(title: String, lines: List<String>, to: Where) =
@@ -85,6 +89,10 @@ fun TransferScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         Way("Camera", listOf(
             if (r.on) "Receiving  ·  ${r.count} so far" else "Receive photos over Wi-Fi as they are taken",
             waiting(counts[What.INBOX], "in the inbox")), Where.CAMERA)
+        Way("Card or USB camera", listOf(
+            if (sending.what == What.CARD) "Sending ${sending.progress.done} of ${sending.progress.total}"
+            else plugged.firstOrNull()?.let { "${it.name} is connected" }
+                ?: "Send what is new on a card, a drive or a camera on its cable"), Where.CARD)
         Way("Phone backup", listOf(
             if (sending.what == What.PHONE) "Sending ${sending.progress.done} of ${sending.progress.total}"
             else "Copy this phone's photos and videos to a server",
@@ -167,10 +175,11 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     var pinning by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
 
-    val start = rememberReceivingAccess(set.track) { PhoneService.receive(context) }
+    val start = rememberReceivingAccess(set.locating != Locate.NEVER) { PhoneService.receive(context) }
     val open = rememberPhotoAccess({ model.say(it) }) { start() }
     val inbox = counts[What.INBOX] ?: Counted()
-    LaunchedEffect(r.count, r.doing) { t.recount() }
+    // And once more: a file written this moment is not counted yet.
+    LaunchedEffect(r.count, r.doing) { t.recount(); kotlinx.coroutines.delay(5000); t.recount() }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
            verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -185,7 +194,7 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                     else -> "Waiting for the camera"
                 })
                 Line("${r.count} received" + if (r.last.isNotBlank()) "  ·  last ${r.last}" else "")
-                if (set.track && PhoneService.canLocate(context)) Line("Positions written down: ${r.positions}")
+                if (set.locating != Locate.NEVER && Whereabouts.allowed(context)) Line("Positions written down: ${r.positions}")
             } else Line("Put the camera on this phone's hotspot or on the same Wi-Fi, " +
                         "and enter these in its FTP settings.")
             if (r.on && r.addresses.isEmpty())
@@ -224,15 +233,15 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             }
         }
 
+        OnServer(model, set)
+
+        Locations(model, set)
+
         Folded("As photos arrive", listOfNotNull(
-            "add locations".takeIf { set.geotag },
             "tag the blurry ones".takeIf { set.onBlurry == Blurry.TAG },
             "move the blurry ones aside".takeIf { set.onBlurry == Blurry.ASIDE },
             "send to the server".takeIf { set.sendInbox },
         ).joinToString(", ").ifBlank { "nothing, they wait in the inbox" }.replaceFirstChar { it.uppercase() }) {
-            OnOff("Write down where this phone is", set.track,
-                  "While receiving, for a camera that does not know. Applies from the next start.") { v -> t.change { it.copy(track = v) } }
-            OnOff("Add locations", set.geotag) { v -> t.change { it.copy(geotag = v) } }
             Pick("Blurry photos", set.onBlurry.words, Blurry.entries.map { it.words to it }) { v ->
                 t.change { it.copy(blurry = v.name) }
             }
@@ -293,6 +302,141 @@ private fun FtpLogin(set: TransferSettings, change: ((TransferSettings) -> Trans
     }
 }
 
+// ================================================================== a card
+
+/** A card in a reader, a drive, or a camera on its cable: what is new on it, straight to the server. */
+@Composable
+fun CardScreen(model: AppViewModel, modifier: Modifier = Modifier) {
+    val t = model.transfer
+    val context = LocalContext.current
+    val set by t.settings.collectAsStateWithLifecycle()
+    val here by t.cards.collectAsStateWithLifecycle()
+    val now by t.card.collectAsStateWithLifecycle()
+    val sending by t.sending.collectAsStateWithLifecycle()
+    var allowed by remember { mutableStateOf(Storage.allowed(context)) }
+    val ask = rememberPhotoAccess({ model.say(it) }) { allowed = true; t.refreshCards() }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { if (it != null) t.pickCard(it) }
+
+    // Connected is reason enough to look. Looking sends nothing.
+    LaunchedEffect(here, set.server, set.inboxInto) {
+        if (sending.what == What.CARD) return@LaunchedEffect
+        val still = here.firstOrNull { it.id == now.source?.id }
+        when {
+            still != null -> t.look(still)
+            here.size == 1 -> t.look(here.first())
+            else -> t.forgetCard()
+        }
+    }
+    // Looked at again once a sending ends: quick, and the only honest count.
+    val ended = set.last[What.CARD.name]?.at
+    var seen by remember { mutableStateOf(ended) }
+    LaunchedEffect(ended, sending.what) {
+        if (ended != seen && sending.what != What.CARD) { seen = ended; now.source?.takeIf { it in here }?.let(t::look) }
+    }
+
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+           verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Head("Card or USB camera") { model.back() }
+
+        Section("What is connected") {
+            if (here.isEmpty()) Line("Nothing yet. Connect a card reader, or the camera with its USB connection set to PTP or MTP.")
+            else if (here.size == 1) Text(here.first().name)
+            else Pick("Look at", now.source?.name ?: "Choose one", here.map { it.name to it }) { t.look(it) }
+            if (!allowed) {
+                Line("Cards show up here once Gallery Manager may see files.")
+                Button(onClick = ask) { Text("Allow") }
+            }
+            OutlinedButton(onClick = { pick.launch(null) }) { Text("Choose the card or a folder on it") }
+        }
+
+        if (now.source != null) Section("On it") {
+            when {
+                now.doing.isNotBlank() -> {
+                    if (now.total > 0) LinearProgressIndicator(progress = { now.done / now.total.toFloat() }, modifier = Modifier.fillMaxWidth())
+                    else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Line(now.doing + if (now.total > 0) "  ·  ${now.done} of ${now.total}" else "")
+                }
+                now.error.isNotBlank() -> Text(now.error, color = MaterialTheme.colorScheme.error)
+                !now.looked -> Line("Choose the server below, and what is new on it is found.")
+                now.shots == 0 -> Text("No photos or videos.")
+                now.new == 0 -> Text("All ${now.shots} are backed up.")
+                else -> Text("${now.new} of ${now.shots} are not backed up yet.")
+            }
+            if (now.looked && now.new > 0) {
+                val days = now.days.filter { it.new > 0 }
+                val as_ = remember { java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM) }
+                days.take(7).forEach { d ->
+                    Line("${d.day.format(as_)}  ·  " + if (d.new == d.shots) "${d.new} new" else "${d.new} new of ${d.shots}")
+                }
+                if (days.size > 7) Line("${days.drop(7).sumOf { it.new }} more from earlier days")
+            }
+            if (now.looked && !now.asked)
+                Line("This server is older than 4.2.0, so only what this phone sent before is recognized.")
+            if (now.doing.isBlank()) TextButton(enabled = sending.what != What.CARD, onClick = { now.source?.let(t::look) }) { Text("Check again") }
+        }
+
+        Section("Send") {
+            Destination(model, set, What.CARD)
+            Line("Nothing on the card is changed or removed. Each copy is checked after it lands.")
+        }
+
+        Locations(model, set)
+
+        OnServer(model, set)
+        Gap()
+    }
+}
+
+/** Where the phone was, and putting it into photos from a camera that does not know. The same for both ways in. */
+@Composable
+private fun Locations(model: AppViewModel, set: TransferSettings) {
+    val t = model.transfer
+    val context = LocalContext.current
+    val kept by t.positions.collectAsStateWithLifecycle()
+    var forgetting by remember { mutableStateOf(false) }
+    var wanted by remember { mutableStateOf(set.locating) }
+    val ask = rememberLocationAccess({ model.say(it) }) { t.change { it.copy(locate = wanted.name) } }
+    LaunchedEffect(set.last) { t.countPositions() }
+    Folded("Locations", if (set.locating == Locate.NEVER && !set.insert) "Off" else
+        set.locating.words + if (set.insert) ", put into new photos" else "") {
+        Pick("Write down where this phone is", set.locating.words, Locate.entries.map { it.words to it }) { v ->
+            wanted = v
+            if (v == Locate.NEVER) t.change { it.copy(locate = v.name) } else ask(v == Locate.DAY)
+        }
+        Line(when (set.locating) {
+            Locate.NEVER -> "Photos from a camera without GPS get no location by themselves."
+            Locate.CAMERA -> "Every minute while receiving, every 15 seconds with a camera connected. Applies from the next start."
+            Locate.DAY -> "About every 15 minutes, less while the phone lies still. While receiving, every minute, and every 15 seconds with a camera connected."
+        })
+        if (set.locating == Locate.DAY && !Whereabouts.allDay(context))
+            Text("Android only allows it while the app is open. Choose All day again to change that.", color = MaterialTheme.colorScheme.error)
+        OnOff("Put them into new photos", set.insert,
+              "By the time each photo was taken, so the camera's clock has to be right. A location a photo already has is kept.") { v ->
+            t.change { it.copy(insert = v) } }
+        Line(if (kept.first == 0) "None written down yet." else "${"%,d".format(kept.first)} kept on this phone, since ${kept.second}. " +
+             "Only the days of the photos you send go to the server with them.")
+        if (kept.first > 0) TextButton(onClick = { forgetting = true }) { Text("Forget them") }
+    }
+    if (forgetting) Sure("Forget where this phone was?", "${"%,d".format(kept.first)} positions are removed from this phone. Photos keep the locations they have.",
+                         "Forget", { forgetting = false }) { t.forgetPositions() }
+}
+
+/** What comes after: the server's own tools, on the photos that were sent to it. */
+@Composable
+private fun OnServer(model: AppViewModel, set: TransferSettings) {
+    val known by model.known.collectAsStateWithLifecycle()
+    val name = known.firstOrNull { it.id == set.server && !it.local }?.name ?: return
+    if (set.inboxInto.isBlank()) return
+    Section("Then, on $name") {
+        Line("On everything in ${set.inboxInto}. You see the list before anything is changed.")
+        Button(onClick = { model.seeSent() }) { Text("See and rate them") }
+        for ((tool, words) in listOf("geotag" to "Add locations", "blur" to "Find blurry photos", "duplicates" to "Find duplicates",
+                                     "cull" to "Cull by rating", "bydate" to "Sort into folders"))
+            OutlinedButton(onClick = { model.onSent(tool) }) { Text(words) }
+    }
+}
+
 // ================================================================== sending
 
 /** Which server, which folder on it, and the button. The same for both kinds. */
@@ -333,18 +477,17 @@ private fun Destination(model: AppViewModel, set: TransferSettings, what: What) 
             else LinearProgressIndicator(Modifier.fillMaxWidth())
             Line(if (p.total > 0) "${p.done} of ${p.total}  ·  ${p.now}" else "Looking for new ones")
             OutlinedButton(onClick = { t.stopSending() }) { Text("Stop") }
-            LaunchedEffect(p.done) { if (p.done % 20 == 0) t.recount() }
+            if (what != What.CARD) LaunchedEffect(p.done) { if (p.done % 20 == 0) t.recount() }
         }
         else -> {
-            Button(onClick = go) {
-                val n = counts[what]?.waiting ?: 0
-                Text(if (n > 0) "Send $n now" else "Send now")
-            }
+            val n = counts[what]?.waiting ?: 0
+            // A card is looked through first, and with nothing new there is nothing to press.
+            if (n > 0 || what != What.CARD) Button(onClick = go) { Text(if (n > 0) "Send $n now" else "Send now") }
             set.last[what.name]?.let {
                 val at = android.text.format.DateUtils.getRelativeTimeSpanString(it.at).toString()
                 if (it.trouble) Text("$at: ${it.words}", color = MaterialTheme.colorScheme.error) else Line("$at: ${it.words}")
             }
-            LaunchedEffect(set.last[what.name]) { t.recount() }
+            if (what != What.CARD) LaunchedEffect(set.last[what.name]) { t.recount() }
         }
     }
     if (picking) {

@@ -54,6 +54,8 @@ class FtpServer(
         fun left(who: String) {}
         fun receiving(name: String, bytes: Long) {}
         fun received(file: File) {}
+        /** The same moment, with what the camera sent: its fingerprint before anything here writes into it. */
+        fun arrived(file: File, sha: String, size: Long) {}
         /** One that had arrived already, under the name the camera meant for it. */
         fun renamed(from: File, to: File) {}
         fun failed(name: String, why: String) {}
@@ -285,6 +287,7 @@ class FtpServer(
             wanted.parentFile?.mkdirs()
             val temp = File(wanted.parentFile, "." + UUID.randomUUID() + TEMP)
             var got = 0L
+            val print = java.security.MessageDigest.getInstance("SHA-256")
             try {
                 s.use { road ->
                     val from = road.getInputStream()
@@ -293,7 +296,7 @@ class FtpServer(
                         while (true) {
                             val n = from.read(block)
                             if (n < 0) break
-                            to.write(block, 0, n); got += n
+                            to.write(block, 0, n); print.update(block, 0, n); got += n
                             events.receiving(wanted.name, got)
                         }
                         to.fd.sync()
@@ -303,6 +306,7 @@ class FtpServer(
                 val kept = synchronized(placing) { settle(temp, wanted) }
                 mine += kept
                 say("226 Got it")
+                events.arrived(kept, print.digest().joinToString("") { "%02x".format(it) }, got)
                 events.received(kept)
             } catch (e: IOException) {
                 temp.delete()
