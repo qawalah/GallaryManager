@@ -288,7 +288,7 @@ class FtpServer(
             val temp = File(wanted.parentFile, "." + UUID.randomUUID() + TEMP)
             var got = 0L
             val print = java.security.MessageDigest.getInstance("SHA-256")
-            try {
+            val kept = try {
                 s.use { road ->
                     val from = road.getInputStream()
                     temp.outputStream().use { to ->
@@ -303,16 +303,20 @@ class FtpServer(
                     }
                 }
                 if (got == 0L) throw IOException("it was empty")
-                val kept = synchronized(placing) { settle(temp, wanted) }
-                mine += kept
-                say("226 Got it")
-                events.arrived(kept, print.digest().joinToString("") { "%02x".format(it) }, got)
-                events.received(kept)
+                synchronized(placing) { settle(temp, wanted) }
             } catch (e: IOException) {
                 temp.delete()
                 events.failed(wanted.name, e.message ?: "the connection was lost")
                 say("426 It did not all arrive. Send it again")
+                return
             }
+            mine += kept
+            // Written down first and answered after: a camera that has its answer
+            // may be switched off, and Stop may be pressed, that same moment.
+            try { events.arrived(kept, print.digest().joinToString("") { "%02x".format(it) }, got) }
+            catch (e: IOException) { }          // the photo is here all the same
+            events.received(kept)
+            say("226 Got it")
         }
 
         private fun list(rest: String, names: Boolean) {

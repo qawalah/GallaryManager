@@ -26,6 +26,8 @@ class FtpServerTest {
     @Before fun open() {
         inbox = tmp.newFolder("Inbox")
         ftp = FtpServer(inbox, "camera", "1234", object : FtpServer.Events {
+            // Writing it down takes a moment, and the camera is answered after it.
+            override fun arrived(file: File, sha: String, size: Long) = Thread.sleep(150)
             override fun received(file: File) { got += file }
             override fun failed(name: String, why: String) { lost += name }
         })

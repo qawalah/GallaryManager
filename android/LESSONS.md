@@ -52,3 +52,5 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   ahead of the network, so the first pictures showed empty slides that were not a bug. (2026-12-23) → DevStore
 - **A change to what the app does as it starts needs the screen tests run, though CI leaves them off.** 2.1.0 began
   scheduling at start; every screen test after the first failed on `main` and nobody saw. (2026-12-23) → DevStore
+- **Write it down, then answer.** The FTP server told the camera "Got it" before the app had noted the photo. It was
+  hardly ever seen, until noting took longer and a test on a slow machine lost the race. (2026-12-23) → DevStore
