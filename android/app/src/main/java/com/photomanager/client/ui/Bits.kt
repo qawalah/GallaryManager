@@ -1,35 +1,44 @@
 package com.photomanager.client.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,11 +50,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,6 +72,63 @@ import com.photomanager.client.AppViewModel
 import com.photomanager.client.Batch
 import com.photomanager.client.data.Api
 import com.photomanager.client.data.Pic
+
+// ======================================================================= keys
+
+private val Key = RoundedCornerShape(4.dp)
+
+/** The one thing to do on a screen: printed in ink. */
+@Composable
+fun MainKey(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+            content: @Composable RowScope.() -> Unit) =
+    Button(onClick, modifier.heightIn(min = 50.dp), enabled, shape = Key,
+           contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp), content = content)
+
+/** Anything else that can be pressed: an ink edge, no fill. */
+@Composable
+fun SideKey(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+            content: @Composable RowScope.() -> Unit) =
+    OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled, shape = Key,
+                   border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 1f else 0.4f)),
+                   contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), content = content)
+
+/** Words that can be pressed, standing under other words: lined up with them, whatever room a finger needs. */
+@Composable
+fun WordKey(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) =
+    TextButton(onClick, modifier.offset(x = (-12).dp), shape = Key, content = content)
+
+/** What was counted and how many. A long answer (a path) goes under its question, not against it. */
+@Composable
+fun Stat(what: String, says: String) =
+    if (says.length > 18) Column(Modifier.padding(vertical = 2.dp)) { Line(what); Text(says, style = MaterialTheme.typography.bodySmall) }
+    else Row(Modifier.padding(vertical = 2.dp)) { Line(what, Modifier.weight(1f)); Text(says, style = MaterialTheme.typography.bodySmall) }
+
+/** A sheet of paper on the table. Flat: it is told from the table by its tone alone. */
+@Composable
+fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+    Surface(modifier, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
+        Column(content = content)
+    }
+
+@Composable
+fun TextBox(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+            label: @Composable (() -> Unit)? = null, trailingIcon: @Composable (() -> Unit)? = null,
+            singleLine: Boolean = false, visualTransformation: VisualTransformation = VisualTransformation.None,
+            keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+            keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default) =
+    OutlinedTextField(value, onValueChange, modifier, enabled, label = label, trailingIcon = trailingIcon,
+        singleLine = singleLine, visualTransformation = visualTransformation, keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions, shape = Key,
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface, focusedContainerColor = MaterialTheme.colorScheme.surface,
+            disabledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline, focusedBorderColor = MaterialTheme.colorScheme.onSurface,
+            cursorColor = LocalTable.current.pencil))
+
+/** A hairline along the top edge. */
+fun Modifier.topRule(colour: Color, width: Dp = 1.dp) = drawBehind {
+    drawLine(colour, Offset(0f, width.toPx() / 2), Offset(size.width, width.toPx() / 2), width.toPx())
+}
 
 /**
  * Five stars, where tapping the one that is already lit clears it - without
@@ -71,11 +144,11 @@ fun Stars(
     Row {
         for (n in 1..5) {
             IconButton(onClick = { onSet(if (now == n) 0 else n) },
-                       modifier = Modifier.size(each + 10.dp)) {
+                       modifier = Modifier.size(width = each + 12.dp, height = 48.dp)) {
                 Icon(
-                    imageVector = if (n <= now) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                    imageVector = if (n <= now) Ico.StarOn else Ico.Star,
                     contentDescription = "$n star${if (n == 1) "" else "s"}",
-                    tint = if (tint == Color.Unspecified) MaterialTheme.colorScheme.primary else tint,
+                    tint = if (tint == Color.Unspecified) MaterialTheme.colorScheme.onSurface else tint,
                     modifier = Modifier.size(each),
                 )
             }
@@ -103,49 +176,146 @@ fun Thumb(model: AppViewModel, path: String, size: String = "m", modifier: Modif
 }
 
 /**
- * A grid tile: picture, its stars along the bottom, a play mark on a clip, and
- * a tick when it is part of a selection. Press and hold starts a selection;
- * while one exists, a tap adds or removes.
+ * A grid tile: picture, its stars along the bottom, a play mark on a video, and
+ * the pencil's loop when it is part of a selection. Press and hold starts a
+ * selection; while one exists, a tap adds or removes.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PicTile(model: AppViewModel, pic: Pic, picked: Boolean, selecting: Boolean,
             onOpen: () -> Unit, onPick: () -> Unit) {
+    val inset by animateFloatAsState(if (picked) 0.9f else 1f, tween(220, easing = Settle), label = "picked")
     Box(
-        Modifier.aspectRatio(1f).clip(RoundedCornerShape(3.dp))
+        Modifier.aspectRatio(1f)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .then(if (picked) Modifier.border(3.dp, MaterialTheme.colorScheme.primary,
-                                              RoundedCornerShape(3.dp)) else Modifier)
             .combinedClickable(onClick = { if (selecting) onPick() else onOpen() },
                                onLongClick = onPick, onClickLabel = "Open", onLongClickLabel = "Pick")
             .semantics { contentDescription = pic.name + if (picked) ", picked" else "" },
     ) {
-        Thumb(model, pic.path, "s", Modifier.fillMaxSize())
-        if (pic.isVideo) Icon(Icons.Filled.PlayCircle, contentDescription = "clip",
-                              tint = Color.White, modifier = Modifier.align(Alignment.Center))
-        if (pic.stars > 0 || pic.colour.isNotBlank()) Row(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .background(Color(0x88000000)).padding(horizontal = 3.dp, vertical = 1.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            repeat(pic.stars) {
-                Icon(Icons.Filled.Star, null, tint = Color(0xFFFFC53D), modifier = Modifier.size(11.dp))
-            }
-            Spacer(Modifier.weight(1f))
-            colourOf(pic.colour)?.let {
-                Box(Modifier.size(9.dp).clip(CircleShape).background(it))
+        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = inset; scaleY = inset }) {
+            Thumb(model, pic.path, "s", Modifier.fillMaxSize())
+            if (pic.isVideo) PlayMark(Modifier.align(Alignment.Center))
+            if (pic.stars > 0 || pic.colour.isNotBlank()) Row(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000))))
+                    .padding(start = 5.dp, end = 5.dp, top = 12.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(pic.stars) {
+                    Icon(Ico.StarOn, null, tint = StarColour, modifier = Modifier.size(12.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                colourOf(pic.colour)?.let {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(it).border(1.dp, Color(0xCCFFFFFF), CircleShape))
+                }
             }
         }
-        if (picked) Icon(Icons.Filled.CheckCircle, contentDescription = "picked",
-                         tint = MaterialTheme.colorScheme.primary,
-                         modifier = Modifier.align(Alignment.TopEnd).padding(3.dp))
+        if (picked) PencilMark(Mark.LOOP, Modifier.fillMaxSize().padding(3.dp), width = 3.5.dp, under = Color(0x99FFFFFF))
     }
+}
+
+/** On a video, wherever one is shown small. */
+@Composable
+fun PlayMark(modifier: Modifier = Modifier, size: Dp = 34.dp) =
+    Box(modifier.size(size).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
+        Icon(Ico.Play, contentDescription = "video", tint = Color.White, modifier = Modifier.size(size * 0.56f))
+    }
+
+/**
+ * A photo as a slide: the card it sits in, the window, and what is written on
+ * the card. [title] is over the window and [under] below it, as on a real one.
+ */
+@Composable
+fun Slide(model: AppViewModel, pic: Pic, title: String, under: String, modifier: Modifier = Modifier,
+          large: Boolean = false, onOpen: () -> Unit) {
+    val t = LocalTable.current
+    val touch = remember { MutableInteractionSource() }
+    val down by touch.collectIsPressedAsState()
+    val lift by animateFloatAsState(if (down) 0.97f else 1f, tween(180, easing = Settle), label = "slide")
+    val edge = if (large) 14.dp else 8.dp
+    val small = MaterialTheme.typography.labelSmall
+    Column(modifier.graphicsLayer { scaleX = lift; scaleY = lift }
+               .clip(RoundedCornerShape(if (large) 8.dp else 6.dp)).background(t.mount)
+               .border(1.dp, t.mountEdge, RoundedCornerShape(if (large) 8.dp else 6.dp))
+               .clickable(touch, null, onClickLabel = "Open", role = Role.Button, onClick = onOpen)
+               .semantics(mergeDescendants = true) { contentDescription = "$title, ${pic.name}" }
+               .padding(horizontal = edge, vertical = if (large) 10.dp else 6.dp)) {
+        Text(title, style = if (large) MaterialTheme.typography.titleMedium else small, maxLines = 1,
+             color = if (large) MaterialTheme.colorScheme.onSurface else t.print, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.padding(vertical = if (large) 8.dp else 5.dp).fillMaxWidth().aspectRatio(1.5f)
+                .clip(RoundedCornerShape(3.dp)).background(t.film)) {
+            Thumb(model, pic.path, if (large) "l" else "m", Modifier.fillMaxSize())
+            if (pic.isVideo) PlayMark(Modifier.align(Alignment.Center))
+        }
+        if (under.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(under, style = small, color = t.print, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                 modifier = Modifier.weight(1f))
+            if (large) repeat(pic.stars) { Icon(Ico.StarOn, null, tint = t.pencil, modifier = Modifier.size(12.dp)) }
+        }
+    }
+}
+
+/** A slide with nothing in it yet, while the photos are on their way. */
+@Composable
+fun BlankSlide(modifier: Modifier = Modifier) {
+    val t = LocalTable.current
+    Box(modifier.aspectRatio(1.18f).background(t.mount, MaterialTheme.shapes.large)
+            .border(1.dp, t.mountEdge, MaterialTheme.shapes.large), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = 14.dp).fillMaxWidth().aspectRatio(1.5f)
+                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(3.dp)))
+    }
+}
+
+/** A folder with a photo drawn up out of it: the app's own icon, holding your photo. */
+@Composable
+fun FolderWith(model: AppViewModel, cover: String, modifier: Modifier = Modifier) {
+    val back = Color(0xFF0D7F62); val front = if (MaterialTheme.colorScheme.surface.red > 0.5f) Color(0xFF1F2140) else Color(0xFF3B3F6E)
+    val paper = LocalTable.current.mount
+    Box(modifier.size(width = 84.dp, height = 74.dp)) {
+        Canvas(Modifier.matchParentSize()) {
+            val r = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
+            drawRoundRect(back, Offset(0f, 22.dp.toPx()), androidx.compose.ui.geometry.Size(size.width, size.height - 24.dp.toPx()), r)
+            drawRoundRect(back, Offset(size.width * 0.58f, 15.dp.toPx()), androidx.compose.ui.geometry.Size(size.width * 0.34f, 20.dp.toPx()), r)
+        }
+        if (cover.isNotBlank()) Box(Modifier.align(Alignment.TopCenter).size(58.dp).background(paper, RoundedCornerShape(3.dp)).padding(3.dp)) {
+            Thumb(model, cover, "s", Modifier.fillMaxSize().clip(RoundedCornerShape(2.dp)))
+        }
+        Canvas(Modifier.matchParentSize()) {
+            val r = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
+            val top = (if (cover.isBlank()) 30.dp else 46.dp).toPx()
+            drawRoundRect(front, Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, size.height - top), r)
+            drawRoundRect(front, Offset(0f, top - 7.dp.toPx()), androidx.compose.ui.geometry.Size(size.width * 0.38f, 18.dp.toPx()), r)
+        }
+    }
+}
+
+/** Nothing here, said with what would be, and what to do about it. */
+@Composable
+fun Empty(thing: Thing, words: String, more: String = "", modifier: Modifier = Modifier,
+          action: @Composable () -> Unit = {}) =
+    Column(modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 36.dp),
+           horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Art(thing, Modifier.size(112.dp))
+        Text(words, style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+             modifier = Modifier.padding(top = 10.dp))
+        if (more.isNotBlank()) Text(more, style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        action()
+    }
+
+/** Something went wrong, in words, with the sign that says so. */
+@Composable
+fun Trouble(words: String, modifier: Modifier = Modifier) = Row(modifier, verticalAlignment = Alignment.Top) {
+    Icon(Ico.Warning, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+    Gap()
+    Text(words, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
 }
 
 fun colourOf(name: String): Color? = MarkColours.firstOrNull { it.first == name }?.second
 
 /**
- * A choice as a drop-down: a button that names what is chosen, and a menu.
+ * A choice as a drop-down: a key that names what is chosen, and a menu.
  * Used everywhere a choice is offered - never chips, pills or segmented rows.
  */
 @Composable
@@ -158,28 +328,44 @@ fun <T> Pick(
     onPick: (T) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        OutlinedButton(onClick = { open = true }, enabled = enabled) {
-            Column {
-                if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.labelSmall,
-                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val c = MaterialTheme.colorScheme
+    Box(modifier, propagateMinConstraints = true) {
+        Row(Modifier.clip(Key).background(c.surfaceVariant)
+                .clickable(enabled, role = Role.DropdownList) { open = true }
+                .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+                .heightIn(min = 48.dp).padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f, fill = false)) {
+                if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+                Text(current, style = MaterialTheme.typography.labelLarge, color = c.onSurface,
+                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+            Icon(Ico.Down, contentDescription = null, tint = c.onSurfaceVariant,
+                 modifier = Modifier.padding(start = 8.dp).size(20.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (words, value) ->
-                DropdownMenuItem(text = { Text(words) }, onClick = { open = false; onPick(value) })
+                // What is chosen carries the pencil's tick, so the menu says where it stands.
+                DropdownMenuItem(text = { Text(words) }, onClick = { open = false; onPick(value) },
+                    trailingIcon = if (words == current) ({ PencilMark(Mark.TICK, Modifier.size(18.dp), width = 2.dp) }) else null)
             }
         }
     }
 }
 
+/** A square key with a sign on it, big enough for a thumb. */
+@Composable
+fun SignKey(icon: ImageVector, says: String, modifier: Modifier = Modifier, enabled: Boolean = true,
+            tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) =
+    IconButton(onClick, modifier.size(48.dp), enabled) {
+        Icon(icon, says, tint = if (enabled) tint else tint.copy(alpha = 0.35f))
+    }
+
 /** What a selection can have done to it, and the progress while it happens. */
 @Composable
 fun SelectionBar(model: AppViewModel, count: Int, batch: Batch?, onTag: () -> Unit) {
-    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.topRule(MaterialTheme.colorScheme.outlineVariant).padding(horizontal = 14.dp, vertical = 8.dp)) {
             if (batch != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -190,13 +376,18 @@ fun SelectionBar(model: AppViewModel, count: Int, batch: Batch?, onTag: () -> Un
                     if (batch.running) TextButton(onClick = { model.stop() }) { Text("Stop") }
                     else TextButton(onClick = { model.hideBatch() }) { Text("Hide") }
                 }
-                LinearProgressIndicator(
+                FilmProgress(
                     progress = { if (batch.total == 0) 0f else (batch.done + batch.failed) / batch.total.toFloat() },
                     modifier = Modifier.fillMaxWidth())
             }
             if (count > 0 && batch?.running != true) Row(verticalAlignment = Alignment.CenterVertically,
                                                           horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("$count picked", style = MaterialTheme.typography.titleSmall)
+                Box(contentAlignment = Alignment.Center) {
+                    // The count, with the pencil's loop round it: the same mark the picked tiles carry.
+                    Text("$count picked", style = MaterialTheme.typography.titleMedium,
+                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    PencilMark(Mark.LOOP, Modifier.matchParentSize(), width = 2.dp)
+                }
                 Spacer(Modifier.weight(1f))
                 Pick("", "Stars", listOf("No stars" to 0) + (1..5).map { "$it star${if (it > 1) "s" else ""}" to it }) { n ->
                     model.markSelected(if (n == 0) "Clearing stars" else "Rating") { api, p -> api.stars(p, n) }

@@ -41,7 +41,9 @@ data class Tool(
     fun defaults() = options.associate { it.name to it.default }
 }
 
-data class Family(val label: String, val note: String, val tools: List<Tool>)
+data class Family(val label: String, val note: String, val tools: List<Tool>,
+                  /** The colour the server gives this group: blue, teal, orange, purple or grey. */
+                  val tone: String = "")
 
 /** A row's own button: "Put it back" opens Undo with that run filled in. */
 data class RowAct(val label: String, val task: String, val option: String, val value: String)
@@ -78,12 +80,12 @@ object Tools {
         val all = o.list("tasks").map(::tool).associateBy { it.name }
         val out = o.list("families").mapNotNull { f ->
             val tools = f.words("tasks").mapNotNull { all[it] }.filterNot { it.inline }
-            if (tools.isEmpty()) null else Family(f.str("label"), f.str("note"), tools)
+            if (tools.isEmpty()) null else Family(f.str("label"), f.str("note"), tools, f.str("tone"))
         }.toMutableList()
         val filed = out.flatMap { it.tools }.mapTo(HashSet()) { it.name }
         val settings = o.words("settings_tasks").mapNotNull { all[it] }
             .filterNot { it.inline || it.name in filed }
-        if (settings.isNotEmpty()) out += Family("Settings", "How this library is set up", settings)
+        if (settings.isNotEmpty()) out += Family("Settings", "How this library is set up", settings, "paper")
         filed += settings.map { it.name }
         // Anything the server forgot to file is still a tool somebody can use.
         val rest = all.values.filterNot { it.inline || it.name in filed }

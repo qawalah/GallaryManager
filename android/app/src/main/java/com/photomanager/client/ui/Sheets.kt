@@ -10,22 +10,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,19 +71,19 @@ fun TagSheet(
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding()) {
             Text(if (many) "Tag or untag the selection" else "Tags",
-                 style = MaterialTheme.typography.titleMedium)
+                 style = MaterialTheme.typography.headlineSmall)
             if (!many && have.isNotEmpty()) {
                 have.forEach { w ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(w, modifier = Modifier.weight(1f))
                         IconButton(onClick = { onRemove(w) }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Take off $w")
+                            Icon(Ico.Close, contentDescription = "Take off $w")
                         }
                     }
                 }
                 HorizontalDivider()
             }
-            OutlinedTextField(
+            TextBox(
                 value = typed, onValueChange = { typed = it }, singleLine = true,
                 label = { Text("Find or add a tag") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -100,7 +97,7 @@ fun TagSheet(
                     Row(Modifier.fillMaxWidth().clickable { onAdd(typed.trim()); typed = "" }
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Add, contentDescription = null)
+                        Icon(Ico.Plus, contentDescription = null)
                         Gap()
                         Text("Add a new tag \"${typed.trim()}\"")
                     }
@@ -148,7 +145,7 @@ fun FilterSheet(model: AppViewModel, onDismiss: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding()
                    .verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Filter", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text("Filter", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                 if (grid.filtered) TextButton(onClick = { model.clearFilters() }) { Text("Clear all") }
             }
             Pick("Show", grid.show.words, Show.entries.map { it.words to it },
@@ -190,8 +187,15 @@ fun DetailSheet(d: Detail, onDismiss: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding()
                    .verticalScroll(rememberScrollState()),
                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(d.name, style = MaterialTheme.typography.titleMedium)
+            Text(d.name, style = MaterialTheme.typography.headlineSmall)
             Line(d.folder)
+            // The opening it was taken at, drawn as one. Only where a row starts with it: a lens has an f-number in its name.
+            d.rows.firstNotNullOfOrNull { (_, v) -> Regex("^f/(\\d+(\\.\\d+)?)").find(v) }?.let { f ->
+                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Iris(openAt(f.groupValues[1].toFloat()), Modifier.size(64.dp))
+                    Text(f.value, style = MaterialTheme.typography.displayMedium, modifier = Modifier.padding(start = 16.dp))
+                }
+            }
             d.rows.forEach { (k, v) ->
                 Row { Text(k, modifier = Modifier.weight(0.4f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                       Text(v, modifier = Modifier.weight(0.6f)) }
@@ -213,7 +217,7 @@ fun DetailSheet(d: Detail, onDismiss: () -> Unit) {
             }
             if (d.files.isNotEmpty()) {
                 HorizontalDivider()
-                Text("Files with it", style = MaterialTheme.typography.titleSmall)
+                Text("Files with it", style = MaterialTheme.typography.titleMedium)
                 d.files.forEach { f ->
                     Column {
                         Text(f.what + if (!f.there) " (missing)" else "")

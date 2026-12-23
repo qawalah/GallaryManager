@@ -87,4 +87,18 @@ class WordsTest {
         assertFalse(Words.known("dohaa", words, emptyList()))
         assertEquals("Doha", Words.spelledAs(" DOHA", words))
     }
+
+    /** The date written under a slide: a day, or nothing, and never a guess. */
+    @Test fun aDayIsSaidTheWayItIsWrittenOnASlide() {
+        assertEquals("12 Apr 2026", Words.day("2026-04-12 19:15:01"))
+        assertEquals("5 Aug 2019", Words.day("2019-08-05"))
+        for (none in listOf("", "0000:00:00 00:00:00", "2026-13-40", "not said")) assertEquals("", Words.day(none))
+    }
+
+    /** f/1.8 is drawn wider than f/2.8, and so on down; none is shut or falls out of the barrel. */
+    @Test fun theLensIsDrawnAsOpenAsItsNumberSays() {
+        val all = listOf(1f, 1.4f, 1.8f, 2.8f, 4f, 5.6f, 8f, 11f, 16f, 22f).map { com.photomanager.client.ui.openAt(it) }
+        assertEquals(all.sortedDescending(), all)
+        assertEquals(true, all.all { it in 0.1f..0.92f })
+    }
 }

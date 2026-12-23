@@ -97,6 +97,9 @@ class WholeRoadTest {
     @Test fun everyToolTheServerHasIsOffered() = runBlocking {
         phone.link.again()
         val o = phone.api.tasks()
+        // Each box of tools comes in the server's own colour, and it is one the app can paint.
+        Tools.families(o).forEach { assertTrue("${it.label} came in \"${it.tone}\"",
+            it.tone in listOf("blue", "teal", "orange", "purple", "grey", "paper")) }
         val tools = Tools.families(o).flatMap { it.tools }
         assertEquals("each once", tools.size, tools.map { it.name }.toSet().size)
         val all = o.list("tasks").filterNot { it.bool("inline") }.map { it.str("name") }.toSet()

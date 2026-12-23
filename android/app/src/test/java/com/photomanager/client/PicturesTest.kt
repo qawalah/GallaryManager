@@ -1,0 +1,129 @@
+package com.photomanager.client
+
+import android.graphics.Bitmap
+import android.os.Looper
+import android.graphics.Canvas
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.ViewModelProvider
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * Every screen, drawn and saved to `app/build/screens/`, so a change of look is
+ * looked at and not imagined: a phone by day and by night, a tablet, and a
+ * small phone with large words. Look at the pictures after changing a screen.
+ *
+ * Needs a server holding the sample library, exactly as [ScreensTest] does,
+ * and changes nothing on it.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PicturesTest {
+
+    @get:Rule(order = 0) val work = WorkReady()
+    @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
+    private val server = System.getProperty("pm.server").orEmpty()
+    private lateinit var vm: AppViewModel
+    private var set = ""
+
+    @Test @Config(sdk = [34], qualifiers = "w411dp-h891dp-notnight-xhdpi") fun phoneByDay() = walk("day")
+    @Test @Config(sdk = [34], qualifiers = "w411dp-h891dp-night-xhdpi") fun phoneByNight() = walk("night")
+    @Test @Config(sdk = [34], qualifiers = "w1000dp-h700dp-notnight-mdpi") fun tablet() = walk("tablet")
+    @Test @Config(sdk = [34], qualifiers = "w360dp-h640dp-notnight-xhdpi", fontScale = 1.3f) fun smallPhoneLargeWords() = walk("large")
+
+    private fun until(millis: Long, what: () -> Boolean) =
+        ui.waitUntil(millis) { shadowOf(Looper.getMainLooper()).idleFor(20, TimeUnit.MILLISECONDS); what() }
+
+    /** Real time, not the test's: the test's clock runs ahead of the network. */
+    private fun settle(times: Int) = repeat(times) {
+        Thread.sleep(60); shadowOf(Looper.getMainLooper()).idleFor(60, TimeUnit.MILLISECONDS); ui.mainClock.advanceTimeBy(60)
+    }
+
+    private fun shot(name: String) {
+        settle(6)
+        draw()                    // a photo is asked for once its place has been drawn
+        settle(14)
+        val picture = draw()
+        File(File("build/screens").apply { mkdirs() }, "$set-$name.png").outputStream().use {
+            picture.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    /** Every window there is, the page and then whatever stands over it. */
+    private fun draw(): Bitmap {
+        val windows = ui.onAllNodes(isRoot()).fetchSemanticsNodes().map { (it.root as ViewRootForTest).view.rootView }.distinct()
+        lateinit var picture: Bitmap
+        ui.runOnUiThread {
+            picture = Bitmap.createBitmap(windows.first().width, windows.first().height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(picture)
+            windows.forEach { w ->
+                val at = IntArray(2).also { w.getLocationOnScreen(it) }
+                canvas.save(); canvas.translate(at[0].toFloat(), at[1].toFloat()); w.draw(canvas); canvas.restore()
+            }
+        }
+        return picture
+    }
+
+    private fun walk(which: String) {
+        assumeTrue("no PM_TEST_SERVER given", server.isNotBlank())
+        set = which
+        vm = ViewModelProvider(ui.activity)[AppViewModel::class.java]
+        shot("00-first-run")
+        vm.connect(server, "")
+        until(30_000) { vm.home.value.board != null && !vm.home.value.latest.isNullOrEmpty() && !vm.busy.value }
+        vm.note.value?.let { vm.clearNote(it) }
+        shot("01-home")
+        ui.onNodeWithTag("home").performScrollToIndex(6); shot("02-home-figures")
+        ui.onNodeWithTag("home").performScrollToIndex(12); shot("03-home-charts")
+        val board = vm.home.value.board!!
+        val lens = board.charts.filter { it.rows.isNotEmpty() }.indexOfFirst { it.dim == "aperture" }
+        if (lens >= 0) {
+            val before = 2 + (if (vm.home.value.waiting > 0) 1 else 0) + (board.tiles.size + 1) / 2 + board.meters.size
+            ui.onNodeWithTag("home").performScrollToIndex(before + lens); shot("04-home-lens")
+        }
+        vm.go(Where.PHOTOS); until(20_000) { vm.grid.value.items.isNotEmpty() }; shot("05-photos")
+        ui.onNode(hasContentDescription(vm.grid.value.items[1].name)).performTouchInput { down(center); advanceEventTime(700); up() }
+        ui.onNode(hasContentDescription(vm.grid.value.items[4].name)).performClick()
+        shot("06-photos-picked"); vm.clearSelection()
+        vm.go(Where.ALBUMS); until(20_000) { vm.albums.value.isNotEmpty() }; shot("07-albums")
+        vm.go(Where.FOLDERS); until(20_000) { vm.inside.value.inside != null }; shot("08-folders")
+        vm.go(Where.SEARCH); shot("09-search")
+        vm.go(Where.FILES); until(20_000) { vm.folder.value.path.isNotEmpty() || vm.folder.value.roots.isNotEmpty() }; shot("10-files")
+        vm.go(Mode.TOOLS); until(20_000) { vm.tools.list.value.families.isNotEmpty() }; shot("11-tools")
+        ui.onNodeWithText(vm.tools.list.value.families.first().label).performClick(); shot("12-tools-open")
+        vm.go(Where.RUNS); shot("13-runs"); vm.back()
+        val tool = vm.tools.list.value.families.flatMap { it.tools }.first { it.name == "organise" || it.name == "organize" || !it.settings }
+        ui.runOnUiThread { vm.openTool(tool) }; until(20_000) { vm.tools.run.value != null }; shot("14-tool")
+        ui.runOnUiThread { vm.tools.look() }
+        until(60_000) { vm.tools.run.value?.let { it.step == Step.CHECK || it.error.isNotBlank() } == true }; shot("15-tool-list")
+        ui.runOnUiThread { vm.toolBack(); vm.toolBack() }
+        vm.go(Mode.TRANSFER); shot("16-transfer")
+        vm.go(Where.CAMERA); shot("17-camera"); vm.go(Where.BACKUP); shot("18-backup")
+        vm.go(Where.SERVERS); shot("19-servers")
+        vm.go(Where.HOME); ui.runOnUiThread { vm.openLatest(0) }; until(20_000) { vm.viewer.value != null }; shot("20-viewer")
+        ui.runOnUiThread { vm.setCulling(true) }; shot("21-cull")
+        val on = hasTestTag("page:" + vm.home.value.latest!![0].name)
+        ui.onNode(on).performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(-width * 0.2f, 0f)); moveBy(androidx.compose.ui.geometry.Offset(-width * 0.2f, 0f)) }
+        shot("22-reject")
+        ui.onNode(on).performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(width * 0.39f, 0f)); up() }
+        ui.runOnUiThread { vm.setCulling(false); vm.loadDetail(vm.home.value.latest!![0].path) }
+        until(20_000) { vm.detail.value != null }; shot("23-details")
+    }
+}

@@ -17,6 +17,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasClickAction
@@ -69,7 +71,8 @@ import java.util.concurrent.TimeUnit
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
 
-    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val work = WorkReady()
+    @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
 
     private val server = System.getProperty("pm.server").orEmpty()
     private lateinit var vm: AppViewModel
@@ -113,11 +116,14 @@ class ScreensTest {
 
     @Test fun homeShowsTheLibrary() {
         ui.onNodeWithText("Everything, all trees").assertExists()
+        // Below the newest photos since 3.0.0, so it is scrolled to.
+        ui.onNodeWithTag("home").performScrollToNode(hasText("Which camera"))
         ui.onAllNodesWithText("Which camera").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
     }
 
     @Test fun aBarOnHomeAsksThePhotosGrid() {
-        ui.onNodeWithText("Lumix GH4 (DMC-GH4)", useUnmergedTree = true).performClick()
+        ui.onNodeWithTag("home").performScrollToNode(hasAnyDescendant(hasText("Lumix GH4 (DMC-GH4)")) or hasText("Lumix GH4 (DMC-GH4)"))
+        ui.onNodeWithText("Lumix GH4 (DMC-GH4)", useUnmergedTree = true).performScrollTo().performClick()
         until(15_000) { vm.grid.value.items.isNotEmpty() && !vm.grid.value.loading }
         assertEquals(Where.PHOTOS, vm.where.value)
         assertEquals("DMC-GH4", vm.grid.value.ask["camera"])

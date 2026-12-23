@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,27 +43,25 @@ fun RunsScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxSize()) {
-        LazyColumn(contentPadding = PaddingValues(14.dp),
+        LazyColumn(contentPadding = PaddingValues(16.dp),
                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                Text("Runs", style = MaterialTheme.typography.headlineSmall)
+                Text("Runs", style = MaterialTheme.typography.headlineLarge)
                 Text(server?.name.orEmpty(),
                      style = MaterialTheme.typography.bodySmall,
                      color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (jobs.isEmpty()) item {
-                Text("Nothing running, and nothing has finished since this " +
-                     "server started.",
-                     style = MaterialTheme.typography.bodyMedium,
-                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Empty(Thing.REEL, "Nothing is running", "And nothing has finished since this server started.")
             }
             items(jobs, key = { it.id + it.running.toString() }) { job ->
-                Card(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(12.dp),
+                Panel(Modifier.fillMaxWidth()) {
+                    if (job.running) FilmProgress(Modifier.fillMaxWidth())
+                    Row(Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(job.title,
-                                 style = MaterialTheme.typography.titleSmall)
+                                 style = MaterialTheme.typography.titleMedium)
                             Text(job.note,
                                  style = MaterialTheme.typography.bodySmall,
                                  color = MaterialTheme.colorScheme.onSurfaceVariant)

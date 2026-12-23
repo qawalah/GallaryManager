@@ -55,8 +55,11 @@ enum class Where(val mode: Mode?) {
     SERVERS(null),
 }
 
+/** How many of the newest photos Home lays out: one large, and three pairs. */
+private const val LATEST = 7
+
 /** Which list the viewer is paging through. The viewer is not married to a folder. */
-enum class Source { PHOTOS, FOLDERS, FILES, SEARCH }
+enum class Source { PHOTOS, FOLDERS, FILES, SEARCH, LATEST }
 
 /** The second pass over a library sees only what is still undecided. A drop-down, not chips. */
 enum class Show(val words: String, val ask: Map<String, String>) {
@@ -117,7 +120,9 @@ data class FolderView(
 
 data class Home(val board: Dashboard? = null, val loading: Boolean = false, val error: String = "",
                 /** Photos in the server's Inbox, outside its library, and which folder that is. */
-                val waiting: Int = 0, val inbox: String = "", val library: String = "")
+                val waiting: Int = 0, val inbox: String = "", val library: String = "",
+                /** The newest photos, laid out on Home. Null until the library has answered. */
+                val latest: List<Pic>? = null)
 
 data class Hit(val name: String, val path: String, val cells: List<String>) {
     fun asPic() = Pic(path = path, name = name, kind = com.photomanager.client.data.Backup.kindOf(name))
@@ -572,7 +577,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val api = api() ?: return@launch
         _home.update { it.copy(loading = true, error = "") }
         try {
-            _home.value = Home(Reading.dashboard(api.dashboard()))
+            val board = Reading.dashboard(api.dashboard())
+            _home.update { Home(board, latest = it.latest) }
+            try {
+                val got = Reading.page(api.timeline(emptyMap(), 0, LATEST, "date", "")).items
+                _home.update { it.copy(latest = got) }
+            } catch (e: Exception) { /* Home is still Home without them. */ }
             // Older servers do not know the question.
             val w = try { api.waiting() } catch (e: Exception) { return@launch }
             _home.update { it.copy(waiting = w.int("photos"), inbox = w.str("folder"),
@@ -796,6 +806,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _viewer.value = Viewer(source, index)
     }
 
+    /**
+     * One of the photos on Home. Photos holds the same ones when nothing is
+     * filtered, and paging on from there goes through the whole library.
+     */
+    fun openLatest(index: Int) {
+        val pic = _home.value.latest?.getOrNull(index) ?: return
+        val g = _grid.value
+        val same = !g.filtered && g.album.isEmpty() && g.items.getOrNull(index)?.path == pic.path
+        openViewer(if (same) Source.PHOTOS else Source.LATEST, index)
+    }
+
     fun closeViewer() {
         _viewer.value = null
         _culling.value = false
@@ -808,6 +829,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Source.FOLDERS -> _inside.value.inside?.items.orEmpty()
         Source.FILES -> _folder.value.pictures.map { it.asPic() }
         Source.SEARCH -> hitPics()
+        Source.LATEST -> _home.value.latest.orEmpty()
     }
 
     /** What the last search found, as something to page through. */
@@ -877,6 +899,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val i = f.inside ?: return@update f
             f.copy(inside = i.copy(items = i.items.map { if (it.path == path) how(it) else it }))
         }
+        _home.update { h -> h.copy(latest = h.latest?.map { if (it.path == path) how(it) else it }) }
     }
 
     private fun dropPic(path: String) {
@@ -887,6 +910,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         _folder.update { f -> f.copy(files = f.files.filterNot { it.path == path }) }
         _hits.update { h -> h.filterNot { it.path == path } }
+        _home.update { h -> h.copy(latest = h.latest?.filterNot { it.path == path }) }
         _marks.update { it - path }
     }
 

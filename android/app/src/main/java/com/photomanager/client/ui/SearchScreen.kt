@@ -8,43 +8,37 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material3.Checkbox
-import com.photomanager.client.Source
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.photomanager.client.AppViewModel
+import com.photomanager.client.Source
 import com.photomanager.client.data.Words
 
 /**
@@ -71,17 +65,18 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
 
     Column(modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f),
-                   contentPadding = PaddingValues(14.dp),
-                   verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                   contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
+                   verticalArrangement = Arrangement.spacedBy(10.dp)) {
 
             item {
-                Text("Search", style = MaterialTheme.typography.headlineSmall)
                 // The folder open under Files is offered, not assumed: a search
                 // that was quietly kept to it found nothing and did not say why.
                 if (folder.path.isBlank()) Line("In the whole library")
-                else Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(here, { here = it })
-                    Text("Only in ${folder.path}", style = MaterialTheme.typography.bodySmall)
+                else Row(Modifier.fillMaxWidth().toggleable(here, role = Role.Checkbox) { here = it }.heightIn(min = 48.dp),
+                         verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(here, null)
+                    Gap(10.dp)
+                    Text("Only in ${folder.path}", style = MaterialTheme.typography.bodyMedium)
                 }
             }
 
@@ -90,23 +85,23 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             item { Picked(model, "tag", "Tags", tags) { tags = it } }
 
             item {
+                Text("Focal length", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(focalFrom, { focalFrom = it },
-                                      label = { Text("Focal from (mm)") },
+                    TextBox(focalFrom, { focalFrom = it },
+                                      label = { Text("From (mm)") },
                                       singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(focalTo, { focalTo = it },
-                                      label = { Text("to (mm)") },
+                    TextBox(focalTo, { focalTo = it },
+                                      label = { Text("To (mm)") },
                                       singleLine = true, modifier = Modifier.weight(1f))
                 }
             }
             item {
-                OutlinedTextField(starsFrom, { starsFrom = it },
-                                  label = { Text("At least this many stars") },
-                                  singleLine = true, modifier = Modifier.fillMaxWidth())
+                Pick("At least this many stars", starsFrom.ifBlank { "Any" },
+                     listOf("Any" to "") + (1..5).map { "$it" to "$it" }, Modifier.fillMaxWidth()) { starsFrom = it }
             }
 
             item {
-                Button(onClick = {
+                MainKey(modifier = Modifier.fillMaxWidth(), onClick = {
                     model.search(mapOf(
                         "camera" to camera, "lens" to lens, "tags" to tags,
                         "focal_from" to focalFrom, "focal_to" to focalTo,
@@ -115,9 +110,10 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 }, enabled = !busy) { Text(if (busy) "Looking…" else "Have a look") }
             }
 
-            if (note.isNotBlank()) item {
-                Text(note, style = MaterialTheme.typography.bodyMedium,
-                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (hits.isEmpty() && !busy) item {
+                Empty(Thing.LOUPE, note.ifBlank { "Ask for any of these, or several at once" })
+            } else if (note.isNotBlank()) item {
+                Text(note, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             }
 
             itemsIndexed(hits, key = { _, it -> it.path }) { n, hit ->
@@ -125,11 +121,11 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 Row(Modifier.fillMaxWidth().clickable { model.openViewer(Source.SEARCH, n) }
                     .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Thumb(model, hit.path, "s", Modifier.size(52.dp).clip(RoundedCornerShape(6.dp)))
-                    Spacer(Modifier.width(10.dp))
+                    Thumb(model, hit.path, "s", Modifier.size(72.dp).clip(RoundedCornerShape(3.dp)))
+                    Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(hit.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                             style = MaterialTheme.typography.bodyMedium)
+                             style = MaterialTheme.typography.titleSmall)
                         Text(hit.cells.drop(1).filter { it.isNotBlank() && it != "-" }
                                  .joinToString("  ·  "),
                              maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -139,7 +135,7 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busy) FilmProgress(Modifier.fillMaxWidth())
     }
 }
 
@@ -166,13 +162,13 @@ private fun Picked(
     }
 
     Row(verticalAlignment = Alignment.Bottom) {
-        OutlinedTextField(value, onValue, label = { Text(label) },
+        TextBox(value, onValue, label = { Text(label) },
                           singleLine = true, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(6.dp))
         Column {
-            TextButton(onClick = { open = true }) {
+            SideKey(onClick = { open = true }, Modifier.height(56.dp)) {
                 Text("Pick")
-                Icon(Icons.Filled.ExpandMore, contentDescription = null)
+                Icon(Ico.Down, contentDescription = null, Modifier.size(18.dp))
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 if (options.isEmpty()) DropdownMenuItem(
