@@ -2315,8 +2315,12 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get("reset"):
                     bands.reset(name)
                 else:
-                    bands.save(name, str(body.get("text") or ""))
+                    if "rows" in body:
+                        bands.save_rows(name, body["rows"])
+                    else:
+                        bands.save(name, str(body.get("text") or ""))
                 return self._json({"set": name, "how": bands.how(name),
+                                   "rows": bands.as_rows(name),
                                    "text": bands.as_text(name)})
             except ValueError as exc:
                 return self._json({"error": str(exc)}, 400)

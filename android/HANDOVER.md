@@ -9,7 +9,10 @@ the three modes he asked for on 2026-12-22, one seat each on the bottom bar:
 1. **View**: look, rate, colour, tag, cull, delete with undo.
 2. **Tools**: every tool the library has, as native forms: set up, check the
    list, apply, what happened. Tools that are an editor (flows, rename...) and
-   charts open on the server's own page inside the app, signed in.
+   charts open on the server's own page inside the app, signed in. The page is told
+   where it is (`GalleryManagerApp` in the browser's name, `IN_APP` in
+   `ui/PageScreen.kt`) and leaves out its bottom bar, Sign out and Quit; an
+   older server's page has them hidden by the app (`NO_BAR`).
 3. **Transfer**: an FTP server a camera sends to, with an inbox
    (`DCIM/Inbox`) that can be geotagged, checked for blur, rated and sent to a
    server; and a backup of the phone's own folders, by hand or hourly.
@@ -54,9 +57,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `320` |
-| `versionName` | `3.2.0` |
-| APK name | `PhotoManager-3.2.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.2.0.apk` |
+| `versionCode` | `330` |
+| `versionName` | `3.3.0` |
+| APK name | `PhotoManager-3.3.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.3.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -129,7 +132,8 @@ stars/colour/tag/untag/delete/undo), `/api/thumb`, `/api/file`, `/api/video`,
 4.1.0 `/api/upload` and `/api/upload/have` (`upload` in `can`), since 4.2.0 `/api/upload/still` (`still` in `can`), since
 4.4.0 `/api/upload/known` and `/api/positions` (`known` and `positions` in `can`). Answers are
 read as loose JSON (`data/Reading.kt`) — never strict classes — so a server
-that grows a field does not break the app. Ask `can`, never parse `release`.
+that grows a field does not break the app. Since 4.6.0 an option in `/api/tasks` may carry `to`, `pair` and
+`common` (a range and its usual values); without them its boxes are drawn one by one. Ask `can`, never parse `release`.
 
 `/api/tasks` also sends `settings_sections` since 4.5.0. An older server sends none, and
 its settings are then one section, "This library".

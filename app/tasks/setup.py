@@ -418,6 +418,7 @@ register(Task(
                     "one bracket set. 1 to 60, default 3. Increase it only "
                     "if your camera is slow between frames."),
         Number("bracket_min_set", "Smallest set (frames)", default=3, minimum=2, maximum=9,
+               to="bracket_max_set", pair="Set size (frames)",
                setting="bracket_min_set", group="Brackets", advanced=True,
                help="The fewest frames that count as a bracket set. 2 to 9, "
                     "default 3."),

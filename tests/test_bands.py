@@ -146,5 +146,49 @@ class WhatUsesThem(_Tmp):
         self.assertEqual(B.lens_range(Capture(path="x")), ("", ""))
 
 
+class AsRows(_Tmp):
+    """What the page's editor sends: rows, the last with no number."""
+
+    def test_a_set_goes_out_as_rows_and_comes_back_the_same(self):
+        for name in B.ORDER:
+            rows = B.as_rows(name)
+            self.assertEqual(rows[-1]["edge"], "", name)
+            B.save_rows(name, rows)
+            self.assertEqual(B.how(name), "built in",
+                             f"{name}: keeping what was there is not a change")
+
+    def test_the_last_row_takes_everything_whatever_number_it_carries(self):
+        B.save_rows("iso", [{"name": "low", "edge": "400"},
+                            {"name": "high", "edge": "7"}])
+        self.assertEqual(B.band(102400, "iso"), "high")
+        self.assertEqual(B.band(200, "iso"), "low")
+
+    def test_a_speed_is_a_fraction_and_a_comma_is_a_decimal_point(self):
+        B.save_rows("shutter", [{"name": "fast", "edge": "1/400"},
+                                {"name": "slow", "edge": "0,7"},
+                                {"name": "long", "edge": ""}])
+        self.assertEqual([r["edge"] for r in B.as_rows("shutter")],
+                         ["1/400", "0.7", ""], "0.7 of a second is not 1/1")
+        self.assertEqual(B.band(0.65, "shutter"), "slow")
+
+    def test_what_is_wrong_names_the_band_and_nothing_is_kept(self):
+        def rows(*pairs):
+            return [{"name": n, "edge": e} for n, e in pairs]
+        for said, bad in (
+                ("'mid' needs a number", rows(("low", "4"), ("mid", ""), ("top", ""))),
+                ("'mid': lots is not", rows(("low", "4"), ("mid", "lots"), ("top", ""))),
+                ("more than 4", rows(("low", "4"), ("mid", "4"), ("top", ""))),
+                ("more than 0", rows(("low", "0"), ("top", ""))),
+                ("not a number", rows(("low", "nan"), ("top", ""))),
+                ("band 2 has no name", rows(("low", "4"), (" ", ""))),
+                ("same name", rows(("low", "4"), ("low", ""))),
+                ("at least two", rows(("low", ""))),
+                ("list of rows", "low = 4"), ("list of rows", ["low"])):
+            with self.assertRaises(ValueError, msg=said) as caught:
+                B.save_rows("aperture", bad)
+            self.assertIn(said, str(caught.exception))
+        self.assertEqual(B.how("aperture"), "built in")
+
+
 if __name__ == "__main__":
     unittest.main()

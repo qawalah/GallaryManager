@@ -23,6 +23,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -288,6 +290,41 @@ class ScreensTest {
         until(15_000) { !vm.grid.value.loading && vm.grid.value.show == Show.UNRATED }
         assertTrue(vm.grid.value.total < all)
         assertTrue(vm.grid.value.items.all { it.stars == 0 })
+    }
+
+    /** A range is picked at each end from the values a camera has, or typed; the grid asks again by itself. */
+    @Test fun aRangeIsPickedFromTheFilter() {
+        page("Photos")
+        until(15_000) { vm.grid.value.items.isNotEmpty() }
+        ui.onNodeWithContentDescription("Filter").performClick()
+        ui.waitForIdle()
+        // Stars, focal length, aperture, ISO, shutter speed: five names, a From and a To under each.
+        for (name in listOf("Stars", "Focal length (mm)", "Aperture (f/)", "ISO", "Shutter speed"))
+            ui.onNodeWithText(name).assertExists()
+        ui.onAllNodesWithText("From")[3].performScrollTo().performClick()
+        ui.onNodeWithText("ISO 400").performScrollTo().performClick()
+        until(15_000) { vm.grid.value.ask["iso_from"] == "400" && !vm.grid.value.loading }
+        ui.onAllNodesWithText("To")[3].performScrollTo().performClick()
+        ui.onNodeWithText("Type a number").performScrollTo().performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("640")
+        until(15_000) { vm.grid.value.ask["iso_to"] == "640" && !vm.grid.value.loading }
+        vm.clearFilters()
+    }
+
+    /** The server says which boxes are the two ends of one range, and a tool's form draws them as one. */
+    @Test fun aToolsRangesAreDrawnAsPairs() {
+        vm.go(Mode.TOOLS)
+        until(15_000) { vm.tools.list.value.families.isNotEmpty() }
+        val search = vm.tools.list.value.families.flatMap { it.tools }.first { it.name == "search" }
+        assertEquals("iso_to", search.options.first { it.name == "iso_from" }.to)
+        ui.runOnUiThread { vm.tools.open("search") }
+        until(10_000) { vm.tools.run.value?.tool?.name == "search" }
+        ui.waitForIdle()
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Exposure"))
+        ui.onNodeWithText("Exposure").performClick()
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Shutter speed"))
+        ui.onNodeWithText("Aperture (f/)").assertExists()
+        ui.onAllNodesWithText("ISO from").assertCountEquals(0)
     }
 
     /** Every page there was before the three modes is still a press or two away. */

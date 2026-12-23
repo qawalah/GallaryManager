@@ -8,6 +8,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -102,6 +103,8 @@ class PicturesTest {
         ui.onNode(hasContentDescription(vm.grid.value.items[1].name)).performTouchInput { down(center); advanceEventTime(700); up() }
         ui.onNode(hasContentDescription(vm.grid.value.items[4].name)).performClick()
         shot("06-photos-picked"); vm.clearSelection()
+        ui.onNodeWithContentDescription("Filter").performClick(); shot("06-photos-filter")
+        ui.activity.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }; ui.waitForIdle()
         vm.go(Where.ALBUMS); until(20_000) { vm.albums.value.isNotEmpty() }; shot("07-albums")
         vm.go(Where.FOLDERS); until(20_000) { vm.inside.value.inside != null }; shot("08-folders")
         vm.go(Where.SEARCH); shot("09-search")

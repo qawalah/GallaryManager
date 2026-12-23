@@ -1310,12 +1310,12 @@ function group(g, fold, flat, open){
   if (!flat && (g.advanced || (!plain.length && extra.length && g.name)))
     return g.name
       ? `<details class="fold" data-g="${esc(g.name)}"><summary>${esc(g.name)}</summary>
-           <div>${g.options.map(control).join("")}</div></details>`
-      : moreFold(g.options.length, g.options.map(control).join(""), "");
+           <div>${controls(g.options)}</div></details>`
+      : moreFold(g.options.length, controls(g.options), "");
 
-  let body = plain.map(control).join("");
+  let body = controls(plain);
   if (extra.length)
-    body += moreFold(extra.length, extra.map(control).join(""),
+    body += moreFold(extra.length, controls(extra),
                      ' style="margin-bottom:4px"');
   if (!g.name) return body;
   /* A tab that says so starts each group folded. Search is twenty-two boxes
@@ -7096,65 +7096,6 @@ function camerasCard(p){
     </div>`;
 }
 
-/* ------------------------------------------------- where the brackets fall
-
-   A set of bands is a small table, and the honest way to edit a small table is
-   to show it as text. Refused whole or kept whole: half a table would put
-   photographs in the wrong bracket and the chart would still look reasonable,
-   which is the worst way to be wrong. */
-
-function bandsCard(p){
-  const sets = ((p.data || {}).sets) || [];
-  if (!sets.length) return "";
-  return `<div class="card"><b>Where the brackets fall</b>
-    <span class="note">- one band per line, written 'name = up to'</span>
-    <div class="bandsets" style="margin-top:10px">` + sets.map(one => `
-      <div class="bandset" data-set="${esc(one.set)}">
-        <h4>${esc(one.title)}</h4>
-        <div class="bandhow">${esc(one.unit)} \u00b7 <span class="bhow">${
-          one.how === "yours" ? "you set these" : "as this app comes"}</span></div>
-        <div class="note" style="margin-top:4px">${esc(one.about)}</div>
-        <textarea spellcheck="false" aria-label="${esc(one.title)} bands"
-          >${esc(one.text)}</textarea>
-        <div class="bandacts">
-          <button type="button" onclick="bandsSave('${quoted(one.set)}', this)"
-            >Keep these</button>
-          <button type="button" class="ghost"
-            onclick="bandsReset('${quoted(one.set)}', this)">Put the built-in ones back</button>
-          <span class="bandwhy"></span>
-        </div>
-      </div>`).join("") + `</div>
-    <div class="note" style="margin-top:10px">A value belongs to the first band
-      whose number it is under, so the numbers have to climb. The last line
-      catches everything above it, whichever number is against it. Shutter speeds
-      may be written as fractions.</div>
-    <div class="note">${esc(S.bandsNote)}</div>
-  </div>`;
-}
-
-async function bandsSend(set, box, body){
-  const why = box.closest(".bandset").querySelector(".bandwhy");
-  try{
-    const r = await fetch("api/bands", {method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(Object.assign({set: set}, body))});
-    const got = await r.json();
-    if (got.error){ why.className = "bandwhy"; why.textContent = got.error; return; }
-    const card = box.closest(".bandset");
-    card.querySelector("textarea").value = got.text;
-    card.querySelector(".bhow").textContent =
-      got.how === "yours" ? "you set these" : "as this app comes";
-    why.className = "bandwhy good";
-    why.textContent = S.bandsKept;
-  }catch(e){ why.className = "bandwhy"; why.textContent = "that did not reach the app"; }
-}
-
-function bandsSave(set, box){
-  bandsSend(set, box, {text: box.closest(".bandset").querySelector("textarea").value});
-}
-
-function bandsReset(set, box){ bandsSend(set, box, {reset: true}); }
-
 /* ------------------------------------------- the dashboard arrangements
 
    Named here, arranged on the Library itself - which is the only place you can
@@ -7331,6 +7272,7 @@ async function pickValues(dim, box, ev){
 async function startSearch(){
   drawSearchBar();
   searchPickers();
+  loadChoices().then(() => rangeYears(document.getElementById("form")));
   try{
     const got = await (await fetch("api/searches")).json();
     KEPTSEARCH = got.kept || [];
@@ -7357,7 +7299,7 @@ function searchFill(ask, lost){
     if (!el) continue;
     const value = (ask || {})[key];
     if (el.type === "checkbox") el.checked = !!value;
-    else el.value = value === undefined || value === null ? "" : String(value);
+    else el.value = rangeSay(key, value);
     el.dispatchEvent(new Event("input"));
     el.dispatchEvent(new Event("change"));
   }

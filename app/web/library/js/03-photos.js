@@ -110,6 +110,7 @@ function viewBy(how){
    "from:camera" means "the cameras in your library, as they spell themselves" -
    typing `DMC-GH5` into a library of GH4 files and concluding there is nothing
    there is a mistake nobody should be able to make twice. */
+/* Two ends of one range are drawn as one (30-ranges.js), as Search pairs them. */
 /* The same names Search gives the same facts (app/tasks/search.py), so a
    filter here and the field there are one thing. */
 const FILTERS = [
@@ -119,6 +120,8 @@ const FILTERS = [
   ["focal_to", "Focal length to (mm)", "number"],
   ["f_from", "Aperture from f/", "number"], ["f_to", "Aperture to f/", "number"],
   ["iso_from", "ISO from", "number"], ["iso_to", "ISO to", "number"],
+  ["slower_than", "Fastest shutter speed", "text"],
+  ["faster_than", "Slowest shutter speed", "text"],
   ["stars_from", "Stars from", "choice:,0,1,2,3,4,5"],
   ["stars_to", "Stars to", "choice:,0,1,2,3,4,5"],
   ["colour", "Colour label", "from:colour"],
@@ -191,20 +194,22 @@ function filterField(key, label, kind, now, attr){
       ? `<div class="fwrap"><label>${esc(label)}</label>${got}</div>`
       : `<label>${esc(label)}${got}</label>`;
   }
-  if (kind.startsWith("choice:")){
-    const opts = kind.slice(7).split(",");
-    /* A value set elsewhere that the menu does not offer - "taken,camera" from
-       a chart cell that is both - stays in it, rather than the menu showing
-       "any" and the next Show these dropping it. */
-    if (now && opts.indexOf(now) < 0) opts.push(now);
-    return `<label>${esc(label)}
-      <select data-${attr}="${esc(key)}">${opts.map(o =>
-        `<option value="${esc(o)}"${o === now ? " selected" : ""}
-          >${o ? esc((CHOICE_WORDS[key] || {})[o] || o) : "any"}</option>`).join("")}</select></label>`;
-  }
+  if (kind.startsWith("choice:"))
+    return `<label>${esc(label)}${filterSelect(key, label, kind, now, attr)}</label>`;
   return `<label>${esc(label)}
     <input data-${attr}="${esc(key)}" type="${kind === "date" ? "date"
       : kind === "number" ? "number" : "text"}" value="${esc(now)}"></label>`;
+}
+
+function filterSelect(key, label, kind, now, attr){
+  const opts = kind.slice(7).split(",");
+  /* A value set elsewhere that the menu does not offer - "taken,camera" from
+     a chart cell that is both - stays in it, rather than the menu showing
+     "any" and the next Show these dropping it. */
+  if (now && opts.indexOf(now) < 0) opts.push(now);
+  return `<select data-${attr}="${esc(key)}" aria-label="${esc(label)}">${opts.map(o =>
+      `<option value="${esc(o)}"${o === now ? " selected" : ""}
+        >${o ? esc((CHOICE_WORDS[key] || {})[o] || o) : "any"}</option>`).join("")}</select>`;
 }
 
 function anyFilter(){ return filterCount() > 0; }
@@ -248,8 +253,7 @@ async function filterPanel(){
     <span class="note"> - the same criteria Search uses, offering what your
       library really holds</span>
     <div class="note" id="photosreads">${esc(READS_INDEX)}</div>
-    <div class="filtgrid">${FILTERS.map(([key, label, kind]) =>
-      filterField(key, label, kind, FILTER[key], "f")).join("")}</div>
+    <div class="filtgrid">${filterGrid(FILTER, "f")}</div>
     <div class="act" style="margin-top:12px">
       <button onclick="applyFilters()">Show these</button>
       <button class="ghost" onclick="clearFilters()">Clear</button>
@@ -257,6 +261,7 @@ async function filterPanel(){
       <button class="ghost" id="searchinstead" onclick="searchInstead()"
         >${icon("find")} Search a folder instead</button>
     </div></div>`;
+  rangeYears(box);
   box.querySelectorAll("input,select").forEach(el =>
     el.addEventListener("keydown", e => { if (e.key === "Enter") applyFilters(); }));
 }

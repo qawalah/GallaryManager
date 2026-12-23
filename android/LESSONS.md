@@ -58,3 +58,6 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   the ones nobody saw. Count what fits on a small phone. (2026-12-23) → DevStore
 - **Read the look before the first frame.** A store that answers a moment later flashes the wrong theme at every
   start; a small `SharedPreferences` file does not. (2026-12-23) → DevStore
+- **A web page shown inside an app has to be told so.** The server's page saw a narrow screen, took itself for a phone's
+  browser and drew its own bottom bar over the app's, with a cross that would have stopped the phone's own server. Before
+  hiding anything, find what it was the only way to: the bar's "More" was the only menu. (2026-12-23) → DevStore

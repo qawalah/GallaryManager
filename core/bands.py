@@ -18,7 +18,10 @@ nothing to say. A table that does not pass is refused with the reason, and the
 old one stays; a half-saved bracketing would quietly mis-sort a library and the
 charts would still look fine.
 
-Written as text, one band per line, `name = up to`:
+On the page a set is rows: a name, and the number the band goes up to. The last
+row has no number, because it takes everything above the row before it.
+
+The command line's own form is text, one band per line, `name = up to`:
 
     f/1.4 and wider = 1.5
     f/1.8           = 2.0
@@ -33,6 +36,7 @@ typed in.
 from __future__ import annotations
 
 import json
+import math
 import re
 
 from . import settings as S
@@ -86,15 +90,21 @@ _FRACTION = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*$")
 
 
 def _number(text: str) -> float:
-    """A band edge, written as a number or as a fraction like 1/400."""
-    text = str(text).strip()
+    """A band edge, written as a number or as a fraction like 1/400.
+
+    A comma is a decimal point: that is the key a phone's number pad has in half
+    of the world."""
+    text = str(text).strip().replace(",", ".")
     hit = _FRACTION.match(text)
     if hit:
         under = float(hit.group(2))
         if under == 0:
             raise ValueError("a fraction cannot be over zero")
         return float(hit.group(1)) / under
-    return float(text)
+    value = float(text)
+    if not math.isfinite(value):          # "nan" climbs over nothing and under nothing
+        raise ValueError("not a number")
+    return value
 
 
 def _clean(table) -> list:
@@ -146,12 +156,28 @@ def as_text(name: str, mine: dict | None = None) -> str:
     return "\n".join(lines)
 
 
+def as_rows(name: str, mine: dict | None = None) -> list:
+    """The set for the page's editor: [{name, edge}], the last with no edge.
+
+    The last band takes everything above the one before it, whatever number is
+    kept against it, so a number there is a box that does nothing.
+    """
+    rows = [{"name": label, "edge": _say(name, top)}
+            for label, top in table(name, mine)]
+    if rows:
+        rows[-1]["edge"] = ""
+    return rows
+
+
 def _say(name: str, top: float) -> str:
     if top >= 1e9:
         return "1e9"
     if name == "shutter" and 0 < top < 1:
-        return f"1/{round(1 / top):g}"
-    return f"{top:g}"
+        # Only where it is one: 0.7 of a second came back as 1/1.
+        under = round(1 / top)
+        if abs(1 / under - top) < 1e-6:
+            return f"1/{under}"
+    return f"{top:.10g}"
 
 
 def parse(name: str, text: str) -> list:
@@ -182,11 +208,59 @@ def parse(name: str, text: str) -> list:
             raise ValueError(f"line {n}: '{label}' has to come after "
                              f"'{out[-1][0]}', so its edge has to be bigger")
         out.append((label, edge))
+    return _whole(out)
+
+
+def _whole(out: list) -> list:
     if len(out) < 2:
         raise ValueError("a set of bands needs at least two of them")
     if len({label for label, _ in out}) != len(out):
         raise ValueError("two bands with the same name would count as one")
     return out
+
+
+def from_rows(name: str, rows) -> list:
+    """The editor's rows as a table, or ValueError naming the band that is wrong.
+
+    The last row is the one with everything above in it, so its number is never
+    read. It gets the built-in set's own last edge, so that a set put back by
+    hand is the built-in one again and not "yours".
+    """
+    if name not in BUILTIN:
+        raise ValueError("no such set of bands")
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise ValueError("a set of bands is a list of rows")
+    out = []
+    for n, row in enumerate(rows, 1):
+        label = re.sub(r"\s+", " ", str(row.get("name") or "")).strip()
+        if not label:
+            raise ValueError(f"band {n} has no name")
+        if len(label) > 40:
+            raise ValueError(f"'{label[:20]}...' is too long: 40 letters at most")
+        if n == len(rows):
+            top = BUILTIN[name][-1][1]
+            out.append((label, top if not out or top > out[-1][1] else 1e9))
+            break
+        said = str(row.get("edge") or "").strip()
+        if not said:
+            raise ValueError(f"'{label}' needs a number to go up to")
+        try:
+            edge = _number(said)
+        except ValueError:
+            raise ValueError(f"'{label}': {said} is not a number") from None
+        if edge <= 0:
+            raise ValueError(f"'{label}' has to go up to more than 0")
+        if out and edge <= out[-1][1]:
+            raise ValueError(f"'{label}' has to go up to more than "
+                             f"{_say(name, out[-1][1])}, where "
+                             f"'{out[-1][0]}' ends")
+        out.append((label, edge))
+    return _whole(out)
+
+
+def save_rows(name: str, rows) -> list:
+    """Replace one set with the editor's rows."""
+    return _keep(name, from_rows(name, rows))
 
 
 def save(name: str, text: str) -> list:
@@ -198,7 +272,11 @@ def save(name: str, text: str) -> list:
         mine.pop(name, None)
         S.save({SAVED: json.dumps(mine)})
         return table(name)
-    made = parse(name, text)
+    return _keep(name, parse(name, text))
+
+
+def _keep(name: str, made: list) -> list:
+    mine = saved()
     if made == [tuple(r) for r in BUILTIN[name]]:
         mine.pop(name, None)          # the same as built in is not "yours"
     else:

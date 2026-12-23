@@ -38,6 +38,8 @@ two share the typeface and the five colours of the groups of tools.
 - **A group's colour is the server's** (`tone` in `/api/tasks`): on its box, and
   across the top of a tool that came out of it. Nothing else uses those colours.
 - **Drop-downs for every choice** (`Pick`). No chips, pills or segmented rows.
+- **A range is one name with From and To side by side** (`Between`), each a drop-down of
+  usual values with "Type a number" at its end. Never two boxes with names of their own.
 - **Panels are flat**, told from the table by tone. Corners are 4 (keys), 6
   (panels, slides) and 8 dp (the large slide). No shadows, no side stripes.
 - **Figures are large and light, titles heavy and a little wide**, what is read

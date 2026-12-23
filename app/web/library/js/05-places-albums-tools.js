@@ -211,8 +211,7 @@ async function albumMake(ask, was){
     <label class="albumname">Call it
       <input id="albumname" type="text" value="${esc(was || "")}"
         placeholder="The wide ones from Spain" autocomplete="off"></label>
-    <div class="filtgrid" id="albumasks">${FILTERS.map(([key, label, kind]) =>
-      filterField(key, label, kind, ask[key], "a")).join("")}</div>
+    <div class="filtgrid" id="albumasks">${filterGrid(ask, "a")}</div>
     <div class="note" id="albumsays" style="margin-top:10px">${esc(S.albumUnset)}</div>
     <div class="act" style="margin-top:12px">
       <button onclick="albumKeep('${quoted(was || "")}')">${
@@ -220,6 +219,7 @@ async function albumMake(ask, was){
       <button class="ghost" onclick="albumTry()">How many is that?</button>
       <button class="ghost" onclick="albumMake()">Cancel</button>
     </div></div>`;
+  rangeYears(box);
   if (was) albumTry();
 }
 

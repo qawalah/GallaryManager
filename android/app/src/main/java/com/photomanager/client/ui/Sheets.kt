@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -150,9 +151,9 @@ fun FilterSheet(model: AppViewModel, onDismiss: () -> Unit) {
             }
             Pick("Show", grid.show.words, Show.entries.map { it.words to it },
                  modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) { model.setShow(it) }
-            Pick("Stars", ask["stars_from"]?.let { "$it and up" } ?: "Any",
-                 listOf("Any" to "") + (1..5).map { "$it and up" to it.toString() },
-                 modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) { model.setFilter("stars_from", it) }
+            Box(Modifier.padding(vertical = 6.dp)) {
+                ShotRanges(ask, settle = true, shot = false) { key, v -> model.setFilter(key, v) }
+            }
             One("Camera", "camera", choices["camera"].orEmpty())
             One("Lens", "lens", choices["lens"].orEmpty())
             One("Tag", "tags", choices["tags"].orEmpty())
@@ -173,6 +174,7 @@ fun FilterSheet(model: AppViewModel, onDismiss: () -> Unit) {
                     model.setFilters(next)
                 }
             }
+            Box(Modifier.padding(top = 12.dp)) { ShotRanges(ask, settle = true, stars = false) { key, v -> model.setFilter(key, v) } }
             Line("${grid.total} match.", Modifier.padding(vertical = 10.dp))
         }
     }

@@ -688,6 +688,28 @@ def _number(value, key: str) -> float:
                       f"write 250, 2.8, or 1/250 for a shutter speed")
 INTS = {"iso_from", "iso_to", "stars_from", "stars_to"}
 
+# The two ends of each range, lower first. A shutter range runs from the fastest
+# speed to the slowest, which in seconds is the same way up as the others.
+RANGES = (("focal_from", "focal_to"), ("f_from", "f_to"), ("iso_from", "iso_to"),
+          ("slower_than", "faster_than"), ("stars_from", "stars_to"))
+
+# The values worth offering beside each end, as a camera or a lens marks them.
+# One list for the page, the tool's form and the phone, so they cannot differ.
+COMMON = {
+    "focal": tuple((f"{n}", f"{n} mm") for n in
+                   (14, 18, 24, 28, 35, 50, 70, 85, 105, 135, 200, 300, 400, 600)),
+    "aperture": tuple((f"{n:g}", f"f/{n:g}") for n in
+                      (1.2, 1.4, 1.8, 2, 2.8, 4, 5.6, 8, 11, 16, 22)),
+    "iso": tuple((f"{n}", f"ISO {n}") for n in
+                 (100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600)),
+    "shutter": tuple((s, s if "/" in s else f"{s} s") for s in
+                     ("1/8000", "1/4000", "1/2000", "1/1000", "1/500", "1/250",
+                      "1/125", "1/60", "1/30", "1/15", "1/8", "1/4", "1/2",
+                      "1", "2", "5", "10", "30")),
+    "stars": tuple((f"{n}", "No stars" if not n else
+                    f"{n} star{'' if n == 1 else 's'}") for n in range(6)),
+}
+
 
 def from_dict(data: dict) -> Ask:
     """An Ask from whatever a form or a saved search hands over.
@@ -739,7 +761,16 @@ def from_dict(data: dict) -> Ask:
         n = getattr(ask, name)
         if n is not None and not 0 <= n <= 5:
             raise Refused(f"{name.replace('_', ' ')}: {n} - stars go from 0 to 5")
-    for name in ("since", "until"):
-        day = _day(getattr(ask, name), last=name == "until")
-        setattr(ask, name, day.isoformat() if day else "")
+    # A range typed the wrong way round is still that range. It used to be asked
+    # as written, and "from 800 to 100" found nothing without a word of why.
+    for low, high in RANGES:
+        a, b = getattr(ask, low), getattr(ask, high)
+        if a is not None and b is not None and a > b:
+            setattr(ask, low, b)
+            setattr(ask, high, a)
+    first, last = _day(ask.since), _day(ask.until, last=True)
+    if first and last and first > last:
+        first, last = _day(ask.until), _day(ask.since, last=True)
+    ask.since = first.isoformat() if first else ""
+    ask.until = last.isoformat() if last else ""
     return ask
