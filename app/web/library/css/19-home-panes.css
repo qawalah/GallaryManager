@@ -1,0 +1,22 @@
+/* Edit Home, and the two panes that can be put away (library/js/29-home-panes.js). */
+.homeedit{margin:0 0 24px;max-width:620px}
+.homeparts{margin:12px 0 4px;border-top:1px solid var(--line)}
+.homepart{display:flex;align-items:center;gap:4px;min-height:44px;border-bottom:1px solid var(--line)}
+.homepart label{flex:1;display:flex;align-items:center;gap:12px;margin:0;padding:10px 0;
+  min-width:0;font-weight:600;cursor:pointer}
+.homepart input{width:20px;height:20px;margin:0;flex:none}
+.homepart button{margin:0;min-height:36px}
+/* Icons with no word, like the one that reads the page again. */
+#paneleft,#paneright{padding:6px 9px}
+#paneleft svg,#paneright svg{width:18px;height:18px}
+#paneleft svg{transform:scaleX(-1)}
+#paneleft[aria-expanded="false"] svg,#paneright[aria-expanded="false"] svg{opacity:.5}
+@media (min-width:861px){
+  body.norail.shell #rail{display:none}
+  section.withside.noside > #toolside{display:none}
+  body.shell main > section.withside.noside{display:block}
+}
+@media (max-width:860px){
+  #paneleft,#paneright{display:none}
+  .homepart button{min-height:44px}
+}

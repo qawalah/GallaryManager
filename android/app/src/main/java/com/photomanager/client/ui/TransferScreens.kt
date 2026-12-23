@@ -74,8 +74,11 @@ fun TransferScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val lens by animateFloatAsState(if (r.on) 0.86f else 0.3f, tween(500, easing = Settle), label = "lens")
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Transfer", style = MaterialTheme.typography.headlineLarge,
-             modifier = Modifier.padding(top = 18.dp, bottom = 6.dp).semantics { heading() })
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Transfer", style = MaterialTheme.typography.headlineLarge,
+                 modifier = Modifier.weight(1f).semantics { heading() })
+            SignKey(Ico.Settings, "Settings", Modifier.offset(x = 12.dp)) { model.go(Where.SETTINGS) }
+        }
         Way("Camera", if (r.on) "Receiving  ·  ${r.count} so far" else "Receive photos over Wi-Fi as they are taken",
             counts[What.INBOX], "in the inbox", { Art(Thing.CAMERA, it, open = lens) }) { model.go(Where.CAMERA) }
         Way("Card or USB camera",
@@ -135,7 +138,7 @@ internal fun Sure(title: String, text: String, yes: String, onDismiss: () -> Uni
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 
 @Composable
-private fun Head(title: String, onBack: () -> Unit) = Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun Head(title: String, onBack: () -> Unit) = Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     SignKey(Ico.Back, "Back", Modifier.offset(x = (-12).dp), onClick = onBack)
     Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.offset(x = (-8).dp).semantics { heading() })
 }
@@ -167,7 +170,7 @@ private fun Folded(title: String, now: String, content: @Composable () -> Unit) 
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) = Panel(Modifier.fillMaxWidth()) {
+internal fun Section(title: String, content: @Composable () -> Unit) = Panel(Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleLarge)
         content()
@@ -230,7 +233,7 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         Section("Inbox") {
             Line(waiting(inbox, "in the inbox").ifBlank { "Nothing in the inbox yet." })
             if (inbox.shots > 0) {
-                MainKey(onClick = { model.seeInbox() }) { Text("See and rate them") }
+                SideKey(onClick = { model.seeInbox() }) { Text("See and rate them") }
                 SideKey(onClick = { model.onInbox("geotag", mapOf(
                     // This phone's track first, then its own photos of the same hour.
                     "phone" to Storage.camera.path.takeIf { Storage.camera.isDirectory }.orEmpty())) }) {
@@ -463,7 +466,7 @@ private fun OnServer(model: AppViewModel, set: TransferSettings) {
     if (set.inboxInto.isBlank()) return
     Section("Then, on $name") {
         Line("On everything in ${set.inboxInto}. You see the list before anything is changed.")
-        MainKey(onClick = { model.seeSent() }) { Text("See and rate them") }
+        SideKey(onClick = { model.seeSent() }) { Text("See and rate them") }
         for ((tool, words) in listOf("geotag" to "Add locations", "blur" to "Find blurry photos", "duplicates" to "Find duplicates",
                                      "cull" to "Cull by rating", "bydate" to "Sort into folders"))
             SideKey(onClick = { model.onSent(tool) }) { Text(words) }

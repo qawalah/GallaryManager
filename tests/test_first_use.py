@@ -410,7 +410,7 @@ class OnThePage(unittest.TestCase):
             pg.evaluate("() => show('setup')")
             pg.wait_for_selector("#o_library", timeout=10000)
             self.assertTrue(pg.is_visible("#o_library"))
-            self.assertFalse(pg.is_visible("#o_server_name"))
+            self.assertFalse(pg.is_visible("#o_bracket_gap"))
         self.page(work, phone=True)
 
 

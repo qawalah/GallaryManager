@@ -38,6 +38,7 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val status by model.status.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val server by model.server.collectAsStateWithLifecycle()
+    val kept by model.prefs.now.collectAsStateWithLifecycle()
 
     Column(modifier.fillMaxSize()) {
 
@@ -88,7 +89,7 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         }
 
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(112.dp),
+            columns = GridCells.Adaptive((kept.tiles.dp + 8).dp),
             contentPadding = PaddingValues(bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),

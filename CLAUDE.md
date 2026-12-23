@@ -23,7 +23,7 @@ same code serves both.
   `%LOCALAPPDATA%\PhotoManager`, not other projects. If a task seems to need
   another folder, stop and ask.
 - **Never point the app at real photos.** Use `tests/fixtures/` or build the
-  sample library (`demo` task, *Setup > Sample library*) in a temp folder.
+  sample library (`demo` task, *Settings > Sample library*) in a temp folder.
   Every task with `--apply` moves, renames or rewrites real files.
 - **Tests are the spec.** Add or adjust a test with every behaviour change.
   Never skip, weaken or delete a test to get green.
@@ -68,7 +68,7 @@ core/            photo logic: files, EXIF (JPEG and HEIC), XMP sidecars, GPS, th
                  local wording edits (wording.py, applied in Task.describe)
 app/registry.py  Task / Option / Plan / Result: how a feature declares itself
 app/fence.py     which folders may be touched: ALLOWED_ROOTS, or Setup's
-app/tasks/       one module per feature (52); __init__.py imports them all
+app/tasks/       one module per feature (53); __init__.py imports them all
 app/server.py    HTTP server and JSON API, background jobs, automation and
                  index loops, login
 app/cli.py       python -m app.cli <task> [--opt ...] [--apply]
@@ -84,8 +84,8 @@ app/pagetext.py  the page's own strings and the Guide as Wording keys
                  (page.*, guide.*), put into the page as it is served
 app/icons.py     generated app icons (tools/make_icon.py)
 app/web/         everything the browser runs (next section)
-core/families.py every feature under one of five headings; a test fails if
-                 one is missing
+core/families.py every feature under one of seven headings, and Settings in
+                 its sections (SECTIONS); a test fails if one is missing
 nas/             Synology container: docker-compose.yml, start.sh, run.py,
                  README.md (install guide)
 windows/         PC program: PhotoManager.pyw, tray.py, Install/Stop/
@@ -101,7 +101,7 @@ tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,
                  merge_wording.py (an exported wording.json into app/tasks),
                  audit_results.py (audit runs as data; compares two)
-tests/           about 3,160 unittest tests in 112 modules; fixtures/ committed
+tests/           about 3,160 unittest tests in 113 modules; fixtures/ committed
 docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned),
                  AUDIT.md (the December 2026 baseline: bugs by id, first-time
                  user, leaner suggestions), audit/ (its reports, results as
@@ -171,7 +171,7 @@ page/style.css      the features' stylesheet; the 4.0 tokens at its top
                     --t-fast/mid/slow motion) are the only place those live
 page/script.js      the features' script: one global scope, no modules
 page/strings.json   every string the script shows that is not a tool's
-                    (S.name, say("name", {n})); edited on Setup > Wording
+                    (S.name, say("name", {n})); edited on Settings > Wording
 page/strings.js     reads it into S, with the Wording edits on top
 page/icons.svg      the <svg><defs> sprite; library icons are added before
                     its closing </defs></svg>
@@ -204,6 +204,11 @@ login.html (standalone)
   tour of the sample: its steps are the table `TOURSTEPS`, each needing the one
   before it, and `tests/test_tour.py` goes through all of them. `Task.opens_with` fills the
   page's form only, never a flow or the command line.
+- Settings is a screen, `library/js/28-settings.js`: what this browser keeps
+  (`pm-*` in `localStorage`, listed in `KEPTHERE`) and the server's settings in
+  the sections of `core/families.SECTIONS`. A setting of the program goes in
+  `app/tasks/appsettings.py`; Setup is about the library alone. What Home shows
+  (`HOMEPARTS`) and the two panes that fold away are `29-home-panes.js`.
 - Lists of tools shown to the user (menus, selection bar, Tools cards) are
   built from the registry (`/api/tasks`), not written by hand.
 - Going somewhere is `goScreen` / `show` / `openPhotos`, each of which is one
@@ -251,7 +256,7 @@ page, the command line and every flow step),
 `PM_HOSTS` (extra names a no-password app answers POSTs under, commas),
 `PM_TRUSTED_PROXY` (proxy addresses whose `X-Forwarded-For` is believed),
 `PM_DESKTOP=1` (set by the Windows launcher), `PM_DEVELOPER=1` (shows
-Setup > Wording, like Setup's developer switch), `DETAIL_LINES` (CLI detail
+Settings > Wording, like the developer switch in App settings), `DETAIL_LINES` (CLI detail
 rows, 20). NAS container only: `PM_USER` (`uid:gid` or `root`), `PM_PILLOW=skip`.
 
 Optional: Pillow (previews, thumbnails, sample library, many tests),
@@ -276,7 +281,7 @@ before treating them as a regression.
   capitals for emphasis, no sentence over 25 words, no word the glossary
   replaced (photograph, clip, task, keyword...); a number's label or help
   names its unit. The rules are data in `core/wording.py`.
-  To rewrite a lot of text, edit it on Setup > Wording (developer switch),
+  To rewrite a lot of text, edit it on Settings > Wording (developer switch),
   download wording.json and merge it with `tools/merge_wording.py`.
   A string the script shows goes in `app/web/page/strings.json` and is read
   as `S.name` or `say("name", {n})`, never written inline; a test fails a

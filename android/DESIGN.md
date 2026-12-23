@@ -10,7 +10,7 @@ It keeps the family traits of the owner's other apps (calm greys, one signal
 colour, drawn line icons, large light figures, flat objects drawn from plain
 shapes) and takes nothing from them: every object here belongs to photography.
 The web page has its own look ("the catalogue", `/DESIGN.md` at the root). The
-two share the typeface and the colours of the five groups of tools.
+two share the typeface and the five colours of the groups of tools.
 
 ## Where it is
 
@@ -24,6 +24,11 @@ two share the typeface and the colours of the five groups of tools.
 | `res/font/archivo.ttf` | Archivo, variable in weight and width (SIL OFL, `assets/licenses/Archivo-OFL.txt`, in the APK too) |
 
 ## Rules
+
+- **Day or night is the phone's, unless Settings says otherwise** (3.2.0). It is
+  read before the first frame, so nothing flashes white.
+- **All the pages across the top fit an ordinary phone.** With six in large type, Search and Files lay past the
+  edge and nothing said so. What is wanted everywhere is a key beside the name.
 
 - **The pencil is the only red-orange, and it only marks**: where you are (the
   line under a page's name, the seat that is on), what is picked (a loop), what
@@ -40,7 +45,7 @@ two share the typeface and the colours of the five groups of tools.
 - **An object is drawn where it says something**: which box, which machine,
   which way photos come in, what an empty page would hold. It is drawn in code
   (`Thing`, on a 100 by 100 board), so it is sharp at any size and follows the
-  theme. A new group of tools gets the archive box until `thingFor` knows it.
+  theme. Stars & tags is a print marked in pencil, Cull a contact sheet. A new group of tools gets the archive box until `thingFor` knows it.
 - **A graphic tells the truth.** The iris is open as far as the f-number says,
   the camera's lens opens while it is receiving, a lit frame is work done.
 - **Motion is 180 to 600 ms, fast to leave and slow to settle** (`Settle`). The

@@ -514,8 +514,8 @@ class InABrowser(unittest.TestCase):
             pg.wait_for_selector("#cats", timeout=15000)
             seen_tools = pg.eval_on_selector_all("#stage button[data-t]",
                                                  "es => es.map(e => e.dataset.t)")
-            # Settings is a group of its own now - its own page, like the other
-            # groups - so that is where the settings features are.
+            # Settings is a screen of its own, so that is where the settings
+            # features are.
             pg.evaluate("() => goScreen('tools', {fam: 'settings'})")
             pg.wait_for_selector("#cats", timeout=15000)
             reachable = pg.evaluate("""
@@ -626,12 +626,12 @@ class InABrowser(unittest.TestCase):
             side = pg.eval_on_selector("#toolside", "e => e.getBoundingClientRect().toJSON()")
             self.assertGreaterEqual(side["left"], form["right"])
             # pressing another tool in it opens that one, and lights it
-            pg.click('#toolside .siderow[data-t="import-places"]')
+            pg.click('#toolside .siderow[data-t="unpair"]')
             pg.wait_for_timeout(300)
-            self.assertEqual(pg.evaluate("() => CURRENT.name"), "import-places")
+            self.assertEqual(pg.evaluate("() => CURRENT.name"), "unpair")
             self.assertEqual(pg.eval_on_selector_all(
                 "#toolside .siderow.on", "e => e.map(b => b.dataset.t)"),
-                ["import-places"])
+                ["unpair"])
             # its heading opens the group on All tools
             pg.click("#toolside .sidehead")
             pg.wait_for_selector("#cats.one", timeout=10000)
@@ -639,8 +639,8 @@ class InABrowser(unittest.TestCase):
         self.page(work)
 
     def test_the_list_follows_the_arrangement_made_on_all_tools(self):
-        """Move a tool from Review to Metadata on All tools, and a Metadata
-        tool's list has it while a Review tool's list does not."""
+        """Move a tool from Cull to Time & place on All tools, and a Time &
+        place tool's list has it while a Cull tool's list does not."""
         def work(pg):
             try:
                 pg.evaluate("""async () => {
@@ -666,7 +666,7 @@ class InABrowser(unittest.TestCase):
                 self.assertIn("thin", listed)
                 self.open_tab(pg, "blur")
                 pg.wait_for_timeout(300)
-                self.assertIn("Metadata", pg.eval_on_selector(
+                self.assertIn("Time & place", pg.eval_on_selector(
                     "#toolside .sidehead", "e => e.innerText"))
             finally:
                 pg.evaluate("""async () => { await fetch('api/toolgroups', {
@@ -947,10 +947,11 @@ class InABrowser(unittest.TestCase):
             self.assertRegex(said, r"indexed|Reading|library")
         self.phone(work)
 
-    def test_the_rail_carries_the_notice_switch_and_nothing_that_went(self):
+    def test_the_rail_carries_nothing_that_went_and_settings_has_the_switch(self):
         """The 2.x sidebar went, and with it three things moved to the rail.
         Two of those went in turn, by request, in 3.12.0: the features you
-        opened lately, and Install as an app. The notice switch stays."""
+        opened lately, and Install as an app. The notice switch went to the
+        Settings screen in 4.5.0, with the rest of what this browser keeps."""
         def work(pg):
             pg.wait_for_selector("#rail .railrow", timeout=20000)
             self.assertIsNone(pg.query_selector("#nav"))
@@ -963,9 +964,11 @@ class InABrowser(unittest.TestCase):
                 "#rail .railrow.lately", "e => e.length"), 0)
             self.assertIsNone(pg.evaluate("() => localStorage.getItem('pm-recent')"),
                               "something still notes what was opened")
-            self.assertTrue(pg.query_selector("#railfoot #noticeon"))
+            self.assertIsNone(pg.query_selector("#railfoot #noticeon"))
             self.assertIsNone(pg.query_selector("#installapp"))
             self.assertNotIn("Install as an app", pg.text_content("#rail"))
+            pg.click('#rail [data-fam="settings"]')
+            pg.wait_for_selector("#noticeon", timeout=10000)
         self.page(work)
         self.page(work)
 
@@ -1648,17 +1651,16 @@ class InABrowser(unittest.TestCase):
             os.environ["PM_DESKTOP"] = was
 
     def _nas_tools_seen(self, pg):
-        """Every place the page offers a tool: the Settings rail group, the
-        Tools screen, the Settings card on it, and the list beside Setup."""
+        """Every place the page offers a setting: the Settings screen, whose
+        list the rail held until 4.5.0, and the list beside Setup."""
         pg.evaluate("() => openFeature('setup')")
         pg.wait_for_selector("#toolside .siderow", timeout=10000)
         tabs = pg.eval_on_selector("#toolside", "e => e.innerText")
-        pg.evaluate("() => { RAILFAM = 'settings'; drawRail(); }")
         rail = pg.evaluate("() => [...document.querySelectorAll("
-                           "'.railrow[data-t], .railrow[data-g]')]"
+                           "'#rail .railrow[data-t], #toolside .siderow')]"
                            ".map(b => b.dataset.t)")
         note = pg.evaluate("() => !!document.getElementById('nasonly')")
-        # The Settings card of the Tools screen, where these two live.
+        # The Settings screen, by the address it had as a group of tools.
         pg.evaluate("() => goScreen('tools', {fam: 'settings'})")
         pg.wait_for_selector("#stage [data-t='setup']", timeout=15000)
         tools = pg.evaluate("() => [...document.querySelectorAll("
@@ -1846,6 +1848,8 @@ class InABrowser(unittest.TestCase):
             pg.evaluate(f"() => fmToggle(0, {one!r}, true)")
             # the tool beside it, the way a person reaches it - not back out to
             # the feature and in again, which re-opens the manager at the library
+            # (its list starts away in File explorer, which wants the width)
+            pg.click("#paneright")
             pg.click('#toolside .siderow span:text-is("Power rename")')
             pg.wait_for_selector(".rnbox", timeout=15000)
             self.assertEqual(pg.eval_on_selector_all(
@@ -3524,8 +3528,8 @@ class InABrowser(unittest.TestCase):
                              "the album promised a different number")
         self.page(work)
 
-    def test_the_tools_are_five_cards_and_automation_on_its_own(self):
-        """Automation is not one of the five. It does not do anything to a
+    def test_the_tools_are_seven_cards_and_automation_on_its_own(self):
+        """Automation is not one of the seven. It does not do anything to a
         photograph - it runs the things that do - and filing it under Maintain
         made it look like a housekeeping chore."""
         def work(pg):
@@ -3533,8 +3537,9 @@ class InABrowser(unittest.TestCase):
             pg.wait_for_selector("#cats .cat", timeout=15000)
             cards = pg.eval_on_selector_all("#cats .cat h3",
                                             "e => e.map(x => x.textContent)")
-            self.assertEqual(cards, ["Organize", "Metadata", "Review",
-                                     "Develop", "Maintain", "Automation"])
+            self.assertEqual(cards, ["Organize", "Time & place", "Stars & tags",
+                                     "Cull", "Develop", "Overview", "Maintain",
+                                     "Automation"])
             pg.click('#stage button[data-t="cull"]')
             pg.wait_for_timeout(400)
             self.assertEqual(pg.evaluate("() => CURRENT.name"), "cull")
@@ -4404,8 +4409,8 @@ class InABrowser(unittest.TestCase):
     def test_the_nas_tools_are_one_line(self):
         """Reindex and Permissions only mean something on a NAS, so they sit
         behind one NAS line beside Setup, with their own two under it while
-        you are in one - and the rail and the Settings card list that one line
-        rather than the two."""
+        you are in one - and the Settings screen lists that one line rather than
+        the two."""
         def work(pg):
             pg.evaluate("() => openFeature('setup')")
             pg.wait_for_selector("#toolside .siderow", timeout=10000)
@@ -4414,7 +4419,8 @@ class InABrowser(unittest.TestCase):
             self.assertIn("NAS", row)
             self.assertNotIn("Reindex", row)
             self.assertNotIn("Permissions", row)
-            self.assertFalse(pg.query_selector("#toolside .siderow.sub"))
+            # What is under Setup here is its own headings, not tools.
+            self.assertFalse(pg.query_selector("#toolside .siderow.sub[data-t]"))
             pg.click('#toolside .siderow[data-g="nas"]')
             pg.wait_for_selector("#toolside .siderow.sub", timeout=10000)
             self.assertEqual(pg.evaluate("() => CURRENT.name"), "reindex")
@@ -4428,11 +4434,12 @@ class InABrowser(unittest.TestCase):
             lit = pg.eval_on_selector_all("#toolside .siderow.on:not(.sub)",
                                           "es => es.map(e => e.textContent.trim())")
             self.assertEqual(lit, ["NAS"])
-            pg.evaluate("() => { RAILFAM = 'settings'; drawRail(); }")
-            rail = pg.eval_on_selector_all('#rail .railkids button',
-                                           "es => es.map(e => e.textContent.trim())")
-            self.assertIn("NAS", rail)
-            self.assertNotIn("Permissions", rail)
+            pg.evaluate("() => goScreen('settings')")
+            pg.wait_for_selector("#cats .cat", timeout=10000)
+            listed = pg.eval_on_selector_all("#cats .list .ftext b",
+                                             "es => es.map(e => e.textContent.trim())")
+            self.assertIn("NAS", listed)
+            self.assertNotIn("Permissions", listed)
         self.page(work)
 
     def test_the_guide_lights_the_feature_in_the_rail(self):
@@ -4461,10 +4468,11 @@ class InABrowser(unittest.TestCase):
             pg.evaluate("() => goScreen('home')")
             pg.wait_for_timeout(600)
             hit = pg.query_selector('#rail [data-fam="settings"]')
-            self.assertTrue(hit, "no Settings group in the rail")
+            self.assertTrue(hit, "no Settings in the rail")
             hit.click()
             pg.wait_for_timeout(600)
-            kids = pg.eval_on_selector_all('#rail .railkids button[data-t]',
+            self.assertEqual(pg.evaluate("() => SCREEN"), "settings")
+            kids = pg.eval_on_selector_all('#cats .list button[data-t]',
                                            "es => es.map(e => e.dataset.t)")
             self.assertIn("password", kids)
         self.page(work)
@@ -4554,7 +4562,9 @@ class InABrowser(unittest.TestCase):
             pg.mouse.down()
             pg.mouse.move(a["x"] + a["width"] / 2 + 10, a["y"] + a["height"] / 2 + 10,
                           steps=3)
-            pg.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, steps=12)
+            # Above its middle: the middle itself is where before becomes after,
+            # and half a pixel of layout decided which.
+            pg.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] * .4, steps=12)
             pg.mouse.up()
             pg.wait_for_timeout(300)
 

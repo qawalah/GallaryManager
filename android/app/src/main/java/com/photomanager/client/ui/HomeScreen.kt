@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -39,6 +40,7 @@ import com.photomanager.client.Home
 import com.photomanager.client.Where
 import com.photomanager.client.data.Bucket
 import com.photomanager.client.data.Chart
+import com.photomanager.client.data.HomePart
 import com.photomanager.client.data.Pic
 import com.photomanager.client.data.Tile
 import com.photomanager.client.data.Words
@@ -53,49 +55,65 @@ fun HomeScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val home by model.home.collectAsStateWithLifecycle()
     val board = home.board
 
+    val kept by model.prefs.now.collectAsStateWithLifecycle()
+    val shown = kept.homeOrder - kept.homeOff
+    // The library's name and its recount stand over whichever of its figures comes first.
+    val heads = shown.firstOrNull { it in OF_THE_LIBRARY }
+
     LazyColumn(modifier.fillMaxSize().testTag("home"), contentPadding = PaddingValues(bottom = 28.dp)) {
-        item { LightTable(model, home) }
         if (home.error.isNotBlank()) item { Trouble(home.error, Modifier.padding(16.dp)) }
-        if (home.waiting > 0) item { Waiting(home.waiting) { model.sortInbox() } }
-        item {
-            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Title("The library")
-                    if (board != null && board.measured.isNotBlank()) Line("Counted ${board.measured}")
-                }
-                SignKey(Ico.Again, "Count again") { model.loadHome() }
-            }
-            if (home.loading) FilmProgress(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-            if (board != null && !board.ready)
-                Line("The index is still being built; these numbers will grow.", Modifier.padding(horizontal = 16.dp))
-        }
-        if (board != null) {
-            items(board.tiles.chunked(2)) { pair ->
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    pair.forEach { Figure(it, Modifier.weight(1f)) }
-                    if (pair.size == 1) Box(Modifier.weight(1f))
-                }
-            }
-            items(board.meters) { m ->
-                Column(Modifier.padding(horizontal = 16.dp).padding(top = 22.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(m.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Line("${m.have} of ${m.of}")
+        shown.forEach { part ->
+            if (part == heads) item { TheLibrary(model, home) }
+            when (part) {
+                HomePart.LATEST -> item { LightTable(model, home) }
+                HomePart.WAITING -> if (home.waiting > 0) item { Waiting(home.waiting) { model.sortInbox() } }
+                HomePart.FIGURES -> items(board?.tiles.orEmpty().chunked(2)) { pair ->
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        pair.forEach { Figure(it, Modifier.weight(1f)) }
+                        if (pair.size == 1) Box(Modifier.weight(1f))
                     }
-                    FilmMeter(if (m.of == 0) 0f else m.have / m.of.toFloat(), MaterialTheme.colorScheme.background,
-                              Modifier.fillMaxWidth().padding(top = 6.dp))
+                }
+                HomePart.METERS -> items(board?.meters.orEmpty()) { m ->
+                    Column(Modifier.padding(horizontal = 16.dp).padding(top = 22.dp)) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(m.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Line("${m.have} of ${m.of}")
+                        }
+                        FilmMeter(if (m.of == 0) 0f else m.have / m.of.toFloat(), MaterialTheme.colorScheme.background,
+                                  Modifier.fillMaxWidth().padding(top = 6.dp))
+                    }
+                }
+                HomePart.CHARTS -> items(board?.charts.orEmpty().filter { it.rows.isNotEmpty() }) { c ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 34.dp)) {
+                        Title(c.title)
+                        if (c.note.isNotBlank()) Line(c.note, Modifier.padding(top = 3.dp))
+                        Box(Modifier.padding(top = 8.dp)) { Drawn(c) { b -> model.askPhotos(b.ask) } }
+                        if (c.more > 0) Line("and ${c.more} more", Modifier.padding(top = 4.dp))
+                    }
                 }
             }
-            items(board.charts.filter { it.rows.isNotEmpty() }) { c ->
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 34.dp)) {
-                    Title(c.title)
-                    if (c.note.isNotBlank()) Line(c.note, Modifier.padding(top = 3.dp))
-                    Box(Modifier.padding(top = 8.dp)) { Drawn(c) { b -> model.askPhotos(b.ask) } }
-                    if (c.more > 0) Line("and ${c.more} more", Modifier.padding(top = 4.dp))
-                }
-            }
+        }
+        item {
+            TextButton(onClick = { model.go(Where.SETTINGS) }, Modifier.padding(start = 4.dp, top = 20.dp)) { Text("Edit Home") }
         }
     }
+}
+
+private val OF_THE_LIBRARY = setOf(HomePart.FIGURES, HomePart.METERS, HomePart.CHARTS)
+
+@Composable
+private fun TheLibrary(model: AppViewModel, home: Home) {
+    val board = home.board
+    Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Title("The library")
+            if (board != null && board.measured.isNotBlank()) Line("Counted ${board.measured}")
+        }
+        SignKey(Ico.Again, "Count again") { model.loadHome() }
+    }
+    if (home.loading) FilmProgress(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+    if (board != null && !board.ready)
+        Line("The index is still being built; these numbers will grow.", Modifier.padding(horizontal = 16.dp))
 }
 
 @Composable
@@ -110,7 +128,9 @@ private fun inFolder(p: Pic) = Words.leafOf(Words.folderOf(p.path))
 private fun LightTable(model: AppViewModel, home: Home) {
     val pics = home.latest
     if (pics != null && pics.isEmpty()) {
-        Empty(Thing.FOLDERS, "No photos here yet", "Choose the library folder in Tools, Settings, Setup. Its photos then lie here.")
+        Empty(Thing.FOLDERS, "No photos here yet", "Choose the library folder in Setup. Its photos then lie here.") {
+            MainKey(onClick = { model.openSetting("setup") }, Modifier.padding(top = 8.dp)) { Text("Open Setup") }
+        }
         return
     }
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)

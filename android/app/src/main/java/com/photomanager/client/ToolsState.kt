@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
-data class ToolList(val families: List<Family> = emptyList(), val loading: Boolean = false,
+data class ToolList(val families: List<Family> = emptyList(), val settings: List<Family> = emptyList(), val loading: Boolean = false,
                     val error: String = "")
 
 /** The steps every tool goes through: set up, check the list, apply, what happened. */
@@ -69,7 +69,7 @@ class ToolsState(
         return try {
             val got = api.tasks()
             all = Tools.byName(got)
-            _list.value = ToolList(Tools.families(got))
+            _list.value = ToolList(Tools.families(got), Tools.settings(got))
             true
         } catch (e: Exception) {
             _list.update { it.copy(loading = false, error = e.message ?: "The tools did not load.") }

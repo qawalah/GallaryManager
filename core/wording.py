@@ -362,8 +362,8 @@ def without_shipped(overrides: dict, shipped: dict) -> dict:
 # ------------------------------------------------------ developer switch
 
 def developer_on() -> bool:
-    """Is the Wording tab shown? Setup's switch, or PM_DEVELOPER=1 for a
-    container where nobody wants to open Setup to turn it on."""
+    """Is the Wording tab shown? App settings' switch, or PM_DEVELOPER=1 for a
+    container where nobody wants to open the page to turn it on."""
     if str(os.environ.get("PM_DEVELOPER", "")).strip().lower() in (
             "1", "true", "yes", "on"):
         return True

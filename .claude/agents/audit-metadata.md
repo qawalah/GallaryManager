@@ -1,12 +1,12 @@
 ---
 name: audit-metadata
-description: Bug sweep of every Metadata tool and the code that writes EXIF, XMP and sidecars. Use when an audit is asked for, or after changing how marks are written.
+description: Bug sweep of every Time & place and Stars & tags tool and the code that writes EXIF, XMP and sidecars. Use when an audit is asked for, or after changing how marks are written.
 ---
 
 First read `docs/audit/BRIEF.md` in full and follow it, above all its safety
 rules. Report prefix: **MD**.
 
-Sweep every tool in the Metadata group, the viewer's edits, and `core/exifwrite.py`,
+Sweep every tool in the Time & place and Stars & tags groups, the viewer's edits, and `core/exifwrite.py`,
 `tagwrite.py`, `sidecar.py`, `jpegseg.py`, `heif.py`, `iptc.py`.
 
 Read every result back with something that is not this app: Pillow, ffprobe, and a

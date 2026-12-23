@@ -78,7 +78,11 @@ async function shellStart(){
 }
 
 function remembered(){
-  try{ return localStorage.getItem("pm-screen") || "home"; }catch(e){ return "home"; }
+  /* Settings > Opens on, or wherever this browser was. */
+  try{
+    const want = localStorage.getItem("pm-open") || "last";
+    return want !== "last" ? want : localStorage.getItem("pm-screen") || "home";
+  }catch(e){ return "home"; }
 }
 
 /* How often the index is asked about: often while it is being read, rarely
@@ -127,6 +131,9 @@ async function tickIndex(){
 
 function goScreen(name, how){
   how = how || {};
+  /* Settings was a page of the Tools screen. Anything still asking for that page
+     gets the screen. */
+  if (name === "tools" && how.fam === "settings") name = "settings";
   /* A tool being left keeps its form and its list, as it does when another tool
      takes its place, so Back finds them. */
   if (SCREEN === "feature" && name !== "feature" && document.getElementById("out"))
@@ -142,8 +149,9 @@ function goScreen(name, how){
       WHERE = how.where || ""; DEEPER = !!how.deeper; WALL = null;
     }
   }
-  /* Get started is where you are sent, never where you were. */
-  if (name !== "feature" && name !== "start"){
+  /* Get started is where you are sent, and Settings where you go to change one
+     thing: neither is where you were. */
+  if (name !== "feature" && name !== "start" && name !== "settings"){
     try{ localStorage.setItem("pm-screen", name); }catch(e){}
   }
   SCREEN = name;
@@ -152,7 +160,8 @@ function goScreen(name, how){
   if (name !== "photos") pickClear(true);
   if (how.filter !== undefined) FILTER = how.filter || {};
   if (how.album !== undefined) ALBUM = how.album || "";
-  if (how.fam !== undefined){ TOOLFAM = how.fam || ""; RAILFAM = TOOLFAM; }
+  if (name === "settings") TOOLFAM = RAILFAM = "";
+  else if (how.fam !== undefined){ TOOLFAM = how.fam || ""; RAILFAM = TOOLFAM; }
   closeDrawer();
   drawRail();
   document.body.classList.toggle("onfeature", name === "feature");
@@ -171,6 +180,7 @@ function goScreen(name, how){
   if (name === "places") return drawPlaces();
   if (name === "albums") return drawAlbums();
   if (name === "tools") return drawTools();
+  if (name === "settings") return drawSettings();
 }
 
 /* ------------------------------------------------------------------ the rail */
@@ -240,11 +250,10 @@ function drawRail(){
          <span>All tools</span>
          <span class="count">${fam.reduce((k, f) => k + f.tasks.length, 0) || ""}</span></button>`
     + fam.map(railFam).join("")
-    /* Settings stands apart from the tool groups by a gap rather than a
-       heading over the one group under it. Setup is its first entry, so a
-       line of its own below it (with the same icon) was a second door to the
-       same room; History is in the header and under Maintain already. */
-    + `<div class="railgap"></div>` + railFam(SETFAM)
+    /* Settings stands apart from the tool groups by a gap, and is a screen
+       rather than a group that opens out: its ten lines pushed the foot of the
+       menu off a laptop, and said again what the screen says better. */
+    + `<div class="railgap"></div>` + settingsRow()
     + `<div id="railfoot">${indexLine()}
          <div class="railhelp">
            <button type="button" class="quiet" onclick="guideOpen()">${icon("info")}Show me how</button>
@@ -252,14 +261,17 @@ function drawRail(){
            <button type="button" class="quiet deskkeys" onclick="shortcutCard()"
              title="Every key this app answers to">${icon("type")}Keys</button>
          </div>
-         <label class="fmcheck railnotice"><input type="checkbox" id="noticeon"
-           onchange="askNotice(this.checked)"> Tell me when a run finishes</label>
          </div>`;
-  /* Just drawn afresh, so it is set from what is true now. */
-  if (typeof drawNotice === "function") drawNotice();
   /* The Maintain row was just rewritten without its mark, and the jobs poll
      only draws when its answer changes - so the mark goes back on here. */
   if (typeof drawBadge === "function") drawBadge();
+}
+
+function settingsRow(){
+  const inside = SCREEN === "settings"
+    || (SCREEN === "feature" && CURRENT && SETFAM.tasks.indexOf(CURRENT.name) >= 0);
+  return `<button type="button" class="railrow${inside ? " on" : ""}" data-fam="settings"
+    data-tone="grey" onclick="goScreen('settings')">${icon("gear")}<span>Settings</span></button>`;
 }
 
 function indexLine(){

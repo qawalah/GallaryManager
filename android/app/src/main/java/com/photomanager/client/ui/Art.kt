@@ -160,7 +160,7 @@ fun Iris(open: Float, modifier: Modifier = Modifier) {
 
 // ==================================================================== objects
 
-enum class Thing { FOLDERS, STAMP, LOUPE, ENLARGER, ARCHIVE, REEL, DIAL, CAMERA, CARD, PHONE, CANISTER, NAS, PC }
+enum class Thing { FOLDERS, STAMP, LOUPE, ENLARGER, ARCHIVE, REEL, DIAL, CAMERA, CARD, PHONE, CANISTER, NAS, PC, MARKED, CONTACTS }
 
 /** The object a page or a box of tools is known by, in the colours it is standing on. */
 data class Paint(val ink: Color, val paper: Color, val tone: Color, val mark: Color)
@@ -168,8 +168,11 @@ data class Paint(val ink: Color, val paper: Color, val tone: Color, val mark: Co
 /** Every group of tools has the object of its job on the lid. Unknown groups get the archive box. */
 fun thingFor(group: String): Thing = when (group.lowercase()) {
     "organize" -> Thing.FOLDERS
-    "metadata" -> Thing.STAMP
-    "review" -> Thing.LOUPE
+    // Metadata and Review are what servers before 4.5.0 called them.
+    "time & place", "metadata" -> Thing.STAMP
+    "stars & tags" -> Thing.MARKED
+    "cull", "review" -> Thing.LOUPE
+    "overview" -> Thing.CONTACTS
     "develop" -> Thing.ENLARGER
     "automation" -> Thing.REEL
     "settings" -> Thing.DIAL
@@ -276,6 +279,20 @@ private fun DrawScope.thing(thing: Thing, p: Paint, open: Float) {
             for (r in 0..3) for (c in 0..1) box(14 + c * 17, 15 + r * 17.4, 15, 15.4, 1, if ((r + c) % 3 == 0) p.paper else p.ink)
             box(60, 34, 34, 34, 4, p.paper); photo(65f, 43f, 24f, 16f)
             box(66, 62, 34, 32, 4, p.paper); ring(83, 78, 0.1, 1, p.tone); photo(71f, 70f, 24f, 16f)
+        }
+        Thing.MARKED -> {
+            // A print with its rating written on the border, and the pencil that wrote it.
+            box(12, 8, 70, 78, 4, p.paper); photo(18f, 14f, 58f, 46f)
+            for (i in 0..3) { val x = 25f + i * 14f
+                poly(if (i < 3) p.ink else p.tone, x, 66, x + 1.8, 71, x + 7, 71.4, x + 3, 74.8, x + 4.3, 80, x, 77.2,
+                     x - 4.3, 80, x - 3, 74.8, x - 7, 71.4, x - 1.8, 71) }
+            poly(p.tone, 92, 34, 99, 39, 74, 80, 67, 75); poly(p.mark, 67, 75, 74, 80, 64, 88)
+        }
+        Thing.CONTACTS -> {
+            // The whole roll on one sheet.
+            box(10, 6, 80, 88, 3, p.paper)
+            for (r in 0..3) { box(15, 11 + r * 20, 70, 17, 1, p.ink)
+                for (c in 0..3) box(17.5 + c * 16.6, 14 + r * 20, 14, 11, 0.5, if (r == 1 && c == 2) p.mark else p.tone) }
         }
         Thing.CANISTER -> {
             box(66, 26, 46, 52, 1, p.tone); for (i in 0..4) { box(76 + i * 8, 29, 4, 4, 1, p.paper); box(76 + i * 8, 71, 4, 4, 1, p.paper) }

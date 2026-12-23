@@ -69,7 +69,7 @@ goScreen = function(name, how){
   if (name !== "feature"){
     const fam = name === "tools" && TOOLFAM && typeof famByKey === "function"
       ? famByKey(TOOLFAM) : null;
-    paintTone(fam ? fam.tone || "grey" : "");
+    paintTone(fam ? fam.tone || "grey" : SCREEN === "settings" ? "grey" : "");
     turnPage("screen", name + ":" + (TOOLFAM || "") + ":" + (ALBUM || ""));
   }
   return out;

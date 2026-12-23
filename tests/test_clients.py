@@ -294,14 +294,15 @@ class AsAProgramOnAPc(_Tmp):
             self.assertTrue(os.path.exists(os.path.join(here, "windows", n)), n)
 
 
-class OnTheSetupTab(_Tmp):
+class OnAppSettings(_Tmp):
     def test_the_three_network_settings_are_there_and_saved(self):
-        t = get("setup")
+        """In Setup until 4.5.0, between the folders and the bracket rules."""
+        t = get("app")
         names = [o.name for o in t.options if o.group == "Network"]
         self.assertEqual(names, ["server_name", "discovery", "public_port"])
-        from app.tasks import setup as SU
+        from app.tasks import appsettings as AP
         for n in names:
-            self.assertIn(n, SU.FIELDS, n)
+            self.assertIn(n, AP.FIELDS, n)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,42 @@
+/* SETTINGS. The same ruled sections as a page of tools, and above them the one
+   part that is not a list: what this browser keeps, changed where it stands. */
+.cats.settings{grid-template-columns:minmax(0,1fr)}
+.sethere{display:grid;gap:24px 48px;grid-template-columns:minmax(0,340px) minmax(0,1fr);
+  align-items:start}
+.setlook .looklab:first-child{margin-top:0}
+.setline{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;
+  flex-wrap:wrap;margin:0;padding:14px 0;border-bottom:1px solid var(--line);
+  font-weight:400;color:var(--ink)}
+.setline:first-child{padding-top:0}
+.setline > :first-child{flex:1 1 220px;min-width:0}
+.setline b{display:block;font-size:var(--t-l);font-weight:650}
+.setline select{width:auto;margin:0}
+.setline input[type="checkbox"]{width:20px;height:20px;margin:0;flex:none}
+label.setline{cursor:pointer}
+/* Setup's headings, each a press of its own, inside Setup's one ruled entry. */
+.cats.one .cat .list > .setrow{border-bottom:1px solid var(--line);padding-bottom:14px}
+.cat .list .setrow > .feat{border-bottom:0}
+.setrow .featchips{display:flex;flex-wrap:wrap;gap:6px;padding-left:34px}
+#form [data-g]{scroll-margin-top:calc(var(--head) + 24px)}
+#form [data-g] > legend:focus:not(:focus-visible){outline:none}
+.lookmore{margin-top:14px}
+/* How big the photos hang. Medium is what the grid always was. */
+html[data-tiles="small"] .shots{
+  grid-template-columns:repeat(auto-fill,minmax(clamp(96px,6vw,150px),1fr))}
+html[data-tiles="large"] .shots{
+  grid-template-columns:repeat(auto-fill,minmax(clamp(220px,16vw,380px),1fr))}
+/* The device's own answer is a media query (page/style.css). This is for a
+   device that has none, or gives the wrong one. */
+html[data-motion="less"] *,html[data-motion="less"] *::before,html[data-motion="less"] *::after{
+  animation:none !important;transition:none !important}
+@media (max-width:860px){
+  .sethere{grid-template-columns:minmax(0,1fr)}
+  /* With the flows strip away, the header's controls sit at their own end. */
+  #autobar.idle + #apart{margin-left:auto}
+  .withbtn{margin-bottom:12px}
+  .startstep .act + .note{margin-top:12px}
+  .setline .seg button{min-height:44px}
+  .setrow .featchips{padding-left:0}
+  html[data-tiles="small"] .shots{grid-template-columns:repeat(auto-fill,minmax(76px,1fr))}
+  html[data-tiles="large"] .shots{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+}

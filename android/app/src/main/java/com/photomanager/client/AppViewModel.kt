@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
 import com.photomanager.client.data.Album
 import com.photomanager.client.data.Api
+import com.photomanager.client.data.AppPrefs
 import com.photomanager.client.data.Choice
 import com.photomanager.client.data.Dashboard
 import com.photomanager.client.data.Detail
@@ -34,6 +35,7 @@ import com.photomanager.client.data.words
 import com.photomanager.client.phone.PhoneLibrary
 import com.photomanager.client.phone.PhoneService
 import com.photomanager.client.phone.Storage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,18 +43,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
 /** The three things the app is for, one seat each on the bar. */
 enum class Mode { VIEW, TOOLS, TRANSFER }
 
-/** Every page, and which of the three it belongs to. Servers belongs to none of them. */
+/** Every page, and which of the three it belongs to. Settings and Servers belong to none of them. */
 enum class Where(val mode: Mode?) {
     HOME(Mode.VIEW), PHOTOS(Mode.VIEW), ALBUMS(Mode.VIEW), FOLDERS(Mode.VIEW),
     SEARCH(Mode.VIEW), FILES(Mode.VIEW),
     TOOLS(Mode.TOOLS), RUNS(Mode.TOOLS), PAGE(Mode.TOOLS),
     TRANSFER(Mode.TRANSFER), CAMERA(Mode.TRANSFER), CARD(Mode.TRANSFER), BACKUP(Mode.TRANSFER),
-    SERVERS(null),
+    SETTINGS(null), SERVERS(null),
 }
 
 /** How many of the newest photos Home lays out: one large, and three pairs. */
@@ -156,6 +159,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val servers = Servers(app)
     private val http = Api.http()
     val link = Link(http)
+    /** What the app keeps for itself: its look, where it opens, how large the photos are. */
+    val prefs = AppPrefs(app)
 
     /** Thumbnails get the same password gate as every other request. */
     val images: ImageLoader = ImageLoader.Builder(app)
@@ -246,8 +251,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val transfer = TransferState(app, viewModelScope, { say(it) }) { if (_server.value?.local == true) stale() }
     /** The page each mode was left on, so its seat goes back there. */
     private val left = HashMap<Mode, Where>()
-    /** The page Servers was opened from. */
-    private var before = Where.HOME
+    /** The page Settings and Servers were each opened from. */
+    private val before = HashMap<Where, Where>()
+    /** Whether the page chosen under "Opens on" has been shown. Once: another library after that starts at Home. */
+    private var opened = false
     /** Which of the server's own screens the full page opens on. */
     private val _page = MutableStateFlow("")
     val page: StateFlow<String> = _page.asStateFlow()
@@ -375,26 +382,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun back() {
         val at = _where.value
         go(when {
-            at == Where.SERVERS -> before.takeIf { it != Where.SERVERS } ?: Where.HOME
+            at.mode == null -> before[at] ?: Where.HOME
+            at == Where.PAGE && pageFrom == Where.SETTINGS -> Where.SETTINGS
             at == Where.TOOLS || at == Where.TRANSFER || at.mode == Mode.VIEW -> Where.HOME
             at.mode == Mode.TOOLS -> Where.TOOLS
             else -> Where.TRANSFER
-        })
+        }, back = true)
     }
 
     /** Some tools are an editor of their own, which only the server's page can draw. */
     fun openTool(t: com.photomanager.client.data.Tool) {
-        if (t.editor.isNotBlank()) fullPage(t.name) else tools.open(t.name)
+        if (t.editor.isNotBlank()) { fullPage(t.name); return }
+        val from = if (_where.value == Where.SETTINGS) Where.SETTINGS else Where.TOOLS
+        viewModelScope.launch { tools.open(t.name, from = from).join(); if (from != Where.TOOLS) go(Where.TOOLS) }
+    }
+
+    /** One of the library's settings, by name: Setup, from a page that says it is needed. */
+    fun openSetting(name: String) = viewModelScope.launch {
+        val from = _where.value
+        tools.open(name, from = from).join()
+        if (tools.run.value?.tool?.name == name) go(Where.TOOLS)
     }
 
     /** Back inside a tool: to its form, then to wherever it was opened from. */
     fun toolBack() {
         val from = tools.run.value?.from ?: return
         tools.back()
-        if (tools.run.value == null && from != Where.TOOLS) go(from)
+        if (tools.run.value == null && from != Where.TOOLS) go(from, back = true)
     }
 
-    fun fullPage(at: String) { _page.value = at; go(Where.PAGE) }
+    private var pageFrom = Where.TOOLS
+    fun fullPage(at: String) { pageFrom = _where.value; _page.value = at; go(Where.PAGE) }
 
     /** The server's own page, signed in: the address and the cookie, or null with a reason said. */
     suspend fun signIn(): Triple<String, String, String>? = try {
@@ -403,8 +421,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun api(): Api? = _server.value?.let { Api(it, http, link) }
 
-    fun go(to: Where) {
-        if (to == Where.SERVERS && _where.value != to) before = _where.value
+    /** `back` is a step back, which must not become the place Back goes to next. */
+    fun go(to: Where, back: Boolean = false) {
+        if (to.mode == null && _where.value != to && !back) before[to] = _where.value
         _where.value = to
         to.mode?.let { left[it] = to }
         when (to) {
@@ -413,12 +432,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Where.ALBUMS -> if (_albums.value.isEmpty()) loadAlbums()
             Where.FOLDERS -> if (_inside.value.inside == null) openInside(_inside.value.path)
             Where.FILES -> if (_folder.value.path.isEmpty()) openFolder("")
-            Where.TOOLS -> if (tools.list.value.families.isEmpty()) tools.load()
+            Where.TOOLS, Where.SETTINGS -> if (tools.list.value.families.isEmpty()) tools.load()
             Where.TRANSFER, Where.CAMERA, Where.BACKUP -> transfer.recount()
             Where.CARD -> transfer.listenForCards()
             else -> {}
         }
     }
+
+    /** How much of the phone the small pictures kept here take, and letting go of them. They come back as they are looked at. */
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    suspend fun picturesKept(): Long = withContext(Dispatchers.IO) { images.diskCache?.size ?: 0 }
+
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    suspend fun forgetPictures() = withContext(Dispatchers.IO) { images.memoryCache?.clear(); images.diskCache?.clear() }
 
     fun say(what: String, undo: (() -> Unit)? = null) { _note.value = Note(what, undo) }
 
@@ -434,10 +460,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _quick.value = emptyList(); _fresh.value = emptyList()
         tools.forget()
         left.remove(Mode.VIEW); left.remove(Mode.TOOLS)
-        if (_where.value == Where.SERVERS || _where.value == Where.PAGE) _where.value = Where.HOME
-        else if (_where.value == Where.TOOLS) tools.load()
+        val first = if (opened) Where.HOME else prefs.now.value.opens.where
+        val landed = _where.value == Where.SERVERS || _where.value == Where.PAGE
+        opened = true
+        if (landed) _where.value = first
+        else if (_where.value == Where.TOOLS || _where.value == Where.SETTINGS) tools.load()
         lookAgain()
         everything()
+        // Asked for now that the library has answered, and only if nobody has gone elsewhere meanwhile.
+        if (landed && first != Where.HOME && _where.value == first) go(first)
     }
 
     private suspend fun lookAgain() {
