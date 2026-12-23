@@ -175,7 +175,7 @@ def signature(path: str, side: str | None = None, stat=None) -> str:
 # And a RAW, a PNG, a TIFF and a WebP, from 4.1: they had no date here at all.
 _READER = {**{ext: "#raw1" for ext in RAW_EXTS | {".png", ".tif", ".tiff",
                                                   ".webp"}},
-           ".heic": "#heif1", ".heif": "#heif1",
+           ".heic": "#heif1", ".heif": "#heif1", ".hif": "#heif1",
            ".jpg": "#xmp1", ".jpeg": "#xmp1"}
 
 

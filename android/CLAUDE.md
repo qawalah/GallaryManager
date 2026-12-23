@@ -12,7 +12,7 @@ anything looks.
 ## Build and test (from this folder)
 
 ```
-./gradlew assembleDebug testDebugUnitTest lintDebug   # 81 tests, lint 0 errors
+./gradlew assembleDebug testDebugUnitTest lintDebug   # 90 tests, lint 0 errors
 ./gradlew assembleDebug -Pemulator                    # adds x86_64, for an emulator
 PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest   # adds ScreensTest and PicturesTest
 ```
@@ -24,7 +24,7 @@ tests, which start real copies of the server (`RealServer`). `ScreensTest` drive
 the screens against a live server holding the *sample* library (server:
 Setup > Sample library), never real photos. CI (`.github/workflows/android.yml`)
 leaves it off. `PicturesTest` draws every screen to `app/build/screens/`: look at
-the pictures after changing one.
+the pictures after changing one. Run both before a release: CI does not.
 
 ## Where things are
 

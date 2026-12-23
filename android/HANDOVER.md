@@ -114,21 +114,25 @@ NAS) and is **not** in this repo.
 
 ## The server contract
 
-Against server **4.1.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them). Endpoints used: `/api/client`
+Against server **4.2.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them; 4.1.0 takes
+photos but cannot say what it still has, so nothing is removed from the phone). Endpoints used: `/api/client`
 (open, the probe), `/api/dashboard`, `/api/timeline`, `/api/albums`,
 `/api/inside`, `/api/choices`, `/api/item`, `/api/photo` (GET and POST:
 stars/colour/tag/untag/delete/undo), `/api/thumb`, `/api/file`, `/api/video`,
 `/api/files`, `/api/folder-status`, `/api/values`, `/api/plan` (search),
 `/api/jobs`, `/api/cancel`, `/api/tasks`, `/api/progress`, `/api/apply`,
 `/api/save`, `/api/browse`, `/api/login` (the page inside the app), and since
-4.1.0 `/api/upload` and `/api/upload/have` (`upload` in `can`). Answers are
+4.1.0 `/api/upload` and `/api/upload/have` (`upload` in `can`), since 4.2.0 `/api/upload/still` (`still` in `can`). Answers are
 read as loose JSON (`data/Reading.kt`) — never strict classes — so a server
 that grows a field does not break the app. Ask `can`, never parse `release`.
 
 Backing up (`data/Backup.kt`): `/api/upload/have` answers `have` (`{rel: sha}`) and
 `named` (`{rel: {sha: rel it has there}}`, a copy that had to take a number).
 `/api/upload` answers `status` (`saved`, `same`, `replaced`, `joined`: marks from
-both sides), `sha256` and `rel`. **Send the next files of that shot under the stem
+both sides), `sha256`, `rel`, and `left_out` when only the marks of a sidecar were taken.
+`/api/upload/still` takes `files` of `{rel, size, sha, picture, text}` and answers `still`, one word each in
+that order: `here`, `aside` (culled or in the bin) or empty. `picture` is the SHA-256 of a JPEG from its start of
+scan (`Backup.picture`, `jpegseg.scan_start`), `text` a sidecar's own. **Send the next files of that shot under the stem
 of `rel`**, photo first, or a RAW ends up beside another photo. The camera's inbox
 goes to the `trees` entry with `key: "inbox"` when the server has one, so its own
 Sort into folders finds it. `/api/waiting` counts what waits there. Undo answers
@@ -153,7 +157,7 @@ network** by that name, so renaming that button means changing `startFind` in
 - **3.0.0's look ("the light table", `DESIGN.md`) has not been on a real phone.**
   Every screen was drawn by `PicturesTest` (day, night, a tablet, large words)
   and looked at; how the pencil marks and the slides move was not seen.
-- **2.0.0 has not been on a real phone or met a real camera.** It was driven by
+- **2.0.0 and 2.1.0 have not been on a real phone or met a real camera.** 2.0.0 was driven by
   hand on an Android 8 emulator: "This phone" starting, receiving over FTP with
   the screen off, a location written into the inbox, sending, sending again
   after a change, removing what was sent. Not seen anywhere yet: Android 11 and
@@ -178,7 +182,9 @@ network** by that name, so renaming that button means changing `startFind` in
 
 0. **A copy counts as sent only when the server answers with the fingerprint of
    what it wrote**, and "Remove sent photos" removes only files that still match
-   it. Nothing else in the app deletes a photo it backed up. Receiving never
+   it. **The record is not enough to delete by**: the server is asked again at
+   that moment (`Backup.check`), and a shot goes whole or stays whole
+   (`Backup.removable`). Nothing else in the app deletes a photo it backed up. Receiving never
    starts by itself, and the FTP server never offers a file for download.
 
 1. **A server is stored by its `id`, never by its address.** Same id at a new

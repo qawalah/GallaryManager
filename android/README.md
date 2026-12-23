@@ -1,10 +1,10 @@
 # Gallery Manager: Android app 3.0.0
 
 Photo Manager on a phone: on the photos of a server (release 2.0.0 or later;
-4.1.0 or later to send photos to it) or on the phone's own.
+4.1.0 or later to send photos to it, 4.2.0 to remove sent ones) or on the phone's own.
 
     ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-3.0.0-debug.apk
-    ./gradlew testDebugUnitTest    → 81 JVM tests (needs python3)
+    ./gradlew testDebugUnitTest    → 90 JVM tests (needs python3)
     ./gradlew lintDebug
 
 ## What it does

@@ -34,9 +34,15 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   pressed, or on a LAN-only job. (2026-12-22) → DevStore
 - **A name is free again once its file is cleared from the phone.** The backup's record kept it, so the camera's next
   DSC_0001 was sent as an edit of the old one. Clearing writes that down too. (2026-12-22)
+- **Ask again before deleting the other copy.** "The server confirmed it" was true on the day it was sent. "Remove sent
+  photos" went by that record, and would have removed the last copy of a photo deleted at home since. (2026-12-23) → DevStore
+- **"Nothing to do" is not "all done".** With its memory card taken out, the backup found no files and said everything
+  was on the server. Say what was not looked at. (2026-12-23) → DevStore
 - **Send a shot's files together and under the name the first one was given.** The server numbers a taken name, and a
   RAW sent on its own took the number of nobody. (2026-12-22)
 - **Look at a drawn graphic by night as well as by day.** Black lens blades and film were clear on the light table and
   gone on the dark one; no test could say so, only the picture did. (2026-12-23) → DevStore
 - **A screen test on the JVM has to draw twice before photos are there**, and wait in real time: its own clock runs
   ahead of the network, so the first pictures showed empty slides that were not a bug. (2026-12-23) → DevStore
+- **A change to what the app does as it starts needs the screen tests run, though CI leaves them off.** 2.1.0 began
+  scheduling at start; every screen test after the first failed on `main` and nobody saw. (2026-12-23) → DevStore

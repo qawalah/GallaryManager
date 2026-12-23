@@ -71,7 +71,8 @@ import java.util.concurrent.TimeUnit
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
 
-    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val work = WorkReady()
+    @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
 
     private val server = System.getProperty("pm.server").orEmpty()
     private lateinit var vm: AppViewModel

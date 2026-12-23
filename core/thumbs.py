@@ -61,7 +61,7 @@ def keeping() -> int:
     except Exception:                                      # noqa: BLE001
         return KEEP
 PICTURES = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".heic", ".heif",
-            ".gif", ".bmp"}
+            ".hif", ".gif", ".bmp"}
 RAWS = {".rw2", ".arw", ".dng", ".cr2", ".cr3", ".nef", ".orf", ".raf"}
 VIDEOS = {".mp4", ".mov", ".mts", ".m4v", ".avi", ".webm", ".mkv", ".m2ts",
           ".3gp", ".wmv", ".mpg", ".mpeg"}

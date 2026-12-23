@@ -270,4 +270,76 @@ class WholeRoadTest {
         assertEquals("/d.x/a.b", Backup.shot("/d.x/a.b.JPG"))
         assertEquals("/d.x/.hidden", Backup.shot("/d.x/.hidden"))
     }
+
+    private fun check() = runBlocking { Backup.check(nas.api, into, "nas", scan(), ledger)!! }
+
+    /** The server's copy was the reason to let the phone's go, and it is not there any more. */
+    @Test fun aCopyLostOnTheServerIsNoticedAndSentAgain() {
+        put("DSC1.JPG", RealServer.photo(), 1_700_000_000_000)
+        send()
+        assertEquals(1, check().here.size)
+        assertTrue(File(into, "DSC1.JPG").delete())
+        assertTrue("the phone still believes it", Backup.due(scan(), ledger, "nas").isEmpty())
+        val got = check()
+        assertEquals(0 to 1, got.here.size to got.missing.size)
+        assertTrue(Backup.removable(scan(), got.here).isEmpty())
+        ledger.lose("nas", got.missing.first().file.path)
+        ledger = Ledger(File(tmp.root, "sent.jsonl"))
+        assertEquals(1, send().sent)
+        assertEquals(listOf("DSC1.JPG"), held())
+        assertEquals(1, check().here.size)
+    }
+
+    /** A rating given at home changes the file there and not the picture in it. */
+    @Test fun aCopyRatedAtHomeStillCounts() = runBlocking {
+        put("DSC1.JPG", RealServer.photo(), 1_700_000_000_000)
+        send()
+        nas.api.stars(File(into, "DSC1.JPG").path, 3)
+        assertFalse(RealServer.photo().contentEquals(File(into, "DSC1.JPG").readBytes()))
+        assertEquals(1, check().here.size)
+    }
+
+    @Test fun aShotLeavesThePhoneWholeOrNotAtAll() {
+        put("DSC1.JPG", RealServer.photo(), 1_700_000_000_000)
+        put("DSC1.RW2", "a raw file".toByteArray(), 1_700_000_000_000)
+        put("DSC2.JPG", RealServer.photo(2), 1_700_000_000_000)
+        send()
+        File(into, "DSC1.RW2").delete()
+        assertEquals(listOf("DSC2.JPG"), Backup.removable(scan(), check().here).map { it.file.name })
+    }
+
+    /** Cleared from the phone, lost at home, and copied from the card once more. */
+    @Test fun aRecordOfAClearedPhotoIsNotTheServersWord() {
+        val f = put("DSC1.JPG", RealServer.photo(), 1_700_000_000_000)
+        send(); f.delete(); ledger.forget("nas", f.path)
+        File(into, "DSC1.JPG").delete()
+        put("again/DSC1.JPG", RealServer.photo(), 1_700_000_009_000)
+        val r = send()
+        assertEquals(1 to 0, r.sent to r.already)
+        assertEquals(listOf("again/DSC1.JPG"), held())
+    }
+
+    @Test fun editsLeftOutAreSaid() {
+        fun side(v: String) = ("<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>" +
+            "<rdf:Description xmlns:crs='http://ns.adobe.com/camera-raw-settings/1.0/' crs:Exposure2012='$v'/></rdf:RDF></x:xmpmeta>").toByteArray()
+        File(into).mkdirs(); File(into, "DSC1.xmp").writeBytes(side("-1.00"))
+        put("DSC1.xmp", side("+1.25"), 1_700_000_000_000)
+        val r = send()
+        assertEquals(listOf("DSC1.xmp"), r.failed.map { it.first })
+        assertEquals("so it stays on the phone", 1, check().missing.size)
+    }
+
+    @Test fun oneLongVideoDoesNotHoldUpThePhotos() {
+        fun f(n: String, size: Long) = LocalFile(File("/d/$n"), n, size, 0)
+        val got = Backup.order(listOf(f("b.MP4", 9_000_000_000), f("a.MP4", 2_000_000_000), f("c.JPG", 5), f("d.RW2", 5), f("d.JPG", 5)))
+        assertEquals(listOf("c.JPG", "d.JPG", "d.RW2", "a.MP4", "b.MP4"), got.map { it.rel })
+    }
+
+    @Test fun whatIsNotSentIsCounted() {
+        for (n in listOf("a.gif", "b.GIF", "c.avif", "_Culled/d.gif", "e.JPG", "notes.txt"))
+            put(n, "x".toByteArray(), 1_700_000_000_000)
+        assertEquals(mapOf("gif" to 2, "avif" to 1), Backup.passedOver(listOf(inbox)))
+        val away = File(inbox, "no card")
+        assertEquals(listOf(away), Backup.missing(listOf(inbox, away)))
+    }
 }
