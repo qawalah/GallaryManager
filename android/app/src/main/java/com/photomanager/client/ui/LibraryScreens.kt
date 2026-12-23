@@ -2,6 +2,7 @@ package com.photomanager.client.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,9 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -23,18 +23,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,100 +42,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.photomanager.client.AppViewModel
 import com.photomanager.client.Source
-import com.photomanager.client.Where
 import com.photomanager.client.data.Pic
+import com.photomanager.client.data.Words
 
-// ===================================================================== Home
-
-/**
- * The same tiles, meters and charts as the web app's Home, in the same order.
- * Charts are bars across rather than donuts: a donut at one hand's width is
- * five slices and a legend nobody can read. Every bar is a question - tap it
- * and the Photos grid asks it.
- */
-@Composable
-fun HomeScreen(model: AppViewModel, modifier: Modifier = Modifier) {
-    val home by model.home.collectAsStateWithLifecycle()
-    val board = home.board
-
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp),
-               verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    if (board != null && board.measured.isNotBlank()) Line("Counted ${board.measured}")
-                }
-                IconButton(onClick = { model.loadHome() }) { Icon(Icons.Filled.Refresh, "Count again") }
-            }
-            if (home.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (home.error.isNotBlank()) Text(home.error, color = MaterialTheme.colorScheme.error)
-            if (board != null && !board.ready) Line("The index is still being built; these numbers will grow.")
-        }
-        if (home.waiting > 0) item {
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
-                        Text(if (home.waiting == 1) "1 photo waits in the Inbox" else "${home.waiting} photos wait in the Inbox")
-                        Line("Not in the library until they are sorted")
-                    }
-                    TextButton(onClick = { model.sortInbox() }) { Text("Sort them") }
-                }
-            }
-        }
-        if (board != null) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    board.tiles.chunked(2).forEach { pair ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            pair.forEach { t ->
-                                Card(Modifier.weight(1f)) {
-                                    Column(Modifier.padding(12.dp)) {
-                                        Line(t.label)
-                                        Text(t.value, style = MaterialTheme.typography.headlineSmall)
-                                        if (t.note.isNotBlank()) Line(t.note)
-                                    }
-                                }
-                            }
-                            if (pair.size == 1) Box(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-            items(board.meters) { m ->
-                Column {
-                    Row { Text(m.label, modifier = Modifier.weight(1f)); Line("${m.have} of ${m.of}") }
-                    LinearProgressIndicator(progress = { if (m.of == 0) 0f else m.have / m.of.toFloat() },
-                                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-                }
-            }
-            items(board.charts.filter { it.rows.isNotEmpty() }) { c ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(c.title, style = MaterialTheme.typography.titleSmall)
-                        if (c.note.isNotBlank()) Line(c.note)
-                        val top = c.rows.maxOf { it.count }.coerceAtLeast(1)
-                        c.rows.forEach { b ->
-                            Column(Modifier.fillMaxWidth()
-                                       .clickable(enabled = b.ask.isNotEmpty()) { model.askPhotos(b.ask) }
-                                       .padding(vertical = 2.dp)) {
-                                Row {
-                                    Text(b.label, modifier = Modifier.weight(1f), maxLines = 1,
-                                         overflow = TextOverflow.Ellipsis,
-                                         style = MaterialTheme.typography.bodyMedium)
-                                    Line("${b.count}")
-                                }
-                                Box(Modifier.fillMaxWidth(b.count / top.toFloat()).height(6.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(MaterialTheme.colorScheme.primary))
-                            }
-                        }
-                        if (c.more > 0) Line("and ${c.more} more")
-                    }
-                }
-            }
-        }
-    }
-}
 
 // ===================================================================== Photos
 
@@ -173,46 +71,42 @@ fun PhotosScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        Row(Modifier.fillMaxWidth().padding(start = if (grid.album.isEmpty()) 12.dp else 0.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (grid.album.isNotEmpty()) {
-                IconButton(onClick = { model.closeAlbum() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to albums")
-                }
-                Text(grid.albumTitle, style = MaterialTheme.typography.titleMedium,
+                SignKey(Ico.Back, "Back to albums") { model.closeAlbum() }
+                Text(grid.albumTitle, style = MaterialTheme.typography.titleLarge,
                      modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             } else {
-                Text("Photos", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 Pick("", if (grid.by == "date") "By date" else "By folder",
                      listOf("By date" to "date", "By folder" to "folder")) { model.setBy(it) }
+                Line(if (grid.total > 0 && !grid.filtered) "${"%,d".format(grid.total)} photos" else "",
+                     Modifier.weight(1f).padding(horizontal = 12.dp))
             }
-            IconButton(onClick = { filtering = true }, enabled = grid.album.isEmpty()) {
-                Icon(Icons.Filled.FilterList, "Filter",
-                     tint = if (grid.filtered) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface)
+            Box(contentAlignment = Alignment.Center) {
+                SignKey(Ico.Filter, "Filter", enabled = grid.album.isEmpty()) { filtering = true }
+                if (grid.filtered) PencilMark(Mark.LOOP, Modifier.size(44.dp), width = 2.5.dp)
             }
         }
         if (grid.album.isNotEmpty()) Line("Filters are put aside inside an album - an album is its own question.",
-                                          Modifier.padding(horizontal = 14.dp))
-        else if (grid.filtered) Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                          Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+        else if (grid.filtered) Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Line("${grid.total} match  ·  " + (listOfNotNull(
                 grid.show.takeIf { it != com.photomanager.client.Show.ALL }?.words) +
                 grid.ask.map { (k, v) -> "$k: $v" }).joinToString(", "), Modifier.weight(1f))
             TextButton(onClick = { model.clearFilters() }) { Text("Clear") }
         }
-        if (grid.error.isNotBlank()) Text(grid.error, color = MaterialTheme.colorScheme.error,
-                                          modifier = Modifier.padding(14.dp))
+        if (grid.error.isNotBlank()) Trouble(grid.error, Modifier.padding(16.dp))
 
         Box(Modifier.weight(1f)) {
             PicGrid(model, grid.items, Source.PHOTOS, selected, state,
-                    heading = { p -> grid.groups[p.group]?.let { "${it.label}  ·  ${it.count}" } ?: p.group }) {
+                    heading = { p -> grid.groups[p.group]?.let { it.label to "${it.count}" } ?: (p.group to "") }) {
                 if (grid.loading) item(span = { GridItemSpan(maxLineSpan) }) {
-                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
+                    FilmProgress(Modifier.fillMaxWidth().padding(16.dp))
                 } else if (grid.items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                    Line("Nothing here." + if (grid.filtered) " Try fewer filters." else "",
-                         Modifier.padding(20.dp))
+                    if (grid.filtered) Empty(Thing.LOUPE, "Nothing matches", "Take one of the filters off to see more.") {
+                        SideKey(onClick = { model.clearFilters() }, Modifier.padding(top = 8.dp)) { Text("Clear the filters") }
+                    } else Empty(Thing.CANISTER, "No photos here yet")
                 }
             }
         }
@@ -227,7 +121,7 @@ fun PhotosScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                           onDismiss = { tagging = false })
 }
 
-/** A grid of photographs with a heading wherever the group changes. */
+/** A contact sheet: the photos close together, and a strip of film with its name wherever the group changes. */
 @Composable
 fun PicGrid(
     model: AppViewModel,
@@ -235,12 +129,12 @@ fun PicGrid(
     source: Source,
     selected: Set<String>,
     state: androidx.compose.foundation.lazy.grid.LazyGridState,
-    heading: ((Pic) -> String)? = null,
+    heading: ((Pic) -> Pair<String, String>)? = null,
     before: (LazyGridScope.() -> Unit)? = null,
     after: LazyGridScope.() -> Unit = {},
 ) {
     LazyVerticalGrid(GridCells.Adaptive(104.dp), state = state, modifier = Modifier.fillMaxSize(),
-                     contentPadding = PaddingValues(4.dp),
+                     contentPadding = PaddingValues(bottom = 24.dp),
                      horizontalArrangement = Arrangement.spacedBy(3.dp),
                      verticalArrangement = Arrangement.spacedBy(3.dp)) {
         before?.invoke(this)
@@ -261,8 +155,8 @@ fun PicGrid(
                 val first = items[start]
                 val from = start
                 item(key = "h:$g:$from", span = { GridItemSpan(maxLineSpan) }) {
-                    Text(heading(first), style = MaterialTheme.typography.titleSmall,
-                         modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp))
+                    val (words, count) = heading(first)
+                    Rebate(words, count, Modifier.padding(top = if (from == 0) 0.dp else 16.dp, bottom = 1.dp))
                 }
                 items(end - start, key = { k -> items[from + k].path }) { k -> tile(items[from + k], from + k) }
                 start = end
@@ -274,29 +168,34 @@ fun PicGrid(
 
 // ===================================================================== Albums
 
+/** Each album is a small stack of slides with its newest photo on top. */
 @Composable
 fun AlbumsScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val albums by model.albums.collectAsStateWithLifecycle()
+    val t = LocalTable.current
     LazyVerticalGrid(GridCells.Adaptive(150.dp), modifier.fillMaxSize(),
-                     contentPadding = PaddingValues(10.dp),
-                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("Albums", style = MaterialTheme.typography.titleLarge)
-        }
+                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
+                     horizontalArrangement = Arrangement.spacedBy(18.dp),
+                     verticalArrangement = Arrangement.spacedBy(22.dp)) {
         if (albums.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Line("No albums yet. They fill themselves as photographs are rated and tagged.")
+            Empty(Thing.STAMP, "No albums yet", "They fill themselves as photos are rated and tagged.")
         }
         items(albums.size) { i ->
             val a = albums[i]
-            Column(Modifier.clickable { model.openAlbum(a) }) {
-                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)) {
-                    if (a.cover.isNotBlank()) Thumb(model, a.cover, "m", Modifier.fillMaxSize())
+            Column(Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { model.openAlbum(a) }) {
+                Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                    // The ones underneath, squared up and a little to one side.
+                    val card = RoundedCornerShape(6.dp)
+                    if (a.count > 2) Box(Modifier.fillMaxSize().padding(start = 12.dp, bottom = 12.dp).background(t.mount, card).border(1.dp, t.mountEdge, card))
+                    if (a.count > 1) Box(Modifier.fillMaxSize().padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp).background(t.mount, card).border(1.dp, t.mountEdge, card))
+                    Box(Modifier.fillMaxSize().padding(end = 12.dp, top = 12.dp).background(t.mount, card).border(1.dp, t.mountEdge, card)
+                            .padding(9.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                        if (a.cover.isNotBlank()) Thumb(model, a.cover, "m", Modifier.fillMaxSize())
+                    }
                 }
-                Text(a.title, style = MaterialTheme.typography.titleSmall, maxLines = 1,
-                     overflow = TextOverflow.Ellipsis)
-                Line("${a.count}  ·  ${a.why}")
+                Text(a.title, style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                Line("${"%,d".format(a.count)}  ·  ${a.why}")
             }
         }
     }
@@ -330,48 +229,40 @@ fun FoldersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
 
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { model.insideUp() },
-                       enabled = i != null && (i.up.isNotEmpty() || (i.atTop && i.roots > 1 && view.path.isNotEmpty()))) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up a folder")
-            }
+            SignKey(Ico.Back, "Up a folder",
+                    enabled = i != null && (i.up.isNotEmpty() || (i.atTop && i.roots > 1 && view.path.isNotEmpty()))) { model.insideUp() }
             LazyRow(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 val crumbs = i?.crumbs.orEmpty()
                 items(crumbs.size) { n ->
                     val c = crumbs[n]
-                    if (n > 0) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                    if (n > 0) Icon(Ico.Forward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton(onClick = { model.openInside(c.path) }) { Text(c.name, maxLines = 1) }
                 }
             }
-            IconButton(onClick = { model.openInside(view.path) }) { Icon(Icons.Filled.Refresh, "Again") }
+            SignKey(Ico.Again, "Again") { model.openInside(view.path) }
         }
-        if (view.loading && i == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (view.error.isNotBlank()) Text(view.error, color = MaterialTheme.colorScheme.error,
-                                          modifier = Modifier.padding(12.dp))
+        if (view.loading && i == null) FilmProgress(Modifier.fillMaxWidth())
+        if (view.error.isNotBlank()) Trouble(view.error, Modifier.padding(16.dp))
         Box(Modifier.weight(1f)) {
             PicGrid(model, i?.items.orEmpty(), Source.FOLDERS, selected, state, before = {
                 val folders = i?.folders.orEmpty()
                 items(folders.size, span = { GridItemSpan(maxLineSpan) }) { n ->
                     val f = folders[n]
-                    Row(Modifier.fillMaxWidth().clickable { model.openInside(f.path) }.padding(6.dp),
+                    Row(Modifier.fillMaxWidth().clickable { model.openInside(f.path) }.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.height(56.dp).aspectRatio(1f).clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center) {
-                            if (f.cover.isNotBlank()) Thumb(model, f.cover, "s", Modifier.fillMaxSize())
-                            else Icon(Icons.Filled.Folder, null)
-                        }
-                        Gap(12.dp)
+                        FolderWith(model, f.cover)
+                        Gap(16.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(f.name, style = MaterialTheme.typography.titleSmall)
+                            Text(f.name, style = MaterialTheme.typography.titleMedium)
                             Line(listOfNotNull("${f.photos} photos",
-                                               f.videos.takeIf { it > 0 }?.let { "$it clips" },
-                                               f.newest.takeIf { it.isNotBlank() }?.let { "newest $it" })
+                                               f.videos.takeIf { it > 0 }?.let { if (it == 1) "1 video" else "$it videos" },
+                                               f.newest.takeIf { it.isNotBlank() }?.let { "newest ${Words.day(it).ifBlank { it }}" })
                                      .joinToString("  ·  "))
                         }
                     }
                 }
                 if (folders.isNotEmpty() && i?.items?.isNotEmpty() == true)
-                    item(span = { GridItemSpan(maxLineSpan) }) { HorizontalDivider(Modifier.padding(vertical = 6.dp)) }
+                    item(span = { GridItemSpan(maxLineSpan) }) { Rebate("In this folder", "${i.total}", Modifier.padding(top = 10.dp, bottom = 1.dp)) }
             })
         }
         if (selected.isNotEmpty() || batch != null)

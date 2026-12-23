@@ -1,32 +1,26 @@
 package com.photomanager.client.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,11 +29,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -73,43 +71,56 @@ fun TransferScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) { model.transfer.listenForCards() }
     var emptying by remember { mutableStateOf(false) }
 
-    @Composable fun Way(title: String, lines: List<String>, to: Where) =
-        Card(Modifier.fillMaxWidth().clickable { model.go(to) }) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    lines.filter { it.isNotBlank() }.forEach { Line(it) }
-                }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
-            }
-        }
-
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+    val lens by animateFloatAsState(if (r.on) 0.86f else 0.3f, tween(500, easing = Settle), label = "lens")
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Way("Camera", listOf(
-            if (r.on) "Receiving  ·  ${r.count} so far" else "Receive photos over Wi-Fi as they are taken",
-            waiting(counts[What.INBOX], "in the inbox")), Where.CAMERA)
-        Way("Card or USB camera", listOf(
+        Text("Transfer", style = MaterialTheme.typography.headlineLarge,
+             modifier = Modifier.padding(top = 18.dp, bottom = 6.dp).semantics { heading() })
+        Way("Camera", if (r.on) "Receiving  ·  ${r.count} so far" else "Receive photos over Wi-Fi as they are taken",
+            counts[What.INBOX], "in the inbox", { Art(Thing.CAMERA, it, open = lens) }) { model.go(Where.CAMERA) }
+        Way("Card or USB camera",
             if (sending.what == What.CARD) "Sending ${sending.progress.done} of ${sending.progress.total}"
             else plugged.firstOrNull()?.let { "${it.name} is connected" }
-                ?: "Send what is new on a card, a drive or a camera on its cable"), Where.CARD)
-        Way("Phone backup", listOf(
+                ?: "Send what is new on a card, a drive or a camera on its cable",
+            counts[What.CARD], "on it", { Art(Thing.CARD, it) }) { model.go(Where.CARD) }
+        Way("Phone backup",
             if (sending.what == What.PHONE) "Sending ${sending.progress.done} of ${sending.progress.total}"
             else "Copy this phone's photos and videos to a server",
-            waiting(counts[What.PHONE], "on this phone")), Where.BACKUP)
-        if (binned > 0) Card(Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Bin on this phone"); Line("${size(binned)} of deleted photos, still here")
-                }
-                TextButton(onClick = { emptying = true }) { Text("Empty it") }
+            counts[What.PHONE], "on this phone", { Art(Thing.PHONE, it) }) { model.go(Where.BACKUP) }
+        if (binned > 0) Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Art(Thing.CANISTER, Modifier.size(52.dp))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text("Bin on this phone", style = MaterialTheme.typography.titleSmall)
+                Line("${size(binned)} of deleted photos, still here")
             }
+            SideKey(onClick = { emptying = true }) { Text("Empty it") }
         }
+        Gap()
     }
     if (emptying) Sure("Empty the bin?", "${size(binned)} of deleted photos will be gone for good.", "Empty it",
                        { emptying = false }) { model.transfer.emptyBin() }
 }
+
+/** One of the ways: the thing the photos come from, and how many wait. */
+@Composable
+private fun Way(title: String, line: String, c: Counted?, where: String, art: @Composable (Modifier) -> Unit, onOpen: () -> Unit) =
+    Panel(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onOpen)) {
+        Row(Modifier.padding(start = 16.dp, end = 14.dp, top = 16.dp, bottom = 14.dp)) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.headlineSmall)
+                Line(line, Modifier.padding(top = 4.dp))
+            }
+            art(Modifier.size(104.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).topRule(MaterialTheme.colorScheme.outlineVariant)
+                .padding(top = 10.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (c != null && c.known && c.shots > 0) {
+                Text("${c.shots}", style = MaterialTheme.typography.displaySmall)
+                Line(if (c.waiting == 0) "$where, all sent" else "$where, ${c.waiting} not sent", Modifier.weight(1f).padding(start = 10.dp))
+            } else Line("Nothing waits", Modifier.weight(1f))
+            Icon(Ico.Forward, null)
+        }
+    }
 
 private fun waiting(c: Counted?, where: String): String = when {
     c == null || !c.known || c.shots == 0 -> ""
@@ -124,9 +135,9 @@ internal fun Sure(title: String, text: String, yes: String, onDismiss: () -> Uni
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 
 @Composable
-private fun Head(title: String, onBack: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
-    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-    Text(title, style = MaterialTheme.typography.titleLarge)
+private fun Head(title: String, onBack: () -> Unit) = Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    SignKey(Ico.Back, "Back", Modifier.offset(x = (-12).dp), onClick = onBack)
+    Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.offset(x = (-8).dp).semantics { heading() })
 }
 
 @Composable
@@ -142,13 +153,13 @@ private fun OnOff(label: String, on: Boolean, note: String = "", set: (Boolean) 
 @Composable
 private fun Folded(title: String, now: String, content: @Composable () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth()) {
+    Panel(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(title, style = MaterialTheme.typography.titleLarge)
                 if (!open) Line(now)
             }
-            Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, if (open) "Fold" else "Unfold")
+            Icon(if (open) Ico.Fold else Ico.Down, if (open) "Fold" else "Unfold")
         }
         if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                          verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
@@ -156,9 +167,9 @@ private fun Folded(title: String, now: String, content: @Composable () -> Unit) 
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) = Card(Modifier.fillMaxWidth()) {
+private fun Section(title: String, content: @Composable () -> Unit) = Panel(Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(title, style = MaterialTheme.typography.titleLarge)
         content()
     }
 }
@@ -181,55 +192,59 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     // And once more: a file written this moment is not counted yet.
     LaunchedEffect(r.count, r.doing) { t.recount(); kotlinx.coroutines.delay(5000); t.recount() }
 
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
            verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Head("Camera") { model.back() }
 
+        val lens by animateFloatAsState(if (r.on) 0.86f else 0.16f, tween(600, easing = Settle), label = "lens")
+        Art(Thing.CAMERA, Modifier.fillMaxWidth().height(156.dp), open = lens)
         Section(if (r.on) "Receiving" else "Receive") {
             if (r.on) {
-                Text(when {
+                Text(style = MaterialTheme.typography.titleMedium, text = when {
                     r.now.isNotBlank() -> "Receiving ${r.now}"
                     r.doing.isNotBlank() -> r.doing
                     r.cameras > 0 -> "Camera connected"
                     else -> "Waiting for the camera"
                 })
-                Line("${r.count} received" + if (r.last.isNotBlank()) "  ·  last ${r.last}" else "")
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("${r.count}", style = MaterialTheme.typography.displayLarge)
+                    Line("received" + if (r.last.isNotBlank()) ", last ${r.last}" else "", Modifier.padding(start = 10.dp, bottom = 10.dp))
+                }
                 if (set.locating != Locate.NEVER && Whereabouts.allowed(context)) Line("Positions written down: ${r.positions}")
             } else Line("Put the camera on this phone's hotspot or on the same Wi-Fi, " +
                         "and enter these in its FTP settings.")
             if (r.on && r.addresses.isEmpty())
-                Text("This phone is on no Wi-Fi. Turn on its hotspot or join the camera's network.",
-                     color = MaterialTheme.colorScheme.error)
+                Trouble("This phone is on no Wi-Fi. Turn on its hotspot or join the camera's network.")
             val at = if (r.on) r.addresses else remember { PhoneService.addresses() }
             Pair2("Address", at.joinToString(" or ").ifBlank { "Shown once on Wi-Fi or hotspot" })
             Pair2("Port", "${if (r.on) r.port else set.ftpPort}")
             Pair2("User", set.ftpUser)
             Pair2("Password", set.ftpPassword)
             Line("Plain FTP, not FTPS or SFTP.")
-            if (r.error.isNotBlank()) Text(r.error, color = MaterialTheme.colorScheme.error)
-            if (r.on) OutlinedButton(onClick = { PhoneService.stop(context) }) { Text("Stop receiving") }
-            else Button(onClick = open) { Text("Start receiving") }
+            if (r.error.isNotBlank()) Trouble(r.error)
+            if (r.on) SideKey(onClick = { PhoneService.stop(context) }) { Text("Stop receiving") }
+            else MainKey(onClick = open) { Text("Start receiving") }
             if (!r.on) FtpLogin(set) { how -> t.change(how) }
         }
 
         Section("Inbox") {
             Line(waiting(inbox, "in the inbox").ifBlank { "Nothing in the inbox yet." })
             if (inbox.shots > 0) {
-                Button(onClick = { model.seeInbox() }) { Text("See and rate them") }
-                OutlinedButton(onClick = { model.onInbox("geotag", mapOf(
+                MainKey(onClick = { model.seeInbox() }) { Text("See and rate them") }
+                SideKey(onClick = { model.onInbox("geotag", mapOf(
                     // This phone's track first, then its own photos of the same hour.
                     "phone" to Storage.camera.path.takeIf { Storage.camera.isDirectory }.orEmpty())) }) {
                     Text("Add locations")
                 }
-                OutlinedButton(onClick = { pinning = true }) { Text("Put them all in one place") }
-                OutlinedButton(onClick = { model.onInbox("blur", emptyMap()) }) { Text("Find blurry photos") }
+                SideKey(onClick = { pinning = true }) { Text("Put them all in one place") }
+                SideKey(onClick = { model.onInbox("blur", emptyMap()) }) { Text("Find blurry photos") }
             }
         }
 
         Section("Send") {
             Destination(model, set, What.INBOX)
             val asking by t.checking.collectAsStateWithLifecycle()
-            if (inbox.sent > 0) OutlinedButton(onClick = { clearing = true }, enabled = asking == null) {
+            if (inbox.sent > 0) SideKey(onClick = { clearing = true }, enabled = asking == null) {
                 Text("Remove sent photos from this phone")
             }
         }
@@ -258,7 +273,7 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         AlertDialog(onDismissRequest = { pinning = false }, title = { Text("Where were they taken?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(place, { place = it }, label = { Text("Map link or coordinates") }, singleLine = true)
+                    TextBox(place, { place = it }, label = { Text("Map link or coordinates") }, singleLine = true)
                     val here = PhoneService.lastPosition(context)
                     if (here != null) TextButton(onClick = { place = here }) { Text("Where this phone is now") }
                     Line("Photos that already have a location keep it. You see the list before anything is written.")
@@ -274,27 +289,34 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Pair2(what: String, value: String) = Row {
-    Line(what, Modifier.weight(0.35f))
-    androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(0.65f)) { Text(value) }
-}
+private fun Pair2(what: String, value: String) =
+    // Read off this screen and typed into a camera with a joystick, so it is set to be read at arm's length.
+    Row(Modifier.fillMaxWidth().topRule(MaterialTheme.colorScheme.outlineVariant).padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Line(what, Modifier.weight(0.34f))
+        Box(Modifier.weight(0.66f)) {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(value, style = if (value.length > 15) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge)
+            }
+        }
+    }
 
 @Composable
 private fun FtpLogin(set: TransferSettings, change: ((TransferSettings) -> TransferSettings) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    if (!open) { TextButton(onClick = { open = true }) { Text("Change port, user or password") }; return }
+    if (!open) { WordKey(onClick = { open = true }) { Text("Change port, user or password") }; return }
     var port by remember { mutableStateOf(set.ftpPort.toString()) }
     var user by remember { mutableStateOf(set.ftpUser) }
     var word by remember { mutableStateOf(set.ftpPassword) }
     val p = port.toIntOrNull()
     // Android keeps the ports below 1024 to itself.
     val good = p != null && p in 1024..65535 && user.isNotBlank() && word.isNotBlank()
-    OutlinedTextField(port, { port = it }, label = { Text("Port, 1024 to 65535") }, singleLine = true,
+    TextBox(port, { port = it }, label = { Text("Port, 1024 to 65535") }, singleLine = true,
                       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-    OutlinedTextField(user, { user = it }, label = { Text("User") }, singleLine = true)
-    OutlinedTextField(word, { word = it }, label = { Text("Password") }, singleLine = true)
+    TextBox(user, { user = it }, label = { Text("User") }, singleLine = true)
+    TextBox(word, { word = it }, label = { Text("Password") }, singleLine = true)
     Row {
-        Button(enabled = good, onClick = {
+        MainKey(enabled = good, onClick = {
             open = false
             change { it.copy(ftpPort = p!!, ftpUser = user.trim(), ftpPassword = word.trim()) }
         }) { Text("Save") }
@@ -336,9 +358,10 @@ fun CardScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         if (ended != seen && sending.what != What.CARD) { seen = ended; now.source?.takeIf { it in here }?.let(t::look) }
     }
 
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
            verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Head("Card or USB camera") { model.back() }
+        Art(Thing.CARD, Modifier.fillMaxWidth().height(156.dp))
 
         Section("What is connected") {
             if (here.isEmpty()) Line("Nothing yet. Connect a card reader, or the camera with its USB connection set to PTP or MTP.")
@@ -346,24 +369,27 @@ fun CardScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             else Pick("Look at", now.source?.name ?: "Choose one", here.map { it.name to it }) { t.look(it) }
             if (!allowed) {
                 Line("Cards show up here once Gallery Manager may see files.")
-                Button(onClick = ask) { Text("Allow") }
+                MainKey(onClick = ask) { Text("Allow") }
             }
-            OutlinedButton(onClick = { pick.launch(null) }) { Text("Choose the card or a folder on it") }
+            SideKey(onClick = { pick.launch(null) }) { Text("Choose the card or a folder on it") }
         }
 
         if (now.source != null) Section("On it") {
             when {
                 now.doing.isNotBlank() -> {
-                    if (now.total > 0) LinearProgressIndicator(progress = { now.done / now.total.toFloat() }, modifier = Modifier.fillMaxWidth())
-                    else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (now.total > 0) FilmProgress(progress = { now.done / now.total.toFloat() }, modifier = Modifier.fillMaxWidth())
+                    else FilmProgress(Modifier.fillMaxWidth())
                     Line(now.doing + if (now.total > 0) "  ·  ${now.done} of ${now.total}" else "")
                 }
-                now.error.isNotBlank() -> Text(now.error, color = MaterialTheme.colorScheme.error)
+                now.error.isNotBlank() -> Trouble(now.error)
                 !now.looked -> Line("Choose the server below, and what is new on it is found.")
                 now.shots == 0 -> Text("No photos or videos.")
                 now.new == 0 && now.gone == 0 -> Text("All ${now.shots} are backed up.")
                 now.new == 0 -> Text("Nothing new.")
-                else -> Text("${now.new} of ${now.shots} are not backed up yet.")
+                else -> Row(verticalAlignment = Alignment.Bottom) {
+                    Text("${now.new}", style = MaterialTheme.typography.displayLarge)
+                    Line("of ${now.shots} are not backed up yet", Modifier.padding(start = 10.dp, bottom = 10.dp))
+                }
             }
             if (now.looked && now.new > 0) {
                 val days = now.days.filter { it.new > 0 }
@@ -374,13 +400,13 @@ fun CardScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 if (days.size > 7) Line("${days.drop(7).sumOf { it.new }} more from earlier days")
             }
             if (now.looked && now.gone > 0) {
-                Text("${now.gone} sent before were not found on the server now.", color = MaterialTheme.colorScheme.error)
+                Trouble("${now.gone} sent before were not found on the server now.")
                 Line("Deleted there, or renamed and changed since. They are not sent again by themselves.")
-                TextButton(enabled = sending.what != What.CARD, onClick = { t.sendGone() }) { Text("Send them too") }
+                SideKey(enabled = sending.what != What.CARD, onClick = { t.sendGone() }) { Text("Send them too") }
             }
             if (now.looked && !now.asked)
                 Line("This server is older than 4.4.0, so only what this phone sent before is recognized.")
-            if (now.doing.isBlank()) TextButton(enabled = sending.what != What.CARD, onClick = { now.source?.let(t::look) }) { Text("Check again") }
+            if (now.doing.isBlank() && sending.what != What.CARD) WordKey(onClick = { now.source?.let(t::look) }) { Text("Check again") }
         }
 
         Section("Send") {
@@ -417,13 +443,13 @@ private fun Locations(model: AppViewModel, set: TransferSettings) {
             Locate.DAY -> "About every 15 minutes, less while the phone lies still. While receiving, every minute, and every 15 seconds with a camera connected."
         })
         if (set.locating == Locate.DAY && !Whereabouts.allDay(context))
-            Text("Android only allows it while the app is open. Choose All day again to change that.", color = MaterialTheme.colorScheme.error)
+            Trouble("Android only allows it while the app is open. Choose All day again to change that.")
         OnOff("Put them into new photos", set.insert,
               "By the time each photo was taken, so the camera's clock has to be right. A location a photo already has is kept.") { v ->
             t.change { it.copy(insert = v) } }
         Line(if (kept.first == 0) "None written down yet." else "${"%,d".format(kept.first)} kept on this phone, since ${kept.second}. " +
              "Only the days of the photos you send go to the server with them.")
-        if (kept.first > 0) TextButton(onClick = { forgetting = true }) { Text("Forget them") }
+        if (kept.first > 0) WordKey(onClick = { forgetting = true }) { Text("Forget them") }
     }
     if (forgetting) Sure("Forget where this phone was?", "${"%,d".format(kept.first)} positions are removed from this phone. Photos keep the locations they have.",
                          "Forget", { forgetting = false }) { t.forgetPositions() }
@@ -437,10 +463,10 @@ private fun OnServer(model: AppViewModel, set: TransferSettings) {
     if (set.inboxInto.isBlank()) return
     Section("Then, on $name") {
         Line("On everything in ${set.inboxInto}. You see the list before anything is changed.")
-        Button(onClick = { model.seeSent() }) { Text("See and rate them") }
+        MainKey(onClick = { model.seeSent() }) { Text("See and rate them") }
         for ((tool, words) in listOf("geotag" to "Add locations", "blur" to "Find blurry photos", "duplicates" to "Find duplicates",
                                      "cull" to "Cull by rating", "bydate" to "Sort into folders"))
-            OutlinedButton(onClick = { model.onSent(tool) }) { Text(words) }
+            SideKey(onClick = { model.onSent(tool) }) { Text(words) }
     }
 }
 
@@ -470,45 +496,44 @@ private fun Destination(model: AppViewModel, set: TransferSettings, what: What) 
 
     if (servers.isEmpty()) {
         Line("No server yet. Add the NAS or the PC first.")
-        OutlinedButton(onClick = { model.go(Where.SERVERS) }) { Text("Add a server") }
+        SideKey(onClick = { model.go(Where.SERVERS) }) { Text("Add a server") }
         return
     }
     Pick("Server", target?.name ?: "Choose a server", servers.map { it.name to it }) { t.choose(it) }
     if (target == null) return
     Line("Into")
-    Text(into)
-    TextButton(onClick = { picking = true }) { Text("Change folder") }
+    Text(into, style = MaterialTheme.typography.titleSmall)
+    WordKey(onClick = { picking = true }) { Text("Change folder") }
     val p = sending.progress
     when (sending.what) {
         what -> {
-            if (p.total > 0) LinearProgressIndicator(progress = { p.done / p.total.toFloat() }, modifier = Modifier.fillMaxWidth())
-            else LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (p.total > 0) FilmProgress(progress = { p.done / p.total.toFloat() }, modifier = Modifier.fillMaxWidth())
+            else FilmProgress(Modifier.fillMaxWidth())
             Line(if (p.total > 0) "${p.done} of ${p.total}  ·  ${p.now}" else "Looking for new ones")
-            OutlinedButton(onClick = { t.stopSending() }) { Text("Stop") }
+            SideKey(onClick = { t.stopSending() }) { Text("Stop") }
             if (what != What.CARD) LaunchedEffect(p.done) { if (p.done % 20 == 0) t.recount() }
         }
         else -> {
             val n = counts[what]?.waiting ?: 0
             // A card is looked through first, and with nothing new there is nothing to press.
-            if (n > 0 || what != What.CARD) Button(onClick = go) { Text(if (n > 0) "Send $n now" else "Send now") }
+            if (n > 0 || what != What.CARD) MainKey(onClick = go) { Text(if (n > 0) "Send $n now" else "Send now") }
             set.last[what.name]?.let {
                 val at = android.text.format.DateUtils.getRelativeTimeSpanString(it.at).toString()
-                if (it.trouble) Text("$at: ${it.words}", color = MaterialTheme.colorScheme.error) else Line("$at: ${it.words}")
+                if (it.trouble) Trouble("$at: ${it.words}") else Line("$at: ${it.words}")
             }
             set.behind(what)?.takeIf { (waits?.waiting ?: 0) > 0 }?.let {
-                Text("Nothing has finished sending for $it days.", color = MaterialTheme.colorScheme.error)
+                Trouble("Nothing has finished sending for $it days.")
             }
             if ((waits?.sent ?: 0) > 0) {
                 val asking = checking?.takeIf { !it.over }
-                OutlinedButton(onClick = { t.check(what) }, enabled = checking == null) { Text("Check the server's copies") }
+                SideKey(onClick = { t.check(what) }, enabled = checking == null) { Text("Check the server's copies") }
                 if (asking?.what == what) Line("Asking the server. ${asking.done} of ${asking.total}")
             }
             if (what != What.CARD) LaunchedEffect(set.last[what.name]) { t.recount() }
         }
     }
     waits?.passed?.takeIf { it.isNotEmpty() }?.let { kinds ->
-        Text("${kinds.values.sum()} not sent, the server does not take this kind: ${kinds.keys.sorted().joinToString(", ")}",
-             color = MaterialTheme.colorScheme.error)
+        Trouble("${kinds.values.sum()} not sent, the server does not take this kind: ${kinds.keys.sorted().joinToString(", ")}")
     }
     checking?.takeIf { it.over && it.what == what }?.let { c ->
         Sure("Send ${c.missing.size} files again?",
@@ -539,19 +564,20 @@ fun BackupScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     var allowed by remember { mutableStateOf(Storage.allowed(context)) }
     val ask = rememberPhotoAccess({ model.say(it) }) { allowed = true; t.recount() }
 
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
            verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Head("Phone backup") { model.back() }
+        Art(Thing.PHONE, Modifier.fillMaxWidth().height(140.dp))
         if (!allowed) Section("Photos on this phone") {
             Line("Gallery Manager needs to see them before it can send them.")
-            Button(onClick = ask) { Text("Allow") }
+            MainKey(onClick = ask) { Text("Allow") }
         }
         Section("Send") {
             val c = counts[What.PHONE]
             if (c != null && c.known) Line(waiting(c, "on this phone").ifBlank { "No photos in these folders." } +
                                            if (c.waiting > 0) "  ·  ${size(c.waitingBytes)}" else "")
             if (c != null && c.away.isNotEmpty())
-                Text("Not readable now, so not backed up: ${c.away.joinToString(", ")}", color = MaterialTheme.colorScheme.error)
+                Trouble("Not readable now, so not backed up: ${c.away.joinToString(", ")}")
             Destination(model, set, What.PHONE)
             Line("Each copy is checked as it arrives. Nothing is removed from this phone. " +
                  "A photo you change here later updates its own copy.")
@@ -562,11 +588,11 @@ fun BackupScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(f.removePrefix(Storage.main.path + "/"), modifier = Modifier.weight(1f))
                     if (shown.size > 1) IconButton(onClick = { t.change { it.copy(folders = shown - f) } }) {
-                        Icon(Icons.Filled.Close, "Remove $f")
+                        Icon(Ico.Close, "Remove $f")
                     }
                 }
             }
-            OutlinedButton(onClick = { adding = true }, enabled = allowed) { Text("Add a folder") }
+            SideKey(onClick = { adding = true }, enabled = allowed) { Text("Add a folder") }
         }
         Section("By itself") {
             OnOff("Back up every hour", set.auto) { v -> t.change { it.copy(auto = v) } }

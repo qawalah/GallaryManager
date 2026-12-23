@@ -6,7 +6,7 @@ in `app/version.py`, and the page header shows it.
 ## 4.4.0 - 2026-12-23
 
 A camera's card straight to the server, and locations from the phone, with Android
-app 2.2.0.
+app 3.1.0.
 
 ### Added
 

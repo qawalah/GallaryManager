@@ -37,7 +37,7 @@ data class TransferSettings(
     val ftpUser: String = "camera",
     val ftpPassword: String = "",
 
-    /** Before 2.2.0 only on or off, while receiving. Still read, for whoever turned it off. */
+    /** Before 3.1.0 only on or off, while receiving. Still read, for whoever turned it off. */
     val track: Boolean = true,
     val locate: String = "",
     /** Put what was written down into new photos, whichever way they came. */

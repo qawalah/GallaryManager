@@ -1,15 +1,16 @@
-# Gallery Manager: Android app 2.2.0
+# Gallery Manager: Android app 3.1.0
 
 Photo Manager on a phone: on the photos of a server (release 2.0.0 or later;
 4.1.0 or later to send photos to it, 4.2.0 to remove sent ones, 4.4.0 to recognize what is on a card) or on the phone's own.
 
-    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-2.2.0-debug.apk
-    ./gradlew testDebugUnitTest    → 107 JVM tests (needs python3)
+    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-3.1.0-debug.apk
+    ./gradlew testDebugUnitTest    → 109 JVM tests (needs python3)
     ./gradlew lintDebug
 
 ## What it does
 
-Three modes, one seat each on the bottom bar.
+Three modes, one seat each on the bottom bar (down the side on a tablet). The
+look is "the light table": `DESIGN.md`.
 
 **Tools** — everything the library can do, as forms: set up, check the list,
 apply, what happened.

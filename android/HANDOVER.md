@@ -53,9 +53,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `220` |
-| `versionName` | `2.2.0` |
-| APK name | `PhotoManager-2.2.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-2.2.0.apk` |
+| `versionCode` | `310` |
+| `versionName` | `3.1.0` |
+| APK name | `PhotoManager-3.1.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.1.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -65,7 +65,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **107 unit tests, 0 failures; lint 0 errors**.
+  **109 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -172,14 +172,17 @@ network** by that name, so renaming that button means changing `startFind` in
   feel of the rating drag (`Marking.DEADZONE` = 28 px, five stars at
   `Marking.REACH` = 0.45 of the height) is the most likely thing to need
   tuning — both one line.
-- **2.0.0, 2.1.0 and 2.2.0 have not been on a real phone or met a real camera.** 2.0.0 was driven by
+- **3.0.0's look ("the light table", `DESIGN.md`) has not been on a real phone.**
+  Every screen was drawn by `PicturesTest` (day, night, a tablet, large words)
+  and looked at; how the pencil marks and the slides move was not seen.
+- **2.0.0, 2.1.0 and 3.1.0 have not been on a real phone or met a real camera.** 2.0.0 was driven by
   hand on an Android 8 emulator: "This phone" starting, receiving over FTP with
   the screen off, a location written into the inbox, sending, sending again
   after a change, removing what was sent. Not seen anywhere yet: Android 11 and
   later (All files access, the newer background rules), the server's page inside
   the app (that emulator has no WebView; its sign-in is unit tested), the hourly
   backup, real cameras' FTP habits, a hotspot.
-- **2.2.0 (cards and locations) was driven by hand on the same Android 8 emulator**, with a
+- **3.1.0 (cards and locations, then still 2.2.0 and in the old look) was driven by hand on the same Android 8 emulator**, with a
   virtual card that Android mounted itself: finding what is new, sending, a renamed copy on
   the server and a photo that came over FTP both recognized, the card taken out, a location
   written on the server and on the phone, positions every 15 seconds with a camera connected.

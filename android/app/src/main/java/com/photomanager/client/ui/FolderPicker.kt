@@ -10,15 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,21 +53,21 @@ fun FolderPicker(
     val up = s?.parent?.takeIf { it != s.path }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(enabled = up != null) { at = up.orEmpty() }
-        Surface(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { at = up.orEmpty() }, enabled = up != null) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up a folder")
+                        Icon(Ico.Back, "Up a folder")
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        Text(title, style = MaterialTheme.typography.titleLarge)
                         Line(s?.path.orEmpty())
                     }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close") }
+                    IconButton(onClick = onDismiss) { Icon(Ico.Close, "Close") }
                 }
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (loading) FilmProgress(Modifier.fillMaxWidth())
                 if (s != null && s.error.isNotBlank())
-                    Text(s.error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp))
+                    Trouble(s.error, Modifier.padding(16.dp))
                 LazyColumn(Modifier.weight(1f)) {
                     if (s != null && s.items.isEmpty() && !loading && s.error.isBlank())
                         item { Line(if (files) "Nothing to choose here." else "No folders inside.", Modifier.padding(16.dp)) }
@@ -83,15 +76,15 @@ fun FolderPicker(
                                 if (p.file) onPick(p.path) else at = p.path
                             }.padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (p.file) Icons.AutoMirrored.Filled.InsertDriveFile else Icons.Filled.Folder, null)
+                            Icon(if (p.file) Ico.Page else Ico.Folder, null)
                             Gap(12.dp)
                             Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-                if (!files) Button(onClick = { onPick(s!!.path) },
+                if (!files) MainKey(onClick = { onPick(s!!.path) },
                                    enabled = !loading && !s?.path.isNullOrBlank() && s?.error.isNullOrBlank(),
-                                   modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                                   modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                     Text("Use " + s?.path.orEmpty().trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
                         .ifBlank { "this folder" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

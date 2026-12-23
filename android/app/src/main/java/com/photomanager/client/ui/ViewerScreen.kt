@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,18 +20,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,13 +40,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -60,15 +57,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -76,11 +73,11 @@ import com.photomanager.client.AppViewModel
 import com.photomanager.client.Source
 import com.photomanager.client.data.Marking
 import com.photomanager.client.data.Pic
+import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import kotlin.math.abs
 
 /**
  * One photograph, full screen, and everything you can do to it - with a thumb.
@@ -104,6 +101,7 @@ fun ViewerScreen(model: AppViewModel) {
     val inside by model.inside.collectAsStateWithLifecycle()
     val folder by model.folder.collectAsStateWithLifecycle()
     val hits by model.hits.collectAsStateWithLifecycle()
+    val home by model.home.collectAsStateWithLifecycle()
     val marksAll by model.marks.collectAsStateWithLifecycle()
     val culling by model.culling.collectAsStateWithLifecycle()
     val culled by model.culled.collectAsStateWithLifecycle()
@@ -117,6 +115,7 @@ fun ViewerScreen(model: AppViewModel) {
         Source.FOLDERS -> inside.inside?.items.orEmpty()
         Source.FILES -> folder.pictures.map { it.asPic() }
         Source.SEARCH -> remember(hits) { hits.map { it.asPic() } }
+        Source.LATEST -> home.latest.orEmpty()
     }
     LaunchedEffect(roll.isEmpty()) { if (roll.isEmpty()) model.closeViewer() }
     if (roll.isEmpty()) return
@@ -169,7 +168,15 @@ fun ViewerScreen(model: AppViewModel) {
         if (page < roll.lastIndex) scope.launch { pager.animateScrollToPage(page + 1) }
     }
 
-    Surface(Modifier.fillMaxSize(), color = Color.Black) {
+    // Black by day too, so the clock and the battery over it are white while it is open.
+    val window = (LocalContext.current as? android.app.Activity)?.window
+    val dark = isSystemInDarkTheme()
+    DisposableEffect(window) {
+        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        bars?.isAppearanceLightStatusBars = false; bars?.isAppearanceLightNavigationBars = false
+        onDispose { bars?.isAppearanceLightStatusBars = !dark; bars?.isAppearanceLightNavigationBars = !dark }
+    }
+    PhotoManagerTheme(dark = true) { Surface(Modifier.fillMaxSize(), color = Color.Black) {
         Box(Modifier.fillMaxSize()) {
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(),
                             userScrollEnabled = !culling && !zoomed,
@@ -193,7 +200,7 @@ fun ViewerScreen(model: AppViewModel) {
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { if (culling) model.setCulling(false) else model.closeViewer() }) {
-                        Icon(Icons.Filled.Close, contentDescription = if (culling) "Leave cull mode" else "Close",
+                        Icon(Ico.Close, contentDescription = if (culling) "Leave cull mode" else "Close",
                              tint = Color.White)
                     }
                     Column(Modifier.weight(1f)) {
@@ -201,7 +208,7 @@ fun ViewerScreen(model: AppViewModel) {
                              overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                         Text(if (culling) "${culled.size} judged  ·  ${(roll.size - pager.settledPage - 1).coerceAtLeast(0)} to go"
                              else "${pager.settledPage + 1} of ${roll.size}",
-                             color = Color(0xFFB9BEC7), style = MaterialTheme.typography.bodySmall)
+                             color = Color(0xFFB4B6AD), style = MaterialTheme.typography.bodySmall)
                     }
                     if (culling) {
                         IconButton(onClick = {
@@ -210,32 +217,38 @@ fun ViewerScreen(model: AppViewModel) {
                             val at = roll.indexOfFirst { it.path == back }
                             if (at >= 0) scope.launch { pager.animateScrollToPage(at) }
                         }, enabled = culled.isNotEmpty()) {
-                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo the last one",
-                                 tint = if (culled.isNotEmpty()) Color.White else Color(0xFF6B7280))
+                            Icon(Ico.Undo, contentDescription = "Undo the last one",
+                                 tint = if (culled.isNotEmpty()) Color.White else Color(0xFF6F726A))
                         }
                     } else {
                         TextButton(onClick = { model.setCulling(true); chrome = false }) {
+                            Icon(Ico.Cull, null, Modifier.size(20.dp), tint = Color.White)
+                            Gap(6.dp)
                             Text("Cull", color = Color.White)
                         }
                         IconButton(onClick = { settled?.let { model.loadDetail(it.path) } }) {
-                            Icon(Icons.Filled.Info, contentDescription = "Details", tint = Color.White)
+                            Icon(Ico.Info, contentDescription = "Details", tint = Color.White)
                         }
                         IconButton(onClick = { settled?.let { model.delete(it.path) } }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = Color(0xFFEF6D63))
+                            Icon(Ico.Trash, contentDescription = "Delete", tint = Color(0xFFFF7D93))
                         }
                     }
                 }
             }
 
             // ------------------------------------------------- cull legend
-            if (culling && culled.size < 3) Text(
-                "↑ rate    ↓ no stars    ← reject    → keep",
-                color = Color.White, textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp)
-                    .background(Color(0xAA000000), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+            if (culling && culled.size < 3) Row(
+                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(20.dp)
+                    .background(Color(0xCC000000), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 12.dp),
+            ) {
+                // Said the way they are done: the arrow is the swipe.
+                listOf(Ico.Back to "Reject", Ico.Up to "Rate", Ico.Up to "No stars", Ico.Back to "Keep").forEachIndexed { i, (icon, words) ->
+                    Column(Modifier.width(76.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(icon, null, Modifier.rotate(if (i > 1) 180f else 0f), tint = PENCIL)
+                        Text(words, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                }
+            }
 
             // ------------------------------------------------- marks bar
             // Not in cull mode: a second way to rate there would neither advance
@@ -247,36 +260,37 @@ fun ViewerScreen(model: AppViewModel) {
                            .windowInsetsPadding(WindowInsets.safeDrawing)
                            .padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Stars(marks?.stars ?: settled?.stars ?: 0, tint = Color(0xFFFFC53D), each = 30.dp) {
+                        Stars(marks?.stars ?: settled?.stars ?: 0, tint = StarColour, each = 30.dp) {
                             model.setStars(path, it)
                         }
                         Spacer(Modifier.weight(1f))
                         val now = marks?.colour ?: settled?.colour.orEmpty()
-                        Box(Modifier.size(22.dp).clip(CircleShape)
-                                .background(colourOf(now) ?: Color(0xFF3A3F48)))
-                        Gap(4.dp)
+                        colourOf(now)?.let { Box(Modifier.size(22.dp).clip(CircleShape).background(it)); Gap(6.dp) }
                         Pick("", if (now.isBlank()) "Colour" else colourName(now, marks?.colourNames),
                              listOf("No colour" to "") + MarkColours.map { colourName(it.first, marks?.colourNames) to it.first }) {
                             model.setColour(path, it)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { tagging = true }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Filled.Style, null, tint = Color.White)
+                        TextButton(onClick = { tagging = true }) {
+                            Icon(Ico.Tag, null, tint = Color.White)
                             Gap(6.dp)
-                            Text(marks?.tags?.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "Tags",
+                            Text(modifier = Modifier.widthIn(max = 200.dp), text = marks?.tags?.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "Tags",
                                  color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        Spacer(Modifier.weight(1f))
                         if (quick.isNotEmpty()) Pick("", "Quick tag", quick.mapIndexed { i, w ->
                             val on = marks?.tags.orEmpty().any { it.equals(w, true) }
                             "${i + 1}. $w" + (if (on) "  ✓" else "") to w
                         }) { model.toggleTag(path, it) }
                     }
-                    if (!marks?.shot.isNullOrBlank()) Text(marks!!.shot, color = Color(0xFFB9BEC7),
+                    if (!marks?.shot.isNullOrBlank()) Text(marks!!.shot, color = Color(0xFFB4B6AD),
                                                           style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
+    }
+
     }
 
     if (tagging && settled != null) {
@@ -287,6 +301,9 @@ fun ViewerScreen(model: AppViewModel) {
     }
     detail?.let { DetailSheet(it) { model.closeDetail() } }
 }
+
+/** The pencil over a photo, which is always on black, day or night. */
+private val PENCIL = Color(0xFFFF6B3A)
 
 private fun colourName(c: String, names: Map<String, String>?): String {
     val own = names?.get(c).orEmpty()
@@ -438,14 +455,26 @@ private fun PhotoPage(
         )
         if (pic.isVideo && !playing) IconButton(onClick = { playing = true },
                                                 modifier = Modifier.align(Alignment.Center).size(84.dp)) {
-            Icon(Icons.Filled.PlayCircle, contentDescription = "Play", tint = Color.White,
-                 modifier = Modifier.size(72.dp))
+            Box(Modifier.size(76.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Ico.Play, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(40.dp))
+            }
         }
-        preview?.let {
-            Text(it, color = Color(0xFFFFC53D), fontSize = 34.sp, textAlign = TextAlign.Center,
-                 modifier = Modifier.align(Alignment.Center)
-                     .background(Color(0x99000000), RoundedCornerShape(14.dp))
-                     .padding(horizontal = 18.dp, vertical = 10.dp))
+        // What letting go now would do, marked on the photo itself.
+        preview?.let { says ->
+            Column(Modifier.align(Alignment.Center).background(Color(0x99000000), RoundedCornerShape(6.dp))
+                       .padding(horizontal = 20.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                when (says) {
+                    "Reject" -> PencilMark(Mark.CROSS, Modifier.size(112.dp), PENCIL, 9.dp)
+                    "Keep" -> PencilMark(Mark.TICK, Modifier.size(112.dp), PENCIL, 9.dp)
+                    "No stars" -> {}
+                    else -> Row {
+                        val n = says.count { it == '★' }
+                        repeat(5) { Icon(if (it < n) Ico.StarOn else Ico.Star, null, Modifier.size(42.dp),
+                                         tint = if (it < n) StarColour else Color(0xFFB4B6AD)) }
+                    }
+                }
+                if (says.first().isLetter()) Text(says, color = Color.White, style = MaterialTheme.typography.titleLarge)
+            }
         }
     }
 }

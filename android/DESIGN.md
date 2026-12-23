@@ -1,0 +1,61 @@
+# How the Android app looks, and why
+
+**The light table** (3.0.0, owner 2026-12-23: "make it have a bit of character,
+introduce some graphics, and make it feel like an app by me ... this must be
+photography orientated"). Photos lie on a lit table as slides. A month is a
+strip of film, a group of tools is a box of film, and a red grease pencil marks
+whatever was picked, rejected or kept. By night the same room is a darkroom.
+
+It keeps the family traits of the owner's other apps (calm greys, one signal
+colour, drawn line icons, large light figures, flat objects drawn from plain
+shapes) and takes nothing from them: every object here belongs to photography.
+The web page has its own look ("the catalogue", `/DESIGN.md` at the root). The
+two share the typeface and the colours of the five groups of tools.
+
+## Where it is
+
+| | |
+|---|---|
+| `ui/Theme.kt` | the colours by day and by night, `Table` (what Material has no role for), type, corners |
+| `ui/Marks.kt` | the pencil: `Mark.LOOP`, `CROSS`, `TICK`, `LINE` |
+| `ui/Art.kt` | film (`Rebate`, `FilmProgress`, `FilmMeter`), the iris, the objects (`Thing`) |
+| `ui/Icons.kt` | `Ico`, the one icon set (24 grid, 1.8 stroke) |
+| `ui/Bits.kt` | keys, `Pick`, `PicTile`, `Slide`, `FolderWith`, `Empty`, `Trouble` |
+| `res/font/archivo.ttf` | Archivo, variable in weight and width (SIL OFL, `assets/licenses/Archivo-OFL.txt`, in the APK too) |
+
+## Rules
+
+- **The pencil is the only red-orange, and it only marks**: where you are (the
+  line under a page's name, the seat that is on), what is picked (a loop), what
+  goes (a cross), what stays, is chosen or worked (a tick). It never fills a
+  key and is never decoration. The main key of a screen is printed in ink.
+- **Amber is film**: lettering on its edge, exposed frames, the step a run is on.
+- **A group's colour is the server's** (`tone` in `/api/tasks`): on its box, and
+  across the top of a tool that came out of it. Nothing else uses those colours.
+- **Drop-downs for every choice** (`Pick`). No chips, pills or segmented rows.
+- **Panels are flat**, told from the table by tone. Corners are 4 (keys), 6
+  (panels, slides) and 8 dp (the large slide). No shadows, no side stripes.
+- **Figures are large and light, titles heavy and a little wide**, what is read
+  is plain. One face does all three. Sizes come from the theme's type scale.
+- **An object is drawn where it says something**: which box, which machine,
+  which way photos come in, what an empty page would hold. It is drawn in code
+  (`Thing`, on a 100 by 100 board), so it is sharp at any size and follows the
+  theme. A new group of tools gets the archive box until `thingFor` knows it.
+- **A graphic tells the truth.** The iris is open as far as the f-number says,
+  the camera's lens opens while it is receiving, a lit frame is work done.
+- **Motion is 180 to 600 ms, fast to leave and slow to settle** (`Settle`). The
+  pencil drawing its mark is the one thing that performs. With animations
+  switched off on the phone the marks are simply there.
+- **The viewer is black by day and by night**: the photo is the screen.
+- **Wide windows** (600 dp and up) seat the modes down the side. Photos take the
+  whole width; what is read or filled in keeps to 720 dp.
+
+## Looking at it
+
+`PicturesTest` draws every screen into `app/build/screens/`: a phone by day and
+by night, a tablet, and a small phone with large words. Run it with a server
+holding the sample library, and look at the pictures after changing a screen:
+
+```
+PM_TEST_SERVER=http://127.0.0.1:8899 ./gradlew testDebugUnitTest --tests '*PicturesTest*'
+```

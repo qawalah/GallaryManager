@@ -46,5 +46,9 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   released this one's work, improved. (2026-12-23) → DevStore
 - **Count again after the thing that was too new to count.** The inbox left out files written in the last seconds, and
   nothing asked again, so it said it was empty with a photo in it. (2026-12-23)
-- **A test CI leaves out is broken by whoever does not run it.** The app began to schedule work as it opens, and all of
-  `ScreensTest` failed from then on without anybody being told. Run it before a release. (2026-12-23) → DevStore
+- **Look at a drawn graphic by night as well as by day.** Black lens blades and film were clear on the light table and
+  gone on the dark one; no test could say so, only the picture did. (2026-12-23) → DevStore
+- **A screen test on the JVM has to draw twice before photos are there**, and wait in real time: its own clock runs
+  ahead of the network, so the first pictures showed empty slides that were not a bug. (2026-12-23) → DevStore
+- **A change to what the app does as it starts needs the screen tests run, though CI leaves them off.** 2.1.0 began
+  scheduling at start; every screen test after the first failed on `main` and nobody saw. (2026-12-23) → DevStore
