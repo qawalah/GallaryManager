@@ -14,6 +14,8 @@ data class ToolOption(
     val suffixes: List<String> = emptyList(), val needsOff: String = "", val onlyWhen: String = "",
     val tree: Boolean = false,
     val variables: List<Pair<String, String>> = emptyList(),
+    /** The other end of a range this box starts, what the two are called together, and values worth offering. */
+    val to: String = "", val pair: String = "", val common: List<Pair<String, String>> = emptyList(),
 ) {
     val isOn get() = default == "true"
 
@@ -113,6 +115,8 @@ object Tools {
         many = o.bool("many"), suffixes = o.words("suffixes"),
         needsOff = o.str("needs_off"), onlyWhen = o.str("only_when"), tree = o.bool("tree"),
         variables = o.list("variables").map { it.str("name") to it.str("label") },
+        to = o.str("to"), pair = o.str("pair"),
+        common = o.list("common").map { it.str("label") to it.str("value") },
     )
 
     private fun text(e: Any?): String = when (e) {

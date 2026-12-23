@@ -73,6 +73,14 @@ class Option:
     # "choice=one|two" is either of them, "a=1,b=2" is both at once, and a
     # switch is "true" or "false". The run itself never looks at this.
     only_when: str = ""
+    # The other end of a range: this box is where it starts, `to` names the one
+    # where it ends, and `pair` is what the two are called together. They are
+    # drawn side by side under that one name; the command line keeps both.
+    to: str = ""
+    pair: str = ""
+    # Values worth offering beside the box, as (value, label). The box still
+    # takes anything: this is what a phone can tap in place of typing.
+    common: tuple = ()
     # Nothing works until this is filled in. Drawn beside the label, so a form
     # of forty boxes says which one matters. It labels; the task still checks.
     required: bool = False
@@ -108,7 +116,9 @@ class Option:
                 "default": self.saved_default(), "help": self.help,
                 "group": self.group, "advanced": self.advanced,
                 "setting": self.setting, "needs_off": self.needs_off,
-                "only_when": self.only_when, "required": self.required}
+                "only_when": self.only_when, "required": self.required,
+                "to": self.to, "pair": self.pair,
+                "common": [{"value": v, "label": l} for v, l in self.common]}
 
 
 @dataclass
@@ -297,7 +307,10 @@ class Number(Option):
         if raw is MISSING or raw is None or raw == "":
             return self.saved_default()
         try:
-            v = float(raw)
+            # A phone's number pad has a comma for the decimal point in half of the
+            # world, and "2,8" was dropped without a word. "1,600" stays refused:
+            # it is one number or the other depending on who typed it.
+            v = float(re.sub(r"^(-?\d+),(\d{1,2})$", r"\1.\2", str(raw).strip()))
         except (TypeError, ValueError):
             return self.saved_default()
         if not math.isfinite(v):

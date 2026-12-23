@@ -21,6 +21,8 @@
 /* Before the first paint, so choosing Light never means watching the page load
    dark and then correct itself. Dark until somebody chooses: the photographs
    are the brightest thing on the page that way (4.0). Auto is still a choice. */
+if (/GalleryManagerApp/.test(navigator.userAgent))   // the Android app: css/20-ranges.css
+  document.documentElement.setAttribute("data-inapp", "");
 try{ var h = document.documentElement, t = localStorage.getItem("pm-theme") || "dark";
      if (t === "light" || t === "dark") h.setAttribute("data-theme", t);
      var dk = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);

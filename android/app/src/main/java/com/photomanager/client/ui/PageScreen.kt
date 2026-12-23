@@ -24,6 +24,22 @@ import com.photomanager.client.data.Link
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
+ * Said at the end of the browser's name, so that the page knows it is inside the app and leaves out what is only for a
+ * browser: its bar along the bottom, Sign out, and the cross that stops the server. `data-inapp` in the page's own style.
+ */
+internal const val IN_APP = "GalleryManagerApp"
+
+/** The same for a server from before 4.6, which does not look for the name. The bar's "More" was its only way to the
+ *  menu, so the menu's own key is shown. */
+internal const val NO_BAR = """(function(){
+  if (document.documentElement.hasAttribute('data-inapp') || document.getElementById('pm-inapp')) return;
+  var s = document.createElement('style'); s.id = 'pm-inapp';
+  s.textContent = '#bottom,#signout,#quit{display:none!important}body{padding-bottom:0!important}' +
+    '@media(max-width:860px){#menu{display:inline-flex!important}}';
+  document.head.appendChild(s);
+})()"""
+
+/**
  * The server's own page, for what a form cannot draw: the flow editor, the
  * renaming desk, charts. Signed in on the way, and kept to that one server -
  * a link that leads anywhere else opens in the phone's browser, without the
@@ -63,7 +79,11 @@ fun PageScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 settings.domStorageEnabled = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
+                settings.userAgentString = "${settings.userAgentString} $IN_APP"
                 webViewClient = object : WebViewClient() {
+                    override fun onPageCommitVisible(v: WebView, url: String) = v.evaluateJavascript(NO_BAR, null)
+                    override fun onPageFinished(v: WebView, url: String) = v.evaluateJavascript(NO_BAR, null)
+
                     override fun shouldOverrideUrlLoading(v: WebView, q: WebResourceRequest): Boolean {
                         val here = q.url.toString().toHttpUrlOrNull()?.let { Link.origin(it) }
                         if (here == r.first) return false

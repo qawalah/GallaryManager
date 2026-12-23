@@ -2666,24 +2666,101 @@ class InABrowser(unittest.TestCase):
         def work(pg):
             self.open_tab(pg, "bands")
             pg.wait_for_selector(".bandset", timeout=20000)
-            box = '.bandset[data-set="iso"] textarea'
-            pg.fill(box, "dim = 400\nbright = 1e9")
-            pg.click('.bandset[data-set="iso"] button:has-text("Keep these")')
-            pg.wait_for_timeout(600)
-            self.assertIn("Kept",
-                          pg.text_content('.bandset[data-set="iso"] .bandwhy'))
-            # a table that does not add up is refused, and says which line
-            pg.fill(box, "high = 800\nlow = 400\ntop = 1e9")
-            pg.click('.bandset[data-set="iso"] button:has-text("Keep these")')
-            pg.wait_for_timeout(600)
-            self.assertIn("line 2",
-                          pg.text_content('.bandset[data-set="iso"] .bandwhy'))
+            iso = '.bandset[data-set="iso"] '
+            names = lambda: pg.eval_on_selector_all(                 # noqa: E731
+                iso + ".bandname", "es => es.map(e => e.value || e.placeholder)")
+            why = lambda has: pg.wait_for_function(                  # noqa: E731
+                "([s, t]) => document.querySelector(s).textContent.includes(t)",
+                arg=[iso + ".bandwhy", has], timeout=8000)
+            keep = iso + 'button:has-text("Keep these")'
+            # no number to type for the last one, and nothing saying 1e9
+            self.assertFalse(pg.is_visible(iso + ".bandlast .bandedge"))
+            self.assertNotIn("1e9", pg.text_content(".bandsets"))
+            # taking bands away until two are left, and no further
+            for _ in range(5):
+                pg.click(iso + ".bandrow:nth-child(2) .bandoff")
+            self.assertEqual(names(), ["100 and under", "6400 and over"])
+            self.assertTrue(pg.is_disabled(iso + ".bandoff"))
+            why("Not kept yet")
+            # a band added with only a number names itself and finds its place
+            pg.click(iso + ".bandadd")
+            pg.keyboard.type("50")
+            pg.keyboard.press("Tab")
+            self.assertEqual(names(), ["Under 50", "100 and under", "6400 and over"])
+            self.assertEqual(pg.text_content(iso + ".bandrow:nth-child(2) .bandspan"),
+                             "50 to 150")
+            pg.click(keep)
+            why("Kept")
+            self.assertEqual(names(), ["Under 50", "100 and under", "6400 and over"])
+            self.assertIn("set by you", pg.text_content(iso + "summary"))
+            # what does not add up is refused, and says which band
+            pg.fill(iso + ".bandrow:nth-child(1) .bandedge", "150")
+            pg.click(keep)
+            why("has to go up to more than 150")
             # and the refusal did not half-save it
-            pg.click('.bandset[data-set="iso"] button:has-text("Put the built-in")')
-            pg.wait_for_timeout(600)
-            self.assertIn("100 and under",
-                          pg.eval_on_selector(box, "e => e.value"))
+            from core import bands
+            self.assertEqual(bands.as_rows("iso")[0]["edge"], "50")
+            pg.click(iso + 'button:has-text("Put the built-in")')
+            why("Kept")
+            self.assertEqual(len(names()), 7)
         self.page(work)
+
+    def test_a_range_is_one_name_and_two_boxes_with_the_usual_values(self):
+        def work(pg):
+            self.open_tab(pg, "search")
+            iso = pg.locator('#form .rng[aria-label="ISO"]')
+            self.assertEqual(iso.locator("input").count(), 2)
+            iso.locator(".rpick").first.select_option("800")
+            self.assertEqual(pg.input_value("#o_iso_from"), "800")
+            # what was typed is still an answer, and the list says it is one
+            pg.fill("#o_iso_from", "640")
+            iso.locator(".rpick").first.focus()
+            self.assertEqual(iso.locator(".rpick").first.input_value(), "-")
+            iso.locator(".rpick").first.select_option("")
+            self.assertEqual(pg.input_value("#o_iso_from"), "")
+            # a chart asks in seconds; the box says it as a camera does
+            pg.evaluate("() => searchFill({faster_than: 0.0025})")
+            self.assertEqual(pg.input_value("#o_faster_than"), "1/400")
+
+            pg.evaluate("() => goScreen('photos')")
+            pg.wait_for_selector("#filters", state="attached")
+            pg.evaluate("() => filterPanel()")
+            pg.wait_for_selector("#filters .rng")
+            # both ends of every pair, side by side on a phone as well
+            tops = pg.eval_on_selector_all("#filters .rng:not(.dates)", """es => es.map(
+                e => [...e.querySelectorAll('.rend')].map(r => r.getBoundingClientRect().top))""")
+            self.assertGreaterEqual(len(tops), 5)
+            for pair in tops:
+                self.assertEqual(len(set(pair)), 1, tops)
+            year = pg.eval_on_selector("#filters .rpick[data-years]",
+                                       "e => e.options[2].value")
+            self.assertRegex(year, r"^\d{4}-01-01$")
+            for sel in pg.query_selector_all("#filters .rpick[data-years]"):
+                sel.select_option(index=2)
+            self.assertEqual(pg.input_value("#filters [data-f=until]"),
+                             year[:4] + "-12-31")
+            pg.locator("#filters [data-f=faster_than] + .rpick").select_option("1/60")
+            pg.click("#filters button:has-text('Show these')")
+            self.assertEqual(pg.evaluate("() => FILTER.faster_than"), "1/60")
+            self.assertEqual(pg.evaluate("() => FILTER.since"), year)
+        self.phone(work)
+
+    def test_inside_the_android_app_there_is_one_bar_and_it_is_the_apps(self):
+        def work(pg):
+            self.assertTrue(pg.is_visible("#bottom"))
+            pg.evaluate("() => document.documentElement.setAttribute('data-inapp', '')")
+            pg.evaluate("() => { for (const n of ['quit', 'signout']) "
+                        "document.getElementById(n).hidden = false; }")
+            for gone in ("#bottom", "#quit", "#signout"):
+                self.assertFalse(pg.is_visible(gone), gone)
+            self.assertEqual(pg.evaluate(
+                "() => getComputedStyle(document.body).paddingBottom"), "0px")
+            # the bar was the only way to the menu on a phone, so its key is there
+            pg.click("#menu")
+            pg.wait_for_function("() => document.body.classList.contains('drawer')")
+            pg.wait_for_timeout(400)
+            self.assertTrue(pg.is_visible('#rail [data-s="places"], #rail :text("Places")'))
+        self.phone(work)
 
     # ------------------------------------------------- the way in, and the shape
 

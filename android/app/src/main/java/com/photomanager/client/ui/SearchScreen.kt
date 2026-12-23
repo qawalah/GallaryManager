@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.photomanager.client.AppViewModel
 import com.photomanager.client.Source
+import com.photomanager.client.data.Ranges
 import com.photomanager.client.data.Words
 
 /**
@@ -58,9 +59,8 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     var camera by remember { mutableStateOf("") }
     var lens by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
-    var focalFrom by remember { mutableStateOf("") }
-    var focalTo by remember { mutableStateOf("") }
-    var starsFrom by remember { mutableStateOf("") }
+    // The ends of every range, by the name the server's Search has for them.
+    var ends by remember { mutableStateOf(emptyMap<String, String>()) }
     var here by rememberSaveable { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize()) {
@@ -84,29 +84,13 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             item { Picked(model, "lens", "Lens", lens) { lens = it } }
             item { Picked(model, "tag", "Tags", tags) { tags = it } }
 
-            item {
-                Text("Focal length", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextBox(focalFrom, { focalFrom = it },
-                                      label = { Text("From (mm)") },
-                                      singleLine = true, modifier = Modifier.weight(1f))
-                    TextBox(focalTo, { focalTo = it },
-                                      label = { Text("To (mm)") },
-                                      singleLine = true, modifier = Modifier.weight(1f))
-                }
-            }
-            item {
-                Pick("At least this many stars", starsFrom.ifBlank { "Any" },
-                     listOf("Any" to "") + (1..5).map { "$it" to "$it" }, Modifier.fillMaxWidth()) { starsFrom = it }
-            }
+            item { ShotRanges(ends) { key, v -> ends = ends + (key to v) } }
 
             item {
                 MainKey(modifier = Modifier.fillMaxWidth(), onClick = {
                     model.search(mapOf(
                         "camera" to camera, "lens" to lens, "tags" to tags,
-                        "focal_from" to focalFrom, "focal_to" to focalTo,
-                        "stars_from" to starsFrom,
-                    ), if (here) folder.path else "")
+                    ) + ends, if (here) folder.path else "")
                 }, enabled = !busy) { Text(if (busy) "Looking…" else "Have a look") }
             }
 
@@ -138,6 +122,22 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         if (busy) FilmProgress(Modifier.fillMaxWidth())
     }
 }
+
+/** Every range a photo can be asked about, for Search and for the filter over the grid: the same five in the same order. */
+@Composable
+internal fun ShotRanges(ask: Map<String, String>, settle: Boolean = false, stars: Boolean = true, shot: Boolean = true,
+                        set: (String, String) -> Unit) =
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        @Composable fun One(title: String, from: String, to: String, common: List<Pair<String, String>>) =
+            Between(title, ask[from].orEmpty(), ask[to].orEmpty(), common, { set(from, it) }, { set(to, it) }, settle = settle)
+        if (stars) One("Stars", "stars_from", "stars_to", Ranges.stars)
+        if (!shot) return@Column
+        One("Focal length (mm)", "focal_from", "focal_to", Ranges.focal)
+        One("Aperture (f/)", "f_from", "f_to", Ranges.aperture)
+        One("ISO", "iso_from", "iso_to", Ranges.iso)
+        // Fastest first: "slower than" is where a range of speeds starts.
+        One("Shutter speed", "slower_than", "faster_than", Ranges.shutter)
+    }
 
 /**
  * A box with a Pick beside it, filled from `/api/values`.

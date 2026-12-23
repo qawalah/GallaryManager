@@ -150,6 +150,10 @@ def apply(plan) -> Result   # does what the plan said
 - Options with `setting=` fall back to the Setup value. `only_when="mode=amount"`
   shows a box only for that answer (`a|b` either, `x=1,y=true` both); page, flow
   editor and phone read it, the run and the command line do not.
+- Two options that are the ends of one range say so: `to="iso_to", pair="ISO"` on
+  the first, `common=` on both for the values worth offering (`COMMON` in
+  `core/find.py`; `data/Ranges.kt` is the phone's copy, a test compares them).
+  `library/js/30-ranges.js` and the phone's `ui/Between.kt` draw them as one.
 - Adding a feature: the module, one import line in `app/tasks/__init__.py`,
   an entry in `core/families.py`, and `tests/test_<name>.py`. A tab's
   `parent` should be in the same family as the tab.

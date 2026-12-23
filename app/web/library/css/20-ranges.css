@@ -1,0 +1,81 @@
+/* ---- a range: one name, two boxes side by side */
+.rng{min-width:0}
+.filtgrid .rng .lab{margin:0 0 4px}
+.rname{font-weight:600}
+.rrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:420px}
+.ropt{min-width:0}
+.rrow .rend{display:block;margin:0;font-weight:400;min-width:0}
+.rcap{display:block;font-size:12px;color:var(--dim);margin-bottom:2px}
+.rbox{position:relative;display:block}
+.rbox input{width:100%;max-width:none}
+.rbox.has input{padding-right:40px}
+/* The list is only its arrow, at the end of the box it fills. Its own words
+   would say the value a second time. */
+.rbox .rpick{position:absolute;right:1px;top:1px;bottom:1px;width:38px;min-height:0;
+  margin:0;padding:0;border:0;border-left:1px solid var(--line);color:transparent;cursor:pointer;
+  -webkit-appearance:none;appearance:none;background:
+    linear-gradient(45deg,transparent 50%,var(--ink) 50%) 12px 50%/6px 6px no-repeat,
+    linear-gradient(-45deg,transparent 50%,var(--ink) 50%) 18px 50%/6px 6px no-repeat}
+.rbox .rpick:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.rpick option{color:var(--ink);background:var(--card)}
+.rbox input[type=number]{-moz-appearance:textfield;appearance:textfield}
+.rbox input::-webkit-inner-spin-button{display:none}
+.rbox input[type=date]{min-height:40px;padding:9px 44px 9px 12px;border-radius:var(--r-ctl);
+  border:1px solid var(--line);background:var(--wash);color:var(--ink);font:inherit}
+html[data-mode=dark] .rbox input[type=date]{color-scheme:dark}
+/* Two dates and their lists need the width of two of anything else. */
+.filtgrid .rng.dates{grid-column:span 2}
+.dates .rrow{max-width:none}
+@media (max-width:860px){
+  .filtgrid .rng.dates{grid-column:1 / -1}
+  .rbox input[type=date]{font-size:16px;min-height:44px}
+  .rrow{max-width:none}
+  .filtgrid .dates .rrow{grid-template-columns:minmax(0,1fr)}
+}
+.filtgrid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.filtgrid .rname{font-size:12px;color:var(--dim)}
+.filtgrid .rend select:not(.rpick),.filtgrid .rend input{margin-top:0}
+.filtgrid .rbox .rpick{width:38px;margin:0}
+
+/* ---- the bands on a chart: a row for each, and where it starts worked out */
+.bandset summary{cursor:pointer;list-style:none}
+.bandset summary::-webkit-details-marker{display:none}
+.bandtop{display:flex;align-items:baseline;gap:8px;font-size:14px}
+.bandtop .bhow{font-size:12px;color:var(--dim)}
+.bandtop::after{content:"+";margin-left:auto;font-size:16px;color:var(--dim)}
+.bandset[open] .bandtop::after{content:"\2212"}
+.bandnames{display:block;font-size:12px;color:var(--dim);margin-top:2px}
+.bandset[open] .bandnames{display:none}
+.bandset .note{margin-top:4px}
+.bandrows{margin-top:8px}
+.bandrow,.bandheads{display:grid;grid-template-columns:minmax(0,1fr) 116px 40px;gap:2px 6px;
+  align-items:center}
+.bandrow{padding:8px 0;border-top:1px solid var(--line)}
+.bandheads{font-size:12px;color:var(--dim);padding:8px 0 4px}
+.bandrow .bandname{max-width:none}
+.bandoff{margin:0;width:40px;min-height:40px;padding:0;display:flex;align-items:center;
+  justify-content:center}
+.bandspan{grid-column:1 / -1;font-size:12px;color:var(--dim)}
+.bandto{display:flex;align-items:center;gap:3px;font-size:13px;color:var(--dim);min-width:0}
+.bandto input,.bandto select{flex:1;width:0;min-width:0;max-width:none}
+.bandlast .bandedge,.bandlast .bandunit,.bandrow:not(.bandlast) .bandrest{display:none}
+.bandunit:empty{display:none}
+.bandadd{margin:4px 0 0}
+.bandwhy.yet{color:var(--dim)}
+@media (max-width:860px){
+  .bandrow,.bandheads{grid-template-columns:minmax(0,1fr) 98px 40px}
+  .bandrow input{padding-left:8px;padding-right:6px}
+}
+
+/* ---- inside the Android app
+
+   The app has a bar and a way out of its own. A second bar under the page, a
+   lock that signs the app's own page out, and a cross that stops the server the
+   phone is running are for a browser. Its More is the menu key at the
+   top left, which a phone's browser is not shown, and that goes everywhere. */
+html[data-inapp] body #bottom,html[data-inapp] #signout,html[data-inapp] #quit{display:none!important}
+html[data-inapp] body{padding-bottom:0}
+@media (max-width:860px){
+  html[data-inapp] #menu{display:inline-flex}
+  html[data-inapp] .fmact,html[data-inapp] .rnbar{bottom:0}
+}

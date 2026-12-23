@@ -54,3 +54,6 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   scheduling at start; every screen test after the first failed on `main` and nobody saw. (2026-12-23) → DevStore
 - **Write it down, then answer.** The FTP server told the camera "Got it" before the app had noted the photo. It was
   hardly ever seen, until noting took longer and a test on a slow machine lost the race. (2026-12-23) → DevStore
+- **A web page shown inside an app has to be told so.** The server's page saw a narrow screen, took itself for a phone's
+  browser and drew its own bottom bar over the app's, with a cross that would have stopped the phone's own server. Before
+  hiding anything, find what it was the only way to: the bar's "More" was the only menu. (2026-12-23) → DevStore

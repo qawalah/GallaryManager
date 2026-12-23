@@ -219,7 +219,8 @@ register(Task(
                     "lens, focal, aperture, iso, shutter, colour, tags, "
                     "separated by commas. Blank ignores this."),
 
-        Option("since", "Taken on or after", default="", group="Date",
+        Option("since", "Taken on or after", default="",
+               to="until", pair="Date taken", group="Date",
                help="The earliest date to include. Type a year, a month or a "
                     "day: 2022, 2022-07 or 2022-07-14. Blank means no start "
                     "date."),
@@ -235,10 +236,13 @@ register(Task(
                help="Part of the lens name is enough, for example 25/F1.7. "
                     "Blank means any lens."),
         Number("focal_from", "Focal length from (mm)", default="",
+               to="focal_to", pair="Focal length (mm)",
+               common=find.COMMON["focal"],
                group="Camera and lens",
                help="The shortest focal length to include, in millimetres. "
                     "Blank means no lower limit."),
-        Number("focal_to", "Focal length to (mm)", default="", group="Camera and lens",
+        Number("focal_to", "Focal length to (mm)", default="",
+               common=find.COMMON["focal"], group="Camera and lens",
                help="The longest focal length to include, in millimetres. "
                     "Blank means no upper limit."),
         Flag("focal35", "Full-frame focal length", default=False,
@@ -248,30 +252,42 @@ register(Task(
                   "every camera. A photo that does not record the equivalent "
                   "cannot be compared, so it is left out and counted."),
 
-        Number("f_from", "Aperture from f/", default="", group="Exposure",
+        Number("f_from", "Aperture from f/", default="",
+               to="f_to", pair="Aperture (f/)",
+               common=find.COMMON["aperture"], group="Exposure",
                help="The widest aperture to include, as the f-number, for "
                     "example 1.7. Blank means no limit."),
-        Number("f_to", "Aperture to f/", default="", group="Exposure",
+        Number("f_to", "Aperture to f/", default="",
+               common=find.COMMON["aperture"], group="Exposure",
                help="The narrowest aperture to include, as the f-number, for "
                     "example 8. Blank means no limit."),
-        Number("iso_from", "ISO from", default="", group="Exposure",
+        Number("iso_from", "ISO from", default="",
+               to="iso_to", pair="ISO",
+               common=find.COMMON["iso"], group="Exposure",
                help="The lowest ISO to include. Blank means no lower limit."),
-        Number("iso_to", "ISO to", default="", group="Exposure",
+        Number("iso_to", "ISO to", default="",
+               common=find.COMMON["iso"], group="Exposure",
                help="The highest ISO to include. Blank means no upper limit."),
+        Option("slower_than", "Fastest shutter speed", default="",
+               to="faster_than", pair="Shutter speed",
+               common=find.COMMON["shutter"], group="Exposure",
+               help="Only this shutter speed or slower, written as a "
+                    "camera shows it: 1/30, or 2 for two seconds. Blank "
+                    "means no limit."),
         Option("faster_than", "Slowest shutter speed", default="",
+               common=find.COMMON["shutter"],
                group="Exposure",
                help="Only this shutter speed or faster, written as a "
                     "camera shows it: 1/250, or 2 for two seconds. Blank "
                     "means no limit."),
-        Option("slower_than", "Fastest shutter speed", default="", group="Exposure",
-               help="Only this shutter speed or slower, written as a "
-                    "camera shows it: 1/30, or 2 for two seconds. Blank "
-                    "means no limit."),
 
-        Number("stars_from", "Stars from", default="", group="Rating and tags",
+        Number("stars_from", "Stars from", default="",
+               to="stars_to", pair="Stars",
+               common=find.COMMON["stars"], group="Rating and tags",
                help="The lowest rating to include, 0 to 5. Blank means no "
                     "lower limit."),
-        Number("stars_to", "Stars to", default="", group="Rating and tags",
+        Number("stars_to", "Stars to", default="",
+               common=find.COMMON["stars"], group="Rating and tags",
                help="The highest rating to include, 0 to 5. Blank means no "
                     "upper limit."),
         Choice("colour", "Colour label", default="", choices=COLOURS,

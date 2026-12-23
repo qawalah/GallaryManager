@@ -214,7 +214,7 @@ private fun Form(model: AppViewModel, r: ToolRun, modifier: Modifier) {
             val shown = g.options.filter { it.shown(r.values) }
             if (shown.isEmpty()) return@items
             if (g.name.isBlank()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                shown.forEach { key(it.name) { Field(model, it, r.values) } }
+                Fields(model, shown, r.values)
             } else Panel(Modifier.fillMaxWidth()) {
                 var open by rememberSaveable { mutableStateOf(
                     (!g.advanced && !r.tool.foldGroups) || g.name in r.tool.openGroups) }
@@ -226,7 +226,7 @@ private fun Form(model: AppViewModel, r: ToolRun, modifier: Modifier) {
                 }
                 if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                                  verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    shown.forEach { key(it.name) { Field(model, it, r.values) } }
+                    Fields(model, shown, r.values)
                 }
             }
         }
@@ -234,6 +234,27 @@ private fun Form(model: AppViewModel, r: ToolRun, modifier: Modifier) {
     MainKey(onClick = { model.tools.look() }, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
         Text(if (r.tool.settings) r.tool.runLabel.ifBlank { "Save" }
              else r.tool.runLabel.ifBlank { "Check the list" })
+    }
+}
+
+/** The boxes of one group. Two that are the ends of one range are drawn as that range. */
+@Composable
+private fun Fields(model: AppViewModel, shown: List<ToolOption>, values: Map<String, String>) {
+    val ends = shown.filter { it.to.isNotBlank() }.map { it.to }.toSet()
+    shown.forEach { o ->
+        val end = shown.firstOrNull { it.name == o.to }
+        if (o.name in ends) return@forEach
+        key(o.name) {
+            if (end == null) Field(model, o, values) else Column(Modifier.fillMaxWidth()) {
+                var help by remember { mutableStateOf(false) }
+                Between(o.pair, values[o.name].orEmpty(), values[end.name].orEmpty(), o.common,
+                        { model.tools.set(o.name, it) }, { model.tools.set(end.name, it) },
+                        enabled = !o.locked(values), number = o.kind == "number", toCommon = end.common) {
+                    TextButton(onClick = { help = !help }) { Text(if (help) "Less" else "Help") }
+                }
+                if (help) { Line("From: ${o.help}"); Line("To: ${end.help}") }
+            }
+        }
     }
 }
 

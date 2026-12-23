@@ -3,10 +3,35 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
-## Unreleased
+## 4.6.0 - 2026-12-23
+
+Ranges that are easy to ask for, and chart bands without the typing, with Android
+app 3.3.0.
+
+### Changed
+
+- **Chart bands are rows, not a box of text.** Each band is a name and the number it
+  goes up to. Where it starts is worked out and shown, the last one takes the rest,
+  and rows put themselves in order. A name left empty is made from the numbers.
+- **Every range is one thing**: a name with From and To side by side, in the filter
+  over the photos, the album maker, Search and Setup's bracket sizes. Each end offers
+  the usual values (f-stops, ISO, focal lengths, shutter speeds, stars, your years)
+  and still takes anything typed.
+- **The photo filter and the album maker have shutter speed.** Only Search had it.
+- **Android: Search and the filter have stars, focal length, aperture, ISO and shutter
+  speed**, picked from a list or typed on a number pad. A tool's ranges are drawn as
+  pairs too.
+- **Stars, tags and phone backups write far less to the app's own files**: once in
+  half a minute, not once per photo.
 
 ### Fixed
 
+- **The web page's own bottom bar no longer shows inside the Android app**, nor its
+  Sign out, nor the cross that stopped the phone's own server. The menu key at the top
+  left goes everywhere the bar went.
+- **A range typed the wrong way round finds photos**: ISO 800 to 100 is 100 to 800.
+- **A decimal comma is a decimal point** in a number box. "2,8" was dropped.
+- **A shutter band ending at 0.7 seconds** came back as 1/1.
 - **A power cut while photos move to another drive cannot lose them.** Each copy is
   on the disk before its original is deleted, and an edited photo before it takes
   the old one's place. Large moves between drives and edits to many photos take a
@@ -17,11 +42,6 @@ in `app/version.py`, and the page header shows it.
 - **Re-read library reads every photo again.** It was answered from saved notes.
 - **A first reading of the library that is cut off goes on from where it was**, give
   or take a minute or two, instead of from the start.
-
-### Changed
-
-- **Stars, tags and phone backups write far less to the app's own files**: once in
-  half a minute, not once per photo.
 
 ## 4.4.0 - 2026-12-23
 

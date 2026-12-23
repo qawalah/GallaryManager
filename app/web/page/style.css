@@ -760,12 +760,6 @@ a.fgo:hover{color:var(--accent);border-bottom-color:var(--accent)}
 /* ---- the two Setup editors that are about a tab rather than about a row */
 .bandset{border:1px solid var(--line);border-radius:var(--r-ctl);padding:10px 12px;
   background:var(--card);margin-bottom:10px}
-.bandset h4{margin:0 0 2px;font-size:14px}
-.bandhow{font-size:12px;color:var(--dim)}
-/* Tall enough for the longest built-in set (shutter, eight bands) without a
-   scrollbar: a table you have to scroll to read is a table you edit blind. */
-.bandset textarea{width:100%;box-sizing:border-box;margin:8px 0 0;min-height:210px;
-  font:13px/1.6 ui-monospace,monospace;resize:vertical}
 .bandacts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 .bandacts button{margin:0;padding:6px 11px;font-size:13px}
 .bandwhy{font-size:13px;color:var(--bad);min-height:1.2em}
