@@ -101,7 +101,7 @@ tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,
                  merge_wording.py (an exported wording.json into app/tasks),
                  audit_results.py (audit runs as data; compares two)
-tests/           about 3,160 unittest tests in 113 modules; fixtures/ committed
+tests/           about 3,180 unittest tests in 115 modules; fixtures/ committed
 docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned),
                  AUDIT.md (the December 2026 baseline: bugs by id, first-time
                  user, leaner suggestions), audit/ (its reports, results as

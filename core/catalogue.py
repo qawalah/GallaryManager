@@ -37,13 +37,14 @@ is written to a photograph. It is a list of what is there.
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import threading
 import time
 
 from .photo import is_picture, kind
-from .store import store_path
+from .store import store_path, write_rows
 
 VERSION = 2
 FILE = "catalogue.json"
@@ -70,7 +71,13 @@ UNREADABLE_NAMES = 20
 # How many photographs are read again on the spot after a change. More than this
 # is a pass, which can be watched and stopped.
 READ_NOW = 200
-SAVE_SOON = 2.0
+# How long after a change the index is written. Every change inside it is one
+# write: at two seconds, a phone backing up onto a library of 100,000 wrote
+# twenty-four megabytes for every photo that arrived.
+SAVE_SOON = 30.0
+# How often a pass that is still reading writes down what it has learned, so a
+# first index of an hour that is cut off does not start from nothing.
+SAVE_PART = 60.0
 
 
 class Catalogue:
@@ -108,7 +115,11 @@ class Catalogue:
         # a photograph simply is not there, which looks like the app lost it.
         self.unreadable = 0
         self.unreadable_names: list = []   # the first few, {"path", "error"}
+        # Folders the last pass could not list, the same way. What was known
+        # in them is kept: not being able to look is not finding them empty.
+        self.unread_folders: list = []
         self._lock = threading.Lock()
+        self._disk = threading.Lock()      # one write of the file at a time
         self._order: list = []             # (sort key, path), newest first
         self._thread = None
         self._for: list = []               # what the running pass is reading
@@ -145,13 +156,20 @@ class Catalogue:
     def save(self) -> bool:
         if not self.path:
             return False
+        with self._disk:
+            return self._save()
+
+    def _save(self) -> bool:
         with self._lock:
-            body = {"v": VERSION, "when": self.when, "roots": list(self.roots),
-                    "files": dict(self.files)}
+            if self._saving is not None:     # this write is the one it wanted
+                self._saving.cancel()
+                self._saving = None
+            head = {"v": VERSION, "when": self.when, "roots": list(self.roots)}
+            files = dict(self.files)
         tmp = self.path + ".part"
         try:
             with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(body, fh, separators=(",", ":"))
+                write_rows(fh, head, "files", files)
             os.replace(tmp, self.path)
             return True
         except OSError:
@@ -188,6 +206,7 @@ class Catalogue:
                     "stale": self.stale, "error": self.error,
                     "unreadable": self.unreadable,
                     "unreadable_names": [dict(u) for u in self.unreadable_names],
+                    "unread_folders": [dict(u) for u in self.unread_folders],
                     "roots": list(self.roots)}
 
     def entry(self, path: str):
@@ -539,9 +558,12 @@ class Catalogue:
             self._saving.start()
 
     def _save_now(self) -> None:
-        with self._lock:
-            self._saving = None
         self.save()
+
+    def flush(self) -> bool:
+        """Write a save that is still waiting for its moment, now."""
+        with self._disk:                  # and wait for one half way through
+            return self._save() if self._saving is not None else False
 
     def stop(self) -> None:
         self._stop = True
@@ -550,10 +572,17 @@ class Catalogue:
         """Bring the index up to date. Reads only what it has to.
 
         `deep` throws the notes away and reads everything again, which is the
-        button for "it is wrong and I do not know why".
+        button for "it is wrong and I do not know why". Both sets of notes: this
+        index's and the ones in `core/facts.py`, which answered for every file
+        without opening one.
+
+        What a pass did not get to see it leaves as it was. A folder the share
+        would not list this minute, or the rest of the library when the pass is
+        stopped, used to leave the grid as if the photographs had been deleted.
         """
         from . import facts
         from . import find
+        from . import sidecar
         from . import steady
         from . import walk as W
 
@@ -586,8 +615,13 @@ class Catalogue:
 
         found: list = []
         seen: set = set()
+        unlisted: list = []
         for root in roots:
-            for path in W.walk(root).files:
+            walked = W.walk(root)
+            unlisted += [{"path": folder, "error": why}
+                         for folder, why in walked.errors
+                         if not _went(folder, root)]
+            for path in walked.files:
                 if path in seen:
                     continue
                 seen.add(path)
@@ -596,15 +630,30 @@ class Catalogue:
 
         with self._lock:
             self.total = len(found)
-            was = dict(self.files) if not deep else {}
+            known = dict(self.files)
+        was = {} if deep else known
+        if deep:
+            sidecar.forget()
 
         reader = facts.reader()
         fresh: dict = {}
         added = 0
         unreadable = 0
         unreadable_names: list = []
+
+        def failed(path, exc) -> None:
+            nonlocal unreadable
+            unreadable += 1
+            if len(unreadable_names) < UNREADABLE_NAMES:
+                why = (str(exc).strip().splitlines() or [""])[0]
+                unreadable_names.append({
+                    "path": path, "error": (why or type(exc).__name__)[:200]})
+
+        saved = time.monotonic()
+        reached = len(found)
         for n, path in enumerate(found, 1):
             if self._stop:
+                reached = n - 1
                 break
             if n % 25 == 0:
                 with self._lock:
@@ -612,9 +661,17 @@ class Catalogue:
                     self.now = os.path.basename(path)
                 if progress:
                     progress(n, len(found), os.path.basename(path))
+                if time.monotonic() - saved >= SAVE_PART:
+                    saved = time.monotonic()
+                    reader.save()
             try:
                 st = os.stat(path)
-            except OSError:
+            except (FileNotFoundError, NotADirectoryError):
+                continue                   # gone since the folder was listed
+            except OSError as exc:
+                if path in known:
+                    fresh[path] = known[path]
+                failed(path, exc)
                 continue
             # Held from the stat to the decision. Asking whether this file has
             # changed, and then reading it if it has, are questions about one
@@ -627,31 +684,45 @@ class Catalogue:
                         and len(old) == len(FIELDS):
                     fresh[path] = old
                     continue
+                if deep:
+                    reader.forget(path)
                 try:
                     fresh[path] = _read_entry(path, st, sig, find, reader)
                     added += 1
                     with self._lock:
                         self.reading = added
                 except Exception as exc:                   # noqa: BLE001
-                    unreadable += 1
-                    if len(unreadable_names) < UNREADABLE_NAMES:
-                        why = (str(exc).strip().splitlines() or [""])[0]
-                        unreadable_names.append({
-                            "path": path,
-                            "error": (why or type(exc).__name__)[:200]})
+                    failed(path, exc)
                     continue
         reader.save()
 
+        # Stopped by the loop above, not by a Stop that came after the last file.
+        stopped = reached < len(found)
+        belongs = self._belongs()
+        dark = _normed(u["path"] for u in unlisted)
         with self._lock:
-            gone = len(was) - sum(1 for p in was if p in fresh)
+            # From the index as it is now, not as it was when the pass began: a
+            # photograph this app moved meanwhile is already at its new place.
+            if stopped:
+                seen_now = set(found[:reached])
+                for p, e in self.files.items():
+                    if p not in seen_now:
+                        fresh.setdefault(p, e)
+            elif dark:
+                for p, e in self.files.items():
+                    if p not in fresh and belongs(p) and _inside(
+                            os.path.normcase(os.path.abspath(p)), dark):
+                        fresh[p] = e
+            gone = sum(1 for p in known if p not in fresh)
             self.files = fresh
             self.roots = roots
             self.when = time.time()
             self.unreadable = unreadable
             self.unreadable_names = unreadable_names
+            self.unread_folders = unlisted
             self.building = False
-            self.stale = self.writes != began
-            if not self._stop:
+            self.stale = stopped or self.writes != began
+            if not stopped:
                 self.unread = False
             self.done = len(fresh)
             self.total = len(fresh)
@@ -672,7 +743,7 @@ class Catalogue:
         if added or gone or moved:
             self.save()
         return {"photos": len(fresh), "added": added, "gone": max(0, gone),
-                "stopped": self._stop, "written": bool(added or gone or moved)}
+                "stopped": stopped, "written": bool(added or gone or moved)}
 
     def start(self, roots, deep: bool = False) -> bool:
         """Refresh on a thread of its own, if one is not already running.
@@ -709,6 +780,19 @@ class Catalogue:
         if thread is not None:
             thread.join(timeout)
         return dict(self.last) if not self.busy() else {}
+
+
+def _went(folder: str, root: str) -> bool:
+    """Was this folder deleted while the walk was on its way to it? Only when it
+    is not there and its library is: a share that has gone away takes both."""
+    try:
+        os.stat(folder)
+    except (FileNotFoundError, NotADirectoryError):
+        return os.path.normcase(folder) != os.path.normcase(root) \
+            and os.path.isdir(root)
+    except OSError:
+        pass
+    return False
 
 
 # What the sort key of a photo with no date starts with: below every real year.
@@ -789,6 +873,14 @@ def shared() -> Catalogue:
             except Exception:                              # noqa: BLE001
                 _ONE = Catalogue("")
         return _ONE
+
+
+def flush() -> bool:
+    """Write the index if a change to it is still waiting. For the way out."""
+    return _ONE.flush() if _ONE is not None else False
+
+
+atexit.register(flush)
 
 
 def forget_all() -> None:

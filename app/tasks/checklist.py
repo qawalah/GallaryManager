@@ -162,6 +162,16 @@ def _index_line():
     if not state.get("ready"):
         return None
     count = int(state.get("unreadable") or 0)
+    folders = state.get("unread_folders") or []
+    if folders:
+        n = len(folders)
+        said = (f"{n:,} folder{'' if n == 1 else 's'} could not be read: "
+                + ", ".join(f"{f.get('path')} ({f.get('error') or '?'})"
+                            for f in folders[:3]) + (", ..." if n > 3 else "")
+                + ". What was known there is still shown.")
+        if count:
+            said += " " + unreadable_said(count, state.get("unreadable_names") or [])
+        return ("Library index", WARN, said, "")
     if not count:
         return ("Library index", OK,
                 f"{int(state.get('photos') or 0):,} files, every one read", "")

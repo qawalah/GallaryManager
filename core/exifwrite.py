@@ -24,7 +24,6 @@ from __future__ import annotations
 import datetime as _dt
 import os
 import re as _re
-import shutil
 import struct
 
 from . import exif as E
@@ -32,7 +31,7 @@ from . import jpegseg
 from . import perms
 from . import sidecar as sc
 from .photo import kind, read_capture, sane_coordinate
-from .replace import one_at_a_time, write_over
+from .replace import copy_kept, one_at_a_time, write_over
 
 # GPS directory tags
 G_VERSION = 0x0000
@@ -258,7 +257,7 @@ def write_gps(path: str, lat: float, lon: float, altitude: float | None = None,
         while os.path.exists(dest):
             dest = os.path.join(backup_folder, f"{stem}_{n}{ext}")
             n += 1
-        shutil.copy2(path, dest)
+        copy_kept(path, dest)
         perms.like(dest, path)
 
     stamp = os.stat(path)

@@ -62,6 +62,18 @@ holds what Setup used to say takes the new value, one somebody typed into
 stays theirs. A library that is set but not mounted keeps its index; only no
 library at all empties it.
 
+**What a pass did not see, it leaves as it was.** A folder the share would not
+list for a moment, and everything a stopped pass had not come to, used to leave
+the grid as if the photographs had been deleted. They stay now, and the rail and
+the Checklist name the folder. One that was deleted while the walk was on its way
+is told apart by the library still being there without it.
+
+**The index is written half a minute after a change, not two seconds.** It is one
+file, so one star wrote all of it: 53 MB with the read cache, on 100,000
+photographs. Eight stars four seconds apart were 406 MB and are now 48. What a
+crash can lose is only what the next pass reads again. A pass still reading saves
+the read cache every minute, so a first index that is cut off goes on from there.
+
 The same goes for the folders each tab remembers (`core/recent.py`). A run
 on Setup's own value is following Setup, not choosing a folder, so it is not
 remembered - remembering it is how Search came to open on the old library,
@@ -346,7 +358,7 @@ in two threads then saved their own copies over each other, and a flow of five
 tasks rewrote a multi-megabyte file five times in a minute. Now the notes are
 read once when the process first asks, shared by every reader behind a lock,
 and a task's `save()` only asks for a write: the saves of one pass are gathered
-into one, made a couple of seconds later or when the run ends. Each task still
+into one, made half a minute later or when the run ends. Each task still
 gets its own reader for its own counts, and the signature is still checked on
 every ask, because a twenty-minute pass is long enough for Lightroom to rewrite
 a sidecar half way through it.
@@ -1300,6 +1312,10 @@ The tests are in `tests/test_data_loss.py`; the ids are in `docs/AUDIT.md`.
   wrongly called safe is lost when the card is formatted.
 - **A setting that holds a path follows the folder**: Skip everywhere, flow steps
   and the trees, whether it was renamed here or changed in Setup.
+- **A copy is on the disk before its original goes** (`replace.force`). A finished
+  write is only in memory for up to half a minute, so a move to another drive and
+  a power cut could leave neither. The same goes for a photo written over by its
+  edited copy. It costs a disk write per file, and none for a move within a drive.
 - **Settings are saved under a lock** (`store.locked`), and a file that cannot
   be read is kept under another name, never written over.
 

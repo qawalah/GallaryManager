@@ -58,6 +58,7 @@ from . import sidecar as _sc
 from . import tags as _tags
 from .exifwrite import rating_of
 from .photo import RAW_EXTS, Capture, read_capture
+from .store import write_rows
 
 VERSION = 2          # bump to throw away every cached answer
 
@@ -184,7 +185,11 @@ _READER = {**{ext: "#raw1" for ext in RAW_EXTS | {".png", ".tif", ".tiff",
 # flow is several tasks, and the index loop is another, so a pass over a large
 # library rewrote the same multi-megabyte file a handful of times within a
 # minute. Saves that land inside this window are one write.
-SAVE_AFTER = 2.0
+#
+# Half a minute, because rating a shoot in the viewer is a save every few
+# seconds, and each one wrote thirty megabytes on a library of 100,000. A crash
+# inside it costs reading those few photographs again, and nothing else.
+SAVE_AFTER = 30.0
 
 
 class _Store:
@@ -205,6 +210,7 @@ class _Store:
     def __init__(self, path: str = ""):
         self.path = path
         self.lock = threading.Lock()
+        self.disk = threading.Lock()       # one write of the file at a time
         self.entries: dict = {}
         self.dirty = False
         self.writes = 0                    # how many times the file was written
@@ -239,6 +245,10 @@ class _Store:
 
     def flush(self) -> bool:
         """Write the notes now, if anything changed. Best effort, always."""
+        with self.disk:
+            return self._flush()
+
+    def _flush(self) -> bool:
         with self.lock:
             if self._timer is not None:
                 self._timer.cancel()
@@ -254,7 +264,7 @@ class _Store:
         try:
             tmp = self.path + ".part"
             with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump({"v": VERSION, "files": snap}, fh)
+                write_rows(fh, {"v": VERSION}, "files", snap)
             os.replace(tmp, self.path)
             with self.lock:
                 self.writes += 1
@@ -284,8 +294,7 @@ def flush() -> int:
     """Write every store that has unsaved notes. For the end of a run, and exit.
 
     The timer would get there on its own; this is for the moments when waiting
-    is wrong - a command-line run about to exit, or a run that has just finished
-    and whose notes the next run should not have to wait two seconds for.
+    is wrong - a command-line run about to exit, or a run that has just finished.
     """
     with _STORES_LOCK:
         stores = list(_STORES.values())

@@ -112,17 +112,17 @@ async function tickIndex(){
   const every = Date.now() < IDXSOON ? IDX_BUSY_MS : IDX_IDLE_MS;
   if (!IDX.building && Date.now() - IDXASKED < every - 100) return;
   const was = IDX.building, count = IDX.photos, changes = IDX.changes,
-        unread = IDX.unreadable;
+        unread = unreadCount();
   await refreshIndex();
   if (!IDX.building && !was && IDX.photos === count
-      && IDX.changes === changes && IDX.unreadable === unread) return;
+      && IDX.changes === changes && unreadCount() === unread) return;
   const bar = document.getElementById("idxbar");
   if (bar) drawIndexing();
   /* Only when a pass actually CHANGED something - the index says how many
      passes have. A pass that read nothing and dropped nothing is not news, and
      redrawing for it is why Home flickered on a library nobody had touched. */
   const moved = IDX.photos !== count || IDX.changes !== changes
-                || IDX.unreadable !== unread;
+                || unreadCount() !== unread;
   /* Whether or not a pass was seen running: a short one starts and ends between
      two idle polls, and a page that waited to see it kept its dead tiles. */
   if (moved) drawRail();                 // the count beside Photos
@@ -309,13 +309,19 @@ function firstSteps(){
 /* Files the last pass found and could not read. Each is missing from the grid
    and the counts with nothing to show the gap, so the rail says how many, and
    the Checklist names them. */
+function unreadCount(){
+  return (IDX.unreadable || 0) + (IDX.unread_folders || []).length;
+}
+
 function unreadableLine(){
-  const n = IDX.unreadable || 0;
-  if (!n) return "";
-  const names = (IDX.unreadable_names || []).map(u =>
+  const files = IDX.unreadable || 0, folders = (IDX.unread_folders || []).length;
+  if (!files && !folders) return "";
+  const names = (IDX.unread_folders || []).concat(IDX.unreadable_names || []).map(u =>
     `${String(u.path || "").split(/[\\/]/).pop()}: ${u.error || "?"}`).join("\n");
+  /* The folder first: it is the bigger gap, and the Checklist names both. */
+  const n = folders || files, what = folders ? "folder" : "file";
   return `<button type="button" class="quiet bad" title="${esc(names)}"
-    onclick="openFeature('checklist')">${num(n)} file${n === 1 ? "" : "s"} could not be read</button>`;
+    onclick="openFeature('checklist')">${num(n)} ${what}${n === 1 ? "" : "s"} could not be read</button>`;
 }
 
 /* Re-read library means READ IT AGAIN: every file, not only the ones whose

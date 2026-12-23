@@ -42,6 +42,7 @@ import uuid
 from .paths import (Claimed, ensure_folder, number_together, safe_target,
                     same_content, shot_of)
 from .photo import kind
+from .replace import copy_kept, force, force_folder
 
 # How many moves one run keeps. A sort of a whole library is tens of thousands,
 # and a log line that big is one nobody can open - but the run is still recorded
@@ -165,10 +166,11 @@ def copy_whole(source: str, target: str) -> None:
         name = name[:-1]
     tmp = os.path.join(folder, name + mark)
     try:
-        shutil.copy2(source, tmp)
+        copy_kept(source, tmp)
         if os.path.getsize(tmp) != os.path.getsize(source):
             raise OSError("the copy came out a different size, so it was not kept")
         os.replace(tmp, target)
+        force_folder(folder)
     except BaseException:
         try:
             os.remove(tmp)
@@ -248,7 +250,7 @@ def _shift(result, source: str, target: str, on_bytes, cancelled) -> str:
             copies.append([source, target])
         return target
     if os.path.isdir(source):
-        shutil.move(source, target)
+        shutil.move(source, target, copy_function=copy_kept)
     else:
         # Never shutil.move: refused the right to remove the original, it leaves
         # the copy it had made, and one more on every run after that.
@@ -309,8 +311,10 @@ def _move_watched(source: str, target: str, on_bytes, cancelled) -> None:
                 done += len(piece)
                 if on_bytes is not None:
                     on_bytes(done, total)
+            force(dst)
         shutil.copystat(source, target)
-        # Only once the copy is whole. If the original cannot be removed - on
+        force_folder(os.path.dirname(target))
+        # Only once the copy is whole, and on the disk rather than in memory. If the original cannot be removed - on
         # Windows, because another program has it open - the copy goes instead,
         # so the clip is in exactly one place either way.
         os.remove(source)
@@ -477,7 +481,7 @@ def put_back(moves, result=None, progress=None, cancelled=None, copies=(),
 
     def move(now, back):
         points = _points_at(now)
-        shutil.move(now, back)
+        shutil.move(now, back, copy_function=copy_kept)
         _repoint(back, points)
 
     def settle(last=False):
