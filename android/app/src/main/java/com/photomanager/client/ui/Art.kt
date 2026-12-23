@@ -160,7 +160,7 @@ fun Iris(open: Float, modifier: Modifier = Modifier) {
 
 // ==================================================================== objects
 
-enum class Thing { FOLDERS, STAMP, LOUPE, ENLARGER, ARCHIVE, REEL, DIAL, CAMERA, PHONE, CANISTER, NAS, PC }
+enum class Thing { FOLDERS, STAMP, LOUPE, ENLARGER, ARCHIVE, REEL, DIAL, CAMERA, CARD, PHONE, CANISTER, NAS, PC }
 
 /** The object a page or a box of tools is known by, in the colours it is standing on. */
 data class Paint(val ink: Color, val paper: Color, val tone: Color, val mark: Color)
@@ -264,6 +264,12 @@ private fun DrawScope.thing(thing: Thing, p: Paint, open: Float) {
             box(8, 27.5, 9, 4, 1, p.paper)
             dot(50, 59, 28, p.paper); dot(50, 59, 25.5, p.tone); dot(50, 59, 23, p.ink)
             iris(at(50, 59), 18 * u, open, Color(0xFF2B2D29), Color(0xFF8B8E85), p.paper)
+        }
+        Thing.CARD -> {
+            // The corner cut off, the contacts along the top, and the little lock on its side.
+            poly(p.ink, 18, 6, 68, 6, 86, 24, 86, 94, 18, 94); box(14, 34, 6, 13, 1, p.mark)
+            for (i in 0..4) box(26 + i * 9, 12, 5.5, 15, 1, p.tone)
+            box(25, 38, 54, 48, 2, p.paper); photo(30f, 43f, 44f, 30f); box(30, 77, 26, 3.5, 1, p.ink)
         }
         Thing.PHONE -> {
             box(8, 6, 44, 88, 7, p.ink); box(12, 13, 36, 72, 2, p.tone)

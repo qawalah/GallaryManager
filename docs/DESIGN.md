@@ -1264,6 +1264,11 @@ The tests are in `tests/test_data_loss.py`; the ids are in `docs/AUDIT.md`.
   copy has to be there, and the file has to be the one that was listed.
 - **An upload is compared before it replaces** (`core/receive.py`). A name says
   nothing: cameras start again at DSC_0001, and the phone may have cleared the first.
+- **"Is it backed up?" is asked of the photo, not of its place** (`core/whereis.py`).
+  By the next shoot it was sorted, renamed, rated or culled. It is known by its size
+  with its first and last megabyte, or by its shot when it was written into since.
+  In doubt it is not here: a photo sent twice is found by Find duplicates, one
+  wrongly called safe is lost when the card is formatted.
 - **A setting that holds a path follows the folder**: Skip everywhere, flow steps
   and the trees, whether it was renamed here or changed in Setup.
 - **Settings are saved under a lock** (`store.locked`), and a file that cannot

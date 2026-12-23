@@ -339,21 +339,39 @@ class Api(
      * One file, streamed. Never tried again here: the caller asks the server
      * what it has before the next try, and the server keeps one copy anyway.
      */
-    suspend fun upload(into: String, rel: String, f: LocalFile, sha: String,
-                       replaces: String): JsonObject = withContext(Dispatchers.IO) {
+    suspend fun upload(into: String, rel: String, f: LocalFile, sha: String, replaces: String): JsonObject =
+        // A file that grew or went while it was read breaks the request the
+        // same way a lost network does. It is the file that has to wait.
+        upload(into, rel, f.modified, f.file.asRequestBody("application/octet-stream".toMediaType()), sha, replaces) {
+            f.file.length() != f.size || f.file.lastModified() != f.modified }
+
+    suspend fun upload(into: String, rel: String, modified: Long, body: okhttp3.RequestBody, sha: String,
+                       replaces: String = "", broken: () -> Boolean): JsonObject = withContext(Dispatchers.IO) {
         val to = build(where(), "/api/upload", "into" to into, "rel" to rel, "sha256" to sha,
-                       "mtime" to (f.modified / 1000.0).toString(),
+                       "mtime" to (modified / 1000.0).toString(),
                        "replaces" to replaces.ifBlank { null })
-        val body = f.file.asRequestBody("application/octet-stream".toMediaType())
         val request = signed(Request.Builder().url(to).post(body), to).build()
         val said = try { call(request, patient) } catch (e: ApiError) {
-            // A file that grew or went while it was read breaks the request the
-            // same way a lost network does. It is the file that has to wait.
-            if (e.code == 0 && (f.file.length() != f.size || f.file.lastModified() != f.modified))
-                throw IOException("the file changed")
+            if (e.code == 0 && broken()) throw IOException("the file changed")
             throw e
         }
         json.parseToJsonElement(said) as? JsonObject ?: JsonObject(emptyMap())
+    }
+
+    /** Where this phone was (data/Positions.kt), into that server's Timeline. */
+    suspend fun positions(lines: List<String>) {
+        postJson("/api/positions", """{"lines":[${lines.joinToString(",") { q(it) }}]}""", patient)
+    }
+
+    /** What of these the server has under any name, anywhere (core/whereis.py). In their order. */
+    suspend fun uploadKnown(into: String, files: List<Asked>, fresh: Boolean = false): List<Seen> {
+        val list = files.joinToString(",") { """{"name":${q(it.name)},"size":${it.size}""" +
+            (it.shot?.let { s -> ""","taken":${q(s.taken)},"camera":${q(s.camera)}""" } ?: "") + "}" }
+        val got = postJson("/api/upload/known", """{"into":${q(into)},"fresh":$fresh,"files":[$list]}""", patient)["files"]
+        return (got as? kotlinx.serialization.json.JsonArray).orEmpty().map { one ->
+            val o = one as? JsonObject ?: JsonObject(emptyMap())
+            Seen((o["prints"] as? JsonObject)?.keys.orEmpty(), o.bool("named"), o.str("shot"))
+        }
     }
 
     /** What the library really holds, for a picker. Never a free-text guess. */

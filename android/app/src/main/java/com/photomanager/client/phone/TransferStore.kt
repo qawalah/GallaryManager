@@ -37,8 +37,11 @@ data class TransferSettings(
     val ftpUser: String = "camera",
     val ftpPassword: String = "",
 
+    /** Before 3.1.0 only on or off, while receiving. Still read, for whoever turned it off. */
     val track: Boolean = true,
-    val geotag: Boolean = false,
+    val locate: String = "",
+    /** Put what was written down into new photos, whichever way they came. */
+    val insert: Boolean = true,
     val blurry: String = Blurry.LEAVE.name,
     val sendInbox: Boolean = false,
 
@@ -49,7 +52,13 @@ data class TransferSettings(
     /** When each kind last ran to its end with nothing left over, by its name. */
     val good: Map<String, Long> = emptyMap(),
 ) {
-    fun automatic(what: What) = if (what == What.PHONE) auto else sendInbox
+    val locating get() = Locate.entries.firstOrNull { it.name == locate } ?: if (track) Locate.CAMERA else Locate.NEVER
+    fun automatic(what: What) = when (what) {
+        What.PHONE -> auto
+        What.INBOX -> sendInbox
+        // Only when a card is there and somebody asks.
+        What.CARD -> false
+    }
 
     /** Whole days a kind that sends by itself has gone without finishing, once that is too many. */
     fun behind(what: What, now: Long = System.currentTimeMillis()): Long? {

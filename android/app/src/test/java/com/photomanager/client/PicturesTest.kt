@@ -115,7 +115,7 @@ class PicturesTest {
         until(60_000) { vm.tools.run.value?.let { it.step == Step.CHECK || it.error.isNotBlank() } == true }; shot("15-tool-list")
         ui.runOnUiThread { vm.toolBack(); vm.toolBack() }
         vm.go(Mode.TRANSFER); shot("16-transfer")
-        vm.go(Where.CAMERA); shot("17-camera"); vm.go(Where.BACKUP); shot("18-backup")
+        vm.go(Where.CAMERA); shot("17-camera"); vm.go(Where.CARD); shot("17-card"); vm.go(Where.BACKUP); shot("18-backup")
         vm.go(Where.SERVERS); shot("19-servers")
         vm.go(Where.HOME); ui.runOnUiThread { vm.openLatest(0) }; until(20_000) { vm.viewer.value != null }; shot("20-viewer")
         ui.runOnUiThread { vm.setCulling(true) }; shot("21-cull")

@@ -2399,6 +2399,28 @@ class Handler(BaseHTTPRequestHandler):
             have = receive.have(into, files if isinstance(files, list) else [],
                                 named)
             return self._json({"have": have, "named": named})
+        if route == "/api/positions":
+            # Where a phone was, for the photos it has just sent. Joined to the
+            # Timeline, where Geotag looks.
+            from core import timeline
+            from core.store import store_path
+            lines = self._body().get("lines")
+            return self._json({"positions": timeline.add_positions(
+                store_path("timeline.tsv"),
+                lines if isinstance(lines, list) else [], "a phone")})
+        if route == "/api/upload/known":
+            from core import whereis
+            body = self._body()
+            into = str(body.get("into") or "")
+            if not into.strip() or not path_allowed(into):
+                return self._json({"error": f"{into or 'No folder'} is outside "
+                                            f"the allowed folders"}, 403)
+            if body.get("fresh"):               # the first question of a card
+                whereis.forget()
+            files = body.get("files")
+            return self._json({"files": whereis.known(
+                files if isinstance(files, list) else [],
+                [into] + [r for r in whereis.roots() if r and path_allowed(r)])})
         if route == "/api/patterns":
             from core import naming
             try:

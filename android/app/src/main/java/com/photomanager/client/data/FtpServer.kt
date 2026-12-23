@@ -54,6 +54,8 @@ class FtpServer(
         fun left(who: String) {}
         fun receiving(name: String, bytes: Long) {}
         fun received(file: File) {}
+        /** The same moment, with what the camera sent: its fingerprint before anything here writes into it. */
+        fun arrived(file: File, sha: String, size: Long) {}
         /** One that had arrived already, under the name the camera meant for it. */
         fun renamed(from: File, to: File) {}
         fun failed(name: String, why: String) {}
@@ -285,7 +287,8 @@ class FtpServer(
             wanted.parentFile?.mkdirs()
             val temp = File(wanted.parentFile, "." + UUID.randomUUID() + TEMP)
             var got = 0L
-            try {
+            val print = java.security.MessageDigest.getInstance("SHA-256")
+            val kept = try {
                 s.use { road ->
                     val from = road.getInputStream()
                     temp.outputStream().use { to ->
@@ -293,22 +296,27 @@ class FtpServer(
                         while (true) {
                             val n = from.read(block)
                             if (n < 0) break
-                            to.write(block, 0, n); got += n
+                            to.write(block, 0, n); print.update(block, 0, n); got += n
                             events.receiving(wanted.name, got)
                         }
                         to.fd.sync()
                     }
                 }
                 if (got == 0L) throw IOException("it was empty")
-                val kept = synchronized(placing) { settle(temp, wanted) }
-                mine += kept
-                say("226 Got it")
-                events.received(kept)
+                synchronized(placing) { settle(temp, wanted) }
             } catch (e: IOException) {
                 temp.delete()
                 events.failed(wanted.name, e.message ?: "the connection was lost")
                 say("426 It did not all arrive. Send it again")
+                return
             }
+            mine += kept
+            // Written down first and answered after: a camera that has its answer
+            // may be switched off, and Stop may be pressed, that same moment.
+            try { events.arrived(kept, print.digest().joinToString("") { "%02x".format(it) }, got) }
+            catch (e: IOException) { }          // the photo is here all the same
+            events.received(kept)
+            say("226 Got it")
         }
 
         private fun list(rest: String, names: Boolean) {

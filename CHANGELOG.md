@@ -3,6 +3,42 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.4.0 - 2026-12-23
+
+A camera's card straight to the server, and locations from the phone, with Android
+app 3.1.0.
+
+### Added
+
+- **Card or USB camera, in the Android app.** Connect a card reader, a drive, or
+  the camera on its own cable (PTP or MTP). The app finds what is not backed up
+  yet, shows it by day, and sends only that. The photos go straight from the card
+  to the server. Nothing on the card is changed or removed.
+- **What came over Wi-Fi is recognized on the card**, also when it was given a
+  location or stars on the phone before it was sent. So is what a computer or
+  another phone sent, after it was sorted, renamed, rated or culled here.
+- **A card is not called backed up on an old record.** Photos sent before that the
+  server does not have now are counted and named so, and sent again only when asked.
+- **Then, on the server**, under both ways a camera's photos arrive: see and rate
+  them, find blurry photos and duplicates, cull, and sort into folders.
+- **Locations from the phone, by themselves.** The phone writes down where it is:
+  never, while receiving from a camera, or all day. It does so every 15 seconds while
+  a camera is connected. New photos get their location from it, on the phone when they
+  come over Wi-Fi and on the server when they come from a card. The positions stay on
+  the phone, a year of them, and only the days of the photos sent go with them.
+- `POST /api/positions` adds a phone's positions to the Timeline that Geotag uses.
+- `POST /api/upload/known` says which photos of a card are on the server, by
+  what they are and not by their name. `/api/client` lists it as `known`.
+
+### Changed
+
+- In the Android app, new photos get a location without being asked for. It was a
+  switch that began off. It is under Locations now, on both pages.
+
+### Fixed
+
+- Importing a new Timeline export no longer removes the positions a phone wrote down.
+
 ## 4.3.0 - 2026-12-23
 
 A guided first hour on the sample library.

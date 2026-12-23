@@ -12,7 +12,7 @@ anything looks.
 ## Build and test (from this folder)
 
 ```
-./gradlew assembleDebug testDebugUnitTest lintDebug   # 90 tests, lint 0 errors
+./gradlew assembleDebug testDebugUnitTest lintDebug   # 109 tests, lint 0 errors
 ./gradlew assembleDebug -Pemulator                    # adds x86_64, for an emulator
 PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest   # adds ScreensTest and PicturesTest
 ```
@@ -30,14 +30,14 @@ the pictures after changing one. Run both before a release: CI does not.
 
 | | |
 |---|---|
-| `data/` | no Android screens: `Api`, `Link` (which address, and the password gate), `Tools` (forms and plans read off the server), `FtpServer`, `Backup` (scan, ledger, verified send) |
-| `phone/` | `PhoneLibrary` (the server in the app), `PhoneService` (receiving, the location track, steps as photos arrive), `BackupWorker` (WorkManager), `Storage` (paths, permissions), `TransferStore` (settings) |
+| `data/` | no Android screens: `Api`, `Link` (which address, and the password gate), `Tools` (forms and plans read off the server), `FtpServer`, `Backup` (scan, ledger, verified send), `Card` (what on a camera's card is new, and sending it), `Positions` (where the phone was, and handing it over) |
+| `phone/` | `PhoneLibrary` (the server in the app), `PhoneService` (receiving, the location track, steps as photos arrive), `Cards` (readers, drives and cameras on a cable: three ways to the same `CardFile`), `BackupWorker` (WorkManager), `Whereabouts` (writing positions down), `Storage` (paths, permissions), `TransferStore` (settings) |
 | `ToolsState`, `TransferState`, `AppViewModel` | what the screens show and press |
 | `ui/` | the screens; `Theme.kt` colours and type, `Marks.kt` the pencil, `Art.kt` film and objects, `Icons.kt` the icon set, `Bits.kt` keys and shared pieces, `Ask.kt` the permission steps |
 | `src/main/python/pm_phone.py` | starts `app/` and `core/` on the phone; the Gradle task `stageServer` copies them in |
 
 **Never name a tool's options in Kotlin** except in the camera inbox steps
-(`blur`, `geotag`, `pin`). A tool added to the server must appear by itself.
+(`blur`, `geotag`, `pin`) and the tools under "Then, on ..." (`OnServer`). A tool added to the server must appear by itself.
 
 What Back does (`AppViewModel.back`, `toolBack`), one screen each time:
 
@@ -46,9 +46,9 @@ What Back does (`AppViewModel.back`, `toolBack`), one screen each time:
 | the viewer, a selection, an album, a folder | closes or clears it, or up one folder |
 | Photos, Albums, Folders, Search, Files, Tools, Transfer | Home |
 | a tool's list | its form, still filled in |
-| a tool's form or result | where it was opened from (All tools, or Camera) |
+| a tool's form or result | where it was opened from (All tools, Camera, or Card) |
 | Runs, the server's page | Tools (the page first walks its own history) |
-| Camera, Phone backup | Transfer |
+| Camera, Card or USB camera, Phone backup | Transfer |
 | Servers | the page it was opened from |
 | Home | leaves the app |
 

@@ -53,9 +53,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `300` |
-| `versionName` | `3.0.0` |
-| APK name | `PhotoManager-3.0.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.0.0.apk` |
+| `versionCode` | `310` |
+| `versionName` | `3.1.0` |
+| APK name | `PhotoManager-3.1.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.1.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -65,7 +65,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **81 unit tests, 0 failures; lint 0 errors**.
+  **109 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -74,7 +74,7 @@ NAS) and is **not** in this repo.
 - Optional screen tests: `PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest`
   runs `ScreensTest` (Robolectric + Compose UI test against a live server with
   the sample library).
-  10 tests, run and passing on 2026-12-22 against 4.1.0.
+  14 tests, run and passing on 2026-12-23 against 4.4.0.
 - `tools/fixtures.sh <server> <photo path> <library root>` regenerates the
   contract fixtures from a running server holding the **sample** library
   (server: Setup ▸ Sample library ▸ Point Setup at it). Needs a `#recycle`
@@ -88,7 +88,7 @@ NAS) and is **not** in this repo.
   Backups are off (`allowBackup=false`, data-extraction rules exclude it).
 - The same DataStore holds `transfer.v1` (backup and camera settings, the FTP
   password among them). `filesDir/sent.jsonl` is the record of what each server
-  confirmed (a line with `gone` is a photo removed from the phone since), `filesDir/track.tsv` the positions written down while receiving,
+  confirmed (a line with `gone` is a photo removed from the phone since), `filesDir/track.tsv` where the phone was (a year; only copies of the days asked for leave it),
   `filesDir/library/` the settings and index of "This phone".
 - In shared storage: `DCIM/Inbox` (from the camera) and `#recycle` (photos
   deleted on the phone; emptied from the Transfer page).
@@ -102,7 +102,7 @@ NAS) and is **not** in this repo.
   network, one user and password, nothing can be downloaded through it.
 - Permissions: All files access and media location (asked together, on first
   use of "This phone", backup or receiving), notifications and location (asked
-  when receiving starts, both may be refused), foreground services. All files
+  when receiving starts, both may be refused), location all the time (only for All day), foreground services. All files
   access is fine for an APK from DevStore; Google Play would want a reason.
 
 ## Secrets
@@ -114,7 +114,7 @@ NAS) and is **not** in this repo.
 
 ## The server contract
 
-Against server **4.2.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them; 4.1.0 takes
+Against server **4.4.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them; 4.1.0 takes
 photos but cannot say what it still has, so nothing is removed from the phone). Endpoints used: `/api/client`
 (open, the probe), `/api/dashboard`, `/api/timeline`, `/api/albums`,
 `/api/inside`, `/api/choices`, `/api/item`, `/api/photo` (GET and POST:
@@ -122,7 +122,8 @@ stars/colour/tag/untag/delete/undo), `/api/thumb`, `/api/file`, `/api/video`,
 `/api/files`, `/api/folder-status`, `/api/values`, `/api/plan` (search),
 `/api/jobs`, `/api/cancel`, `/api/tasks`, `/api/progress`, `/api/apply`,
 `/api/save`, `/api/browse`, `/api/login` (the page inside the app), and since
-4.1.0 `/api/upload` and `/api/upload/have` (`upload` in `can`), since 4.2.0 `/api/upload/still` (`still` in `can`). Answers are
+4.1.0 `/api/upload` and `/api/upload/have` (`upload` in `can`), since 4.2.0 `/api/upload/still` (`still` in `can`), since
+4.4.0 `/api/upload/known` and `/api/positions` (`known` and `positions` in `can`). Answers are
 read as loose JSON (`data/Reading.kt`) — never strict classes — so a server
 that grows a field does not break the app. Ask `can`, never parse `release`.
 
@@ -138,6 +139,23 @@ goes to the `trees` entry with `key: "inbox"` when the server has one, so its ow
 Sort into folders finds it. `/api/waiting` counts what waits there. Undo answers
 `left`, what it could not put back and why. A task option may carry `only_when` and
 `tree` (`ToolOption.shown`).
+
+A card (`data/Card.kt`, `phone/Cards.kt`): the phone's record is asked first
+(`Ledger.like`, by name, size and time; what came over FTP is in it as it came, before
+anything was written into it). Then `/api/upload/known` with `{into, fresh, files:
+[{name, size}]}`: `prints` are fingerprints of same-sized files there, compared with
+`CardFile.quick()`, which **must stay byte for byte what `core/whereis.quick` makes**;
+`named` means ask again with `taken` and `camera`, and `shot` is then the answer.
+`fresh` goes with the first question of a look. A record is by server, not by folder.
+**In doubt a photo is new.** A photo sent before and deleted on the server since counts
+as backed up, so culled photos do not come back. Nothing is ever written to a card.
+
+Locations (`data/Positions.kt`, `phone/Whereabouts.kt`): one log on the phone. Photos
+over FTP get theirs on the phone before they are sent. Photos from a card go straight to
+the server, so the positions of their days follow (`/api/positions`, lines as in
+`track.tsv`) and the server's own `geotag` runs on the folders just filled. Never send
+the whole log: it is where somebody was all year. All day needs Android's "Allow all the
+time", asked for only when it is chosen.
 
 A server that is not set up yet (no library chosen) is not an empty library:
 signed in, its `/api/client` answer has no entry with `key: "library"` in
@@ -157,13 +175,21 @@ network** by that name, so renaming that button means changing `startFind` in
 - **3.0.0's look ("the light table", `DESIGN.md`) has not been on a real phone.**
   Every screen was drawn by `PicturesTest` (day, night, a tablet, large words)
   and looked at; how the pencil marks and the slides move was not seen.
-- **2.0.0 and 2.1.0 have not been on a real phone or met a real camera.** 2.0.0 was driven by
+- **2.0.0, 2.1.0 and 3.1.0 have not been on a real phone or met a real camera.** 2.0.0 was driven by
   hand on an Android 8 emulator: "This phone" starting, receiving over FTP with
   the screen off, a location written into the inbox, sending, sending again
   after a change, removing what was sent. Not seen anywhere yet: Android 11 and
   later (All files access, the newer background rules), the server's page inside
   the app (that emulator has no WebView; its sign-in is unit tested), the hourly
   backup, real cameras' FTP habits, a hotspot.
+- **3.1.0 (cards and locations, then still 2.2.0 and in the old look) was driven by hand on the same Android 8 emulator**, with a
+  virtual card that Android mounted itself: finding what is new, sending, a renamed copy on
+  the server and a photo that came over FTP both recognized, the card taken out, a location
+  written on the server and on the phone, positions every 15 seconds with a camera connected.
+  **Not seen anywhere yet: a camera on its USB cable** (PTP/MTP is only compiled; cameras
+  differ in what they answer), a real card reader, the folder chosen through Android's own
+  screen, a card on Android 11 and later (its path comes another way there), a whole day of
+  positions, and the "Allow all the time" question.
 - **On Android's shared storage a rewritten photo gets a new file date.** Older
   Androids refuse to set the old one (`pm_phone._forgive_stamps`). The date
   taken, inside the photo, is untouched.

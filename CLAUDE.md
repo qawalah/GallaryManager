@@ -101,7 +101,7 @@ tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,
                  merge_wording.py (an exported wording.json into app/tasks),
                  audit_results.py (audit runs as data; compares two)
-tests/           about 3,040 unittest tests in 109 modules; fixtures/ committed
+tests/           about 3,160 unittest tests in 112 modules; fixtures/ committed
 docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned),
                  AUDIT.md (the December 2026 baseline: bugs by id, first-time
                  user, leaner suggestions), audit/ (its reports, results as
@@ -114,6 +114,8 @@ DESIGN.md        the visual system as tokens and rules (4.0, the catalogue);
 CHANGELOG.md     what each release (RELEASE in app/version.py) changed
 ```
 
+`core/whereis.py` answers `/api/upload/known`, which photos of a camera's card are
+on the server under any name; in doubt it says no, because the card is formatted next.
 `core/receive.py` is the receiving end of `/api/upload`: it never overwrites
 and checks every file's SHA-256 as it lands; its `still` answers `/api/upload/still`,
 what the phone asks before it removes its own copies. `core/extras.py` says what a

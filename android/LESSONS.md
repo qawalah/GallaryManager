@@ -40,9 +40,17 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   was on the server. Say what was not looked at. (2026-12-23) → DevStore
 - **Send a shot's files together and under the name the first one was given.** The server numbers a taken name, and a
   RAW sent on its own took the number of nobody. (2026-12-22)
+- **"Is it backed up?" is asked of the photo, never of its path or name**, and in doubt the answer is no. Cards are
+  formatted, numbers start again, and the copy at home was sorted and rated since. (2026-12-23) → DevStore
+- **Look at the repository's default branch before building on a branch of your own.** Another session had already
+  released this one's work, improved. (2026-12-23) → DevStore
+- **Count again after the thing that was too new to count.** The inbox left out files written in the last seconds, and
+  nothing asked again, so it said it was empty with a photo in it. (2026-12-23)
 - **Look at a drawn graphic by night as well as by day.** Black lens blades and film were clear on the light table and
   gone on the dark one; no test could say so, only the picture did. (2026-12-23) → DevStore
 - **A screen test on the JVM has to draw twice before photos are there**, and wait in real time: its own clock runs
   ahead of the network, so the first pictures showed empty slides that were not a bug. (2026-12-23) → DevStore
 - **A change to what the app does as it starts needs the screen tests run, though CI leaves them off.** 2.1.0 began
   scheduling at start; every screen test after the first failed on `main` and nobody saw. (2026-12-23) → DevStore
+- **Write it down, then answer.** The FTP server told the camera "Got it" before the app had noted the photo. It was
+  hardly ever seen, until noting took longer and a test on a slow machine lost the race. (2026-12-23) → DevStore

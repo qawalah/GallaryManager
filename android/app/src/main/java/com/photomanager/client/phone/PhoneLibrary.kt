@@ -96,9 +96,16 @@ object PhoneLibrary {
 
     suspend fun busy(): Boolean = quietly { glue().callAttr("busy").toBoolean() } ?: false
 
-    /** Hand over the positions written down so far. Returns how many. */
-    suspend fun takeTrack(file: File): Int =
-        quietly { glue().callAttr("take_track", file.path).toInt() } ?: 0
+    /** Hand over the positions of these days. The phone keeps its own. */
+    suspend fun takePositions(context: Context, days: Set<java.time.LocalDate>): Int {
+        val some = withContext(Dispatchers.IO) { Whereabouts.kept(context).around(days) }
+        if (some.isEmpty()) return 0
+        val file = File.createTempFile("positions", ".tsv", context.cacheDir)
+        return try {
+            file.writeText(some.joinToString("") { "$it\n" })
+            quietly { glue().callAttr("take_track", file.path).toInt() } ?: 0
+        } finally { file.delete(); File(file.path + ".taken").delete() }
+    }
 
     private suspend fun <T> quietly(what: () -> T): T? = withContext(Dispatchers.IO) {
         if (_state.value !is State.On) null else try { what() } catch (e: PyException) { null }

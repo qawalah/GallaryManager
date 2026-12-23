@@ -45,5 +45,8 @@ class RealServer(val dir: File) : AutoCloseable {
 
         /** A real photo with a date and no location; `n` picks a different one. */
         fun photo(n: Int = 1): ByteArray = File(fixtures, "aeb$n.jpg").readBytes()
+
+        /** One taken at another moment: the ones above are a bracket, all of one second. */
+        fun later(): ByteArray = File(fixtures, "burst1.jpg").readBytes()
     }
 }

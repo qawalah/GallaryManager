@@ -22,6 +22,8 @@ class BehindTest {
         val set = TransferSettings(auto = true).counting(0).copy(auto = false)
         assertNull(set.behind(What.PHONE, 100 * day))
         assertNull(TransferSettings().counting(0).behind(What.INBOX, 100 * day))
+        val card = TransferSettings(auto = true, sendInbox = true, good = mapOf("CARD" to 0L))
+        assertNull("a card waits for a person", card.behind(What.CARD, 100 * day))
         // Turned on again after a month off, it starts from now.
         assertNull(set.counting(50 * day).copy(auto = true).counting(100 * day).behind(What.PHONE, 101 * day))
     }

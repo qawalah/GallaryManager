@@ -145,39 +145,10 @@ def take_track(path):
         if not os.path.exists(path):
             return 0
         os.replace(path, taken)
-    new = []
     with open(taken, encoding="utf-8") as fh:
-        for line in fh:
-            bits = line.rstrip("\n").split("\t")
-            try:
-                when = timeline.parse_time(bits[0])
-                point = timeline.parse_point(f"{bits[2]},{bits[3]}")
-                if when is None or point is None:
-                    continue
-                new.append(timeline.Fix(
-                    local=when[0], offset_minutes=int(bits[1]), lat=point[0],
-                    lon=point[1], kind="phone", accuracy_m=float(bits[4])))
-            except (ValueError, IndexError):
-                continue               # a line cut short by a dead battery
-    if new:
-        store = store_path("timeline.tsv")
-        held = (timeline.read_store(store)
-                if timeline.store_info(store).ok else [])
-        seen = {(f.local, round(f.lat, 6), round(f.lon, 6)) for f in held}
-        held += [f for f in new
-                 if (f.local, round(f.lat, 6), round(f.lon, 6)) not in seen]
-        held.sort(key=lambda f: f.local)
-        source = timeline.store_info(store).source or "this phone"
-        _write_whole(timeline, store, held, source)
+        n = timeline.add_positions(store_path("timeline.tsv"), fh, "this phone")
     os.remove(taken)
-    return len(new)
-
-
-def _write_whole(timeline, store, fixes, source):
-    """Through a temporary file: an imported Timeline may be years long, and a
-    phone can stop at any moment."""
-    timeline.write_store(store + ".new", fixes, source)
-    os.replace(store + ".new", store)
+    return n
 
 
 if __name__ == "__main__":                 # python pm_phone.py <data> <folder>
