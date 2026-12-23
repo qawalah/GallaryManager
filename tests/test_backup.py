@@ -85,6 +85,28 @@ class Restoring(_Data):
         with zipfile.ZipFile(safety[0]) as z:
             self.assertIn(b"new", z.read("settings.json"))
 
+    def test_the_oldest_backup_survives_being_restored(self):
+        self.put("settings.json", '{"library": "first"}')
+        first, _ = B.make_backup()
+        self.put("settings.json", '{"library": "later"}')
+        for _ in range(B.KEEP - 1):
+            B.make_backup()
+        oldest = B._backups()[-1]
+        self.assertEqual(oldest, first)
+        r = B.apply(B.plan({"what": "restore", "source": oldest}))
+        self.assertEqual((1, 0), (r.done, r.failed), r.details)
+        self.assertIn("first", self.read("settings.json"))
+        self.assertTrue(os.path.exists(oldest))
+
+    def test_a_file_that_is_not_settings_is_left_out(self):
+        for text in ("[]", "null", "5", '{"library": 5}', '{"library": []}'):
+            where = os.path.join(self.dir, "odd.zip")
+            with zipfile.ZipFile(where, "w") as z:
+                z.writestr("settings.json", text)
+            self.put("settings.json", '{"library": "mine"}')
+            p = B.plan({"what": "restore", "source": where})
+            self.assertFalse(p.rows, text)
+
     def test_a_password_file_inside_a_zip_is_ignored(self):
         where = os.path.join(self.dir, "odd.zip")
         with zipfile.ZipFile(where, "w") as z:

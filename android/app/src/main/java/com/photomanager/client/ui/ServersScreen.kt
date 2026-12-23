@@ -142,9 +142,8 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                                               strokeWidth = 2.dp)
                 }
             }
-            Text("A shout on the local network. It cannot cross a VPN or a " +
-                 "different network — over Tailscale, type the address. Typing " +
-                 "an address for a server already here adds a second way in to it.",
+            Text("Finds servers on this Wi-Fi only. Over a VPN or Tailscale, type the address. " +
+                 "An address for a server already here is added to it.",
                  style = MaterialTheme.typography.bodySmall,
                  color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -234,6 +233,10 @@ private fun ServerRow(
     onDrop: (String) -> Unit,
 ) {
     var asking by remember { mutableStateOf(false) }
+    var forgetting by remember { mutableStateOf(false) }
+    if (forgetting) Sure("Forget ${server.name}?",
+        "Its addresses and password go from this app. Nothing changes on the server.", "Forget",
+        { forgetting = false }, onForget)
     var word by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var another by remember { mutableStateOf("") }
@@ -251,11 +254,11 @@ private fun ServerRow(
                 if (server.locked && server.password.isEmpty())
                     Icon(Icons.Filled.Lock, contentDescription = "needs a password",
                          tint = MaterialTheme.colorScheme.error)
-                IconButton(onClick = onForget) {
+                IconButton(onClick = { forgetting = true }) {
                     Icon(Icons.Filled.Delete, contentDescription = "Forget this one")
                 }
             }
-            if (server.release.isNotBlank()) Line("Photo Manager ${server.release}")
+            if (server.release.isNotBlank()) Line("Gallery Manager ${server.release}")
             // Every way in, which one is carrying the connection, and how quick it was.
             server.ways.forEach { a ->
                 val p = probes[a]
@@ -287,8 +290,10 @@ private fun ServerRow(
                     TextButton(onClick = { adding = false; another = "" }) { Text("Cancel") }
                 }
             }
-            if (server.locked && server.password.isEmpty() && !asking) {
-                TextButton(onClick = { asking = true }) { Text("Enter its password") }
+            if (server.locked && !asking) {
+                TextButton(onClick = { asking = true }) {
+                    Text(if (server.password.isEmpty()) "Enter its password" else "Change its password")
+                }
             }
             if (asking) {
                 OutlinedTextField(

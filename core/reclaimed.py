@@ -40,7 +40,8 @@ def _path() -> str:
 def add(task: str, size: int, kind: str) -> bool:
     """One run's worth. Nothing is written for nothing. Never raises."""
     size = int(size or 0)
-    if size <= 0 or kind not in (FREED, ASIDE) or not _path():
+    # Below nothing is a run that was put back: no longer aside.
+    if not size or (size < 0 and kind != ASIDE) or kind not in (FREED, ASIDE) or not _path():
         return False
     try:
         with open(_path(), "a", encoding="utf-8") as fh:
@@ -87,4 +88,6 @@ def summary(now: float | None = None) -> dict:
             out["aside"] += row["bytes"]
             out["aside_year"] += row["bytes"] if this_year else 0
         out["runs"] += 1
+    for name in ("aside", "aside_year"):
+        out[name] = max(0, out[name])
     return out

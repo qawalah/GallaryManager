@@ -23,6 +23,7 @@ you were standing in at that moment, which is exactly what a camera never record
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import os
@@ -30,6 +31,7 @@ import re
 from dataclasses import dataclass, field
 
 from .photo import sane_coordinate
+from .replace import replace_file
 
 STORE_HEADER = "#photo-manager location index v1"
 _TIME_KEYS = ("startTime", "endTime")
@@ -54,6 +56,9 @@ class Fix:
     # be twelve hours out - which is a crossing that never happened, or one
     # missed. So it is said, and it travels with the fix into the export.
     offset_known: bool = True
+    # The start of a stay carries when it ended, so that every moment between the
+    # two is known to be there. A day in one place is only these two readings.
+    until: dt.datetime | None = None
 
     @property
     def utc(self) -> dt.datetime:
@@ -70,6 +75,9 @@ def parse_point(text) -> tuple[float, float] | None:
     """
     if not isinstance(text, str):
         return None
+    text = text.strip()
+    if text.lower().startswith("geo:"):                    # an iPhone's way
+        text = text[4:].split(";", 1)[0].split("?", 1)[0]
     parts = text.replace("°", " ").split(",")
     if len(parts) < 2:
         return None
@@ -92,7 +100,7 @@ def parse_time(text) -> tuple[dt.datetime, int] | None:
     except ValueError:
         return None
     if when.tzinfo is None:
-        return (when, 0)
+        return (when, None)         # which zone is not said, and not guessed
     offset = int(when.utcoffset().total_seconds() // 60)
     return (when.replace(tzinfo=None), offset)
 
@@ -100,65 +108,135 @@ def parse_time(text) -> tuple[dt.datetime, int] | None:
 def _fix(point, when, kind, accuracy=None) -> Fix | None:
     if not point or not when:
         return None
-    return Fix(local=when[0], offset_minutes=when[1], lat=point[0], lon=point[1],
-               kind=kind, accuracy_m=accuracy)
+    return Fix(local=when[0], offset_minutes=when[1] or 0, lat=point[0],
+               lon=point[1], kind=kind, accuracy_m=accuracy,
+               offset_known=when[1] is not None)
 
 
-def read_export(path: str, progress=None) -> list[Fix]:
-    """Every position in a Google Timeline export, sorted by local time."""
-    with open(path, encoding="utf-8") as fh:
-        doc = json.load(fh)
+def _spot(where) -> tuple[float, float] | None:
+    """A place in a segment: `{"latLng": ...}` on Android, the text on an iPhone."""
+    return parse_point(where.get("latLng") if isinstance(where, dict) else where)
+
+
+def _minutes_after(start, point):
+    """An iPhone times its track in minutes after the segment began."""
+    try:
+        gone = float(point.get("durationMinutesOffsetFromStartTime"))
+        return start[0] + dt.timedelta(minutes=gone), start[1]
+    except (TypeError, ValueError):
+        return None
+
+
+def read_export(path: str, progress=None, odd: list | None = None) -> list[Fix]:
+    """Every position in a Google Timeline export, sorted by local time.
+
+    An entry this cannot make sense of is left out and added to `odd`: one bad
+    line in ten years of travel is no reason to import none of it.
+    """
+    odd = [] if odd is None else odd
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            doc = json.load(fh)
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{os.path.basename(path)} is not a text file, so it is "
+                         f"not a Timeline export.") from exc
+    except ValueError as exc:
+        with open(path, encoding="utf-8-sig") as fh:
+            if fh.read(200).lstrip().startswith("<"):
+                raise ValueError(f"{os.path.basename(path)} is an XML file, such "
+                                 f"as GPX or KML. Only the Timeline.json from "
+                                 f"your phone can be read.") from exc
+        raise ValueError(f"{os.path.basename(path)} is not a complete Timeline "
+                         f"export: it stops making sense at line {exc.lineno}. "
+                         f"It may have been cut short, so copy it from the phone "
+                         f"again.") from exc
+    if isinstance(doc, list):
+        # The iPhone's: the same segments, with no name over them.
+        doc = {"semanticSegments": doc}
     if not isinstance(doc, dict):
-        raise ValueError("that file is not a Timeline export")
+        raise ValueError("That file is not a Timeline export.")
+    if "semanticSegments" not in doc:
+        old = ("Records.json" if isinstance(doc.get("locations"), list) else
+               "Semantic Location History" if isinstance(doc.get("timelineObjects"), list)
+               else "")
+        if old:
+            raise ValueError(
+                f"This is {old}, from an older Google Takeout. Its times do not say "
+                f"which timezone you were in, so photos cannot be matched to them. "
+                f"Export Timeline from your phone instead.")
 
     out: list[Fix] = []
     segments = doc.get("semanticSegments") or []
     for i, seg in enumerate(segments, 1):
         if progress and i % 5000 == 0:
             progress(i, len(segments), path)
-        if not isinstance(seg, dict):
-            continue
-        start = parse_time(seg.get("startTime"))
-        end = parse_time(seg.get("endTime"))
-
-        for p in seg.get("timelinePath") or []:
-            f = _fix(parse_point(p.get("point")), parse_time(p.get("time")), "path")
-            if f:
-                out.append(f)
-
-        visit = seg.get("visit")
-        if isinstance(visit, dict):
-            place = ((visit.get("topCandidate") or {}).get("placeLocation") or {})
-            point = parse_point(place.get("latLng"))
-            # A stay spans a period, so BOTH ends are recorded: every photo taken
-            # during it then resolves to the place, instead of drifting toward
-            # whatever came next.
-            for when in (start, end):
-                f = _fix(point, when, "visit")
-                if f:
-                    out.append(f)
-
-        activity = seg.get("activity")
-        if isinstance(activity, dict):
-            for side, when in (("start", start), ("end", end)):
-                point = parse_point((activity.get(side) or {}).get("latLng"))
-                f = _fix(point, when, "activity")
-                if f:
-                    out.append(f)
+        try:
+            out.extend(_segment(seg, odd))
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            odd.append(seg)
 
     for raw in doc.get("rawSignals") or []:
-        if not isinstance(raw, dict):
-            continue
-        pos = raw.get("position")
-        if not isinstance(pos, dict):
-            continue
-        # capital L - everything else in the file uses latLng
-        f = _fix(parse_point(pos.get("LatLng")), parse_time(pos.get("timestamp")),
-                 "signal:" + str(pos.get("source") or "?"), pos.get("accuracyMeters"))
-        if f:
-            out.append(f)
+        try:
+            pos = raw.get("position")
+            if not pos:
+                continue                # a wifi scan or an activity, not a place
+            # capital L - everything else in the file uses latLng
+            f = _fix(parse_point(pos.get("LatLng")), parse_time(pos.get("timestamp")),
+                     "signal:" + str(pos.get("source") or "?"),
+                     _metres(pos.get("accuracyMeters")))
+            if f:
+                out.append(f)
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            odd.append(raw)
 
     out.sort(key=lambda f: f.local)
+    return out
+
+
+def _metres(value) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _segment(seg: dict, odd: list) -> list[Fix]:
+    """The positions in one entry of the export."""
+    out: list[Fix] = []
+    start = parse_time(seg.get("startTime"))
+    end = parse_time(seg.get("endTime"))
+
+    for p in seg.get("timelinePath") or []:
+        if not isinstance(p, dict):
+            odd.append(p)
+            continue
+        f = _fix(parse_point(p.get("point")),
+                 parse_time(p.get("time")) or _minutes_after(start, p), "path")
+        if f:
+            out.append(f)
+        else:
+            odd.append(p)
+
+    visit = seg.get("visit")
+    if isinstance(visit, dict):
+        point = _spot((visit.get("topCandidate") or {}).get("placeLocation"))
+        # A stay spans a period, so BOTH ends are recorded: every photo taken
+        # during it then resolves to the place, instead of drifting toward
+        # whatever came next.
+        for when in (start, end):
+            f = _fix(point, when, "visit")
+            if f:
+                if when is start and end and end[0] > start[0]:
+                    f.until = end[0]
+                out.append(f)
+
+    activity = seg.get("activity")
+    if isinstance(activity, dict):
+        for side, when in (("start", start), ("end", end)):
+            point = _spot(activity.get(side))
+            f = _fix(point, when, "activity")
+            if f:
+                out.append(f)
     return out
 
 
@@ -172,10 +250,10 @@ def write_store(path: str, fixes: list[Fix], source: str = "") -> str:
     rows that were never going to be used. Text rather than something binary so
     it can be opened and looked at when a result seems wrong.
     """
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+    # Reading stops at the first row past the dates asked for, so a store out of
+    # order answered "nothing near" about positions it held.
+    fixes = sorted(fixes, key=lambda f: f.local)
+    with _whole(path, "\n") as fh:
         fh.write(STORE_HEADER + "\n")
         fh.write(f"#source={source}\n")
         fh.write(f"#imported={dt.datetime.now():%Y-%m-%d %H:%M:%S}\n")
@@ -183,14 +261,33 @@ def write_store(path: str, fixes: list[Fix], source: str = "") -> str:
         # Two columns were added in 3.3 and the format did not change: an older
         # reader takes the first five and ignores the rest, which is the whole
         # reason this is tab-separated text rather than something clever.
-        fh.write("local\toffset\tlat\tlon\tkind\taccuracy\tsource\tzone\n")
+        fh.write("local\toffset\tlat\tlon\tkind\taccuracy\tsource\tzone\tuntil\n")
         for f in fixes:
             fh.write(f"{f.local:%Y-%m-%dT%H:%M:%S}\t{f.offset_minutes}\t"
                      f"{f.lat:.7f}\t{f.lon:.7f}\t{f.kind}\t"
                      f"{'' if f.accuracy_m is None else round(float(f.accuracy_m), 1)}\t"
                      f"{str(f.source or '').replace(chr(9), ' ')}\t"
-                     f"{1 if f.offset_known else 0}\n")
+                     f"{1 if f.offset_known else 0}\t"
+                     f"{f.until.strftime('%Y-%m-%dT%H:%M:%S') if f.until else ''}\n")
     return path
+
+
+@contextlib.contextmanager
+def _whole(path: str, newline=""):
+    """A file written beside the old one and swapped in when it is complete. A
+    full disk used to leave a piece of the new and none of the old."""
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    tmp = path + ".part"
+    try:
+        with open(tmp, "w", encoding="utf-8", newline=newline) as fh:
+            yield fh
+        replace_file(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
 
 
 @dataclass
@@ -201,6 +298,7 @@ class StoreInfo:
     last: str = ""
     source: str = ""
     imported: str = ""
+    odd: int = 0                # entries an import could not read, and left out
 
 
 def store_info(path: str) -> StoreInfo:
@@ -223,9 +321,8 @@ def store_info(path: str) -> StoreInfo:
                     continue
                 else:
                     stamp = line.split("\t", 1)[0]
-                    if not info.first:
-                        info.first = stamp
-                    info.last = stamp
+                    info.first = min(info.first or stamp, stamp)
+                    info.last = max(info.last, stamp)
             return info
     except (OSError, ValueError):
         return StoreInfo()
@@ -254,10 +351,10 @@ def read_store(path: str, since: dt.datetime | None = None,
             parts = line.rstrip("\n").split("\t")
             if len(parts) < 5:
                 continue
-            if lo and parts[0] < lo:
-                continue
+            if lo and parts[0] < lo and not (len(parts) > 8 and parts[8] >= lo):
+                continue                # a stay that began before and runs into it
             if hi and parts[0] > hi:
-                break               # sorted, so there is nothing further to find
+                continue            # not the end: older stores were not in order
             try:
                 local = dt.datetime.strptime(parts[0], "%Y-%m-%dT%H:%M:%S")
                 got = Fix(local=local, offset_minutes=int(parts[1]),
@@ -268,9 +365,13 @@ def read_store(path: str, since: dt.datetime | None = None,
                     got.source = parts[6]
                 if len(parts) > 7:
                     got.offset_known = parts[7].strip() != "0"
+                if len(parts) > 8 and parts[8].strip():
+                    got.until = dt.datetime.strptime(parts[8].strip(),
+                                                     "%Y-%m-%dT%H:%M:%S")
                 out.append(got)
             except ValueError:
                 continue
+    out.sort(key=lambda f: f.local)
     return out
 
 
@@ -282,14 +383,17 @@ def import_export(export_path: str, store_path: str, progress=None) -> StoreInfo
     of halfway through placing photos, where it would look like the photos were
     at fault.
     """
-    fixes = read_export(export_path, progress)
+    odd: list = []
+    fixes = read_export(export_path, progress, odd)
     if not fixes:
         raise ValueError(
             f"No positions found in {export_path}.\n"
             f"If this came from Google Takeout it is probably the settings-only "
             f"export - Timeline data now has to be exported from the phone instead.")
     write_store(store_path, fixes, export_path)
-    return store_info(store_path)
+    info = store_info(store_path)
+    info.odd = len(odd)
+    return info
 
 
 # ----------------------------------------------------------- one timeline, two sources
@@ -312,7 +416,12 @@ def import_export(export_path: str, store_path: str, progress=None) -> StoreInfo
 TRACK_GAP_MINUTES = 30
 
 
-def merge(*lots, apart_seconds: int = 0) -> list:
+def _near(a, b, metres: int = 100) -> bool:
+    from .geo import distance_m
+    return distance_m(a.lat, a.lon, b.lat, b.lon) <= metres
+
+
+def merge(*lots, apart_seconds: int = 0, repeats: bool = False) -> list:
     """Every fix from every source, in time order, without the same one twice.
 
     Two sources describing one afternoon agree about most of it, and an export
@@ -320,7 +429,7 @@ def merge(*lots, apart_seconds: int = 0) -> list:
     Identical (time, place) is always a duplicate; `apart_seconds` additionally
     drops a fix that is within that many seconds of one already kept AND from a
     different source, which is the shape of "the phone wrote it and so did
-    Google".
+    Google". `repeats` keeps every one of them, for somebody who asked to.
     """
     out: list[Fix] = []
     for lot in lots:
@@ -330,13 +439,16 @@ def merge(*lots, apart_seconds: int = 0) -> list:
     seen = set()
     for f in out:
         key = (f.local, round(f.lat, 6), round(f.lon, 6))
-        if key in seen:
+        if key in seen and not repeats:
             continue
         seen.add(key)
         if apart_seconds and kept:
             last = kept[-1]
             gap = abs((f.local - last.local).total_seconds())
-            if gap <= apart_seconds and f.kind != last.kind:
+            # Another record of the same place. Two places seconds apart are a
+            # drive, and one source's own fixes are never repeats of each other.
+            if gap <= apart_seconds and (f.kind == "photo") != (last.kind == "photo") \
+                    and _near(f, last):
                 # Keep whichever says more about itself: a fix with an accuracy
                 # is a measurement, one without is a note.
                 if f.accuracy_m is not None and last.accuracy_m is None:
@@ -448,11 +560,8 @@ def as_csv_rows(fixes, gap_minutes: int = TRACK_GAP_MINUTES):
 
 def write_csv(path: str, fixes, gap_minutes: int = TRACK_GAP_MINUTES) -> int:
     import csv
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
     rows = 0
-    with open(path, "w", encoding="utf-8", newline="") as fh:
+    with _whole(path) as fh:
         out = csv.writer(fh)
         for row in as_csv_rows(fixes, gap_minutes):
             out.writerow(row)
@@ -462,11 +571,8 @@ def write_csv(path: str, fixes, gap_minutes: int = TRACK_GAP_MINUTES) -> int:
 
 def write_geojson(path: str, fixes, gap_minutes: int = TRACK_GAP_MINUTES,
                   with_tracks: bool = True, name: str = "") -> int:
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
     body = as_geojson(fixes, gap_minutes, with_tracks, name)
-    with open(path, "w", encoding="utf-8") as fh:
+    with _whole(path) as fh:
         json.dump(body, fh)
     return len(body["features"])
 

@@ -25,11 +25,12 @@ import os
 import shutil
 
 from app.registry import Choice, Flag, Folder, Plan, Result, Row, Task, register
+from app.tasks.remirror import _names_everywhere, in_culled
 from core import moves
 from core import walk
 from core.pairs import base_name, build_index, find_partner
-from core.paths import (CULLED, ensure_folder, mirror, relative_under,
-                        safe_target, tidy_empty_folders, roots_of, under)
+from core.paths import (CULLED, companions, ensure_folder, mirror, relative_under,
+                        tidy_empty_folders, roots_of, under)
 from core.photo import kind, read_capture
 
 ORPHANS = [
@@ -67,7 +68,20 @@ def plan(opts, progress=None) -> Plan:
                             progress=(lambda i, n, x: progress(i, n, x, "OK"))
                             if progress else None)
 
-    moved = already = orphaned = 0
+    moved = already = orphaned = unsure = 0
+    elsewhere = None                 # names in the folders a walk skips, read once
+
+    def also(path, target, why):
+        """Its sidecar goes along: the stars given on a tablet can be in it."""
+        for side in companions(path):
+            stem = os.path.splitext(path)[0]          # p.jpg.xmp keeps its .jpg
+            to = os.path.splitext(target)[0] + side[len(stem):]
+            p.rows.append(Row(
+                what="sidecar", name=os.path.basename(side), source=side, target=to,
+                detail=f"travels with {os.path.basename(path)}",
+                cells=[f"travels with {os.path.basename(path)}", why],
+                data={"from": side, "to": to}))
+
     p.columns = ["Preview", "Its photo", "Why there"]
     for i, path in enumerate(sorted(mine), 1):
         if progress:
@@ -75,10 +89,18 @@ def plan(opts, progress=None) -> Plan:
         m = find_partner(path, read_capture(path), originals)
         if not m.jpeg:
             orphaned += 1
+            if elsewhere is None:
+                elsewhere = _names_everywhere(library)
+            found = elsewhere.get(base_name(path), "")
+            if found and not in_culled(found):
+                p.skipped.append((path, f"its photo may be {found}, which this run "
+                                        f"was told to skip or could not be sure of. "
+                                        f"Left where it is."))
+                continue
             if str(opts.get("orphans") or "leave") == "aside":
                 rel = relative_under(os.path.dirname(path), previews)
-                target = safe_target(os.path.join(previews, CULLED, rel,
-                                                  os.path.basename(path)))
+                target = os.path.join(previews, CULLED, rel,
+                                      os.path.basename(path))
                 p.rows.append(Row(
                     what="moved aside", name=os.path.basename(path), source=path,
                     target=target, approximate=True,
@@ -86,6 +108,7 @@ def plan(opts, progress=None) -> Plan:
                     cells=["none - it is a preview of nothing",
                            "moved aside inside the previews tree"],
                     data={"from": path, "to": target}))
+                also(path, target, "moved aside inside the previews tree")
             else:
                 p.skipped.append((
                     path,
@@ -93,9 +116,15 @@ def plan(opts, progress=None) -> Plan:
                     "where it is - a preview is disposable, and Make previews "
                     "will simply not make it again."))
             continue
+        if not m.confident:
+            unsure += 1
+            p.skipped.append((path, f"left alone - it may be the preview of "
+                                    f"{m.jpeg}, but that is {m.how}"))
+            continue
 
         target = mirror(m.jpeg, library, previews)
-        target = os.path.join(os.path.dirname(target), os.path.basename(path))
+        target = os.path.join(os.path.dirname(target),
+                              os.path.basename(path))
         if os.path.normcase(os.path.dirname(target)) == \
                 os.path.normcase(os.path.dirname(path)):
             already += 1
@@ -106,12 +135,14 @@ def plan(opts, progress=None) -> Plan:
             detail=f"follows {os.path.basename(m.jpeg)}  ({m.how})",
             cells=[os.path.basename(m.jpeg), m.how],
             data={"from": path, "to": target}))
+        also(path, target, m.how)
 
     p.stats = [
         ("Previews found", f"{len(mine):,}"),
         ("Already in the right place", f"{already:,}"),
         ("TO MOVE", f"{moved:,}"),
         ("Orphaned - no photo any more", f"{orphaned:,}"),
+        ("Matched by name alone - left alone", f"{unsure:,}"),
         ("Folders unreadable", f"{len(prev_walk.errors) + len(lib_walk.errors):,}"),
     ]
     p.notes.append(
@@ -134,6 +165,7 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = (f"{len(p.errors)} folder(s) could not be read. A preview "
                      f"might look orphaned only because its photo is in one "
                      f"of them, so nothing will be moved until that is fixed.")
+    moves.number(p.rows)
     return p
 
 
@@ -143,19 +175,22 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.details.append(plan.blocked)
         return result
     touched: set = set()
+    shots = moves.Shots(plan.rows)
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if shots.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
         src, dst = row.data["from"], row.data["to"]
         status = "OK"
         try:
+            shots.check(row)
             if not os.path.exists(src):
                 raise FileNotFoundError("it is no longer there")
-            dst = moves.shift(result, src, dst)
+            dst = moves.shift(result, src, shots.to(row))
             touched.add(os.path.dirname(src))
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
+            shots.stayed(row)
             status = result.blame(src, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)
@@ -165,10 +200,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Previews moved", f"{result.done:,}"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
-    if not result.details:
-        result.details.append(
-            "The previews tree is the shape of the library again. Nothing was "
-            "remade, so every rating already on them is untouched.")
+    result.close(
+        "The previews tree is the shape of the library again. Nothing was "
+        "remade, so every rating already on them is untouched.")
     return result
 
 
@@ -181,6 +215,7 @@ register(Task(
          "tree.",
     reads=('library', 'previews'),
     moves_to=('previews',),
+    within=True,
     title="Re-mirror previews",
     summary="Moves each preview to where its photo now is, instead of "
             "remaking the whole tree.",

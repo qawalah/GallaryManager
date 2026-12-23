@@ -35,13 +35,40 @@ from core import moves
 from core import duplicates as D
 from core import walk
 from core.paths import (DUPLICATES, companions, ensure_folder, relative_under,
-                        safe_target, tidy_empty_folders, roots_of, under)
+                        tidy_empty_folders, roots_of, under)
 
 
 def _aside(path: str, tree_root: str) -> str:
     """Where a copy goes: _Duplicates, at the position it had."""
     rel = relative_under(path, tree_root)
-    return safe_target(os.path.join(tree_root, DUPLICATES, rel))
+    return os.path.join(tree_root, DUPLICATES, rel)
+
+
+def _mark(path: str) -> list:
+    """What this file, and what is said about it, looked like: its size, its
+    date, and its sidecars'."""
+    out = []
+    for f in [path] + companions(path):
+        try:
+            st = os.stat(f)
+            out.append([os.path.basename(f), st.st_size, st.st_mtime_ns])
+        except OSError:
+            out.append([os.path.basename(f), 0, 0])
+    return out
+
+
+def _still_a_copy(row) -> str:
+    """Why this copy is not moved after all, or "". Two lists made one after the
+    other can each keep what the other moves, and then nothing is kept."""
+    kept = row.data.get("kept")
+    if not kept:
+        return ""                             # a sidecar, going with its photo
+    if not os.path.isfile(kept):
+        return f"the one being kept, {kept}, is no longer there"
+    if any(_mark(f) != [list(m) for m in was]
+           for f, was in (row.data.get("marks") or {}).items()):
+        return "it, or the one being kept, has changed since the list was made"
+    return ""
 
 
 def _short(folder: str, root: str) -> str:
@@ -96,6 +123,26 @@ def _pile_root(scan: str, opts) -> str:
         if len(os.path.abspath(root)) > deepest:
             best, deepest = root, len(os.path.abspath(root))
     return best or scan
+
+
+def _says_more(copy: str, keep: str) -> str:
+    """What is marked on the copy and not on the file kept, or "".
+
+    Moved aside, a rating made on the copy left the list with it, and the photo
+    that stayed read as never looked at.
+    """
+    from core import labels as L
+    from core.exifwrite import rating_of
+    try:
+        stars, colour = rating_of(copy) or 0, L.written_label(copy)
+        out = []
+        if stars and not (rating_of(keep) or 0):
+            out.append(f"{stars} star")
+        if colour and not L.written_label(keep):
+            out.append(str(colour))
+    except Exception:                                  # noqa: BLE001
+        return ""
+    return f"; the copy is marked {', '.join(out)} and this one is not" if out else ""
 
 
 def plan(opts, progress=None) -> Plan:
@@ -167,35 +214,46 @@ def plan(opts, progress=None) -> Plan:
     pile = _pile_root(scan, opts)
     facts: dict = {}
     pairs: dict = {}
+    marked: list = []                # copies carrying a mark the kept file lacks
     moved = 0
     for group in got.groups:
-        why = group.why
         for copy in group.others:
+            keep, why, sure = group.keep, group.why, group.certain
             if not bool(opts.get("resaved")) and not group.certain:
-                continue
+                # Inside a set that is only probable, an exact copy is still one.
+                keep = group.same.get(copy.path)
+                if keep is None:
+                    continue
+                why, sure = "identical, byte for byte the same photo", True
+            says = _says_more(copy.path, keep.path)
+            if says:
+                marked.append(copy.path)
             aside = _aside(copy.path, pile)
-            key = f"{group.keep.folder}\x00{copy.folder}"
+            key = f"{keep.folder}\x00{copy.folder}"
             pair = pairs.get(key)
             if pair is None:
-                pair = pairs[key] = {"keep": group.keep.folder,
+                pair = pairs[key] = {"keep": keep.folder,
                                      "copy": copy.folder, "rows": 0,
                                      "bytes": 0, "why": group.because}
             pair["rows"] += 1
             pair["bytes"] += copy.size
             p.rows.append(Row(
-                what="duplicate" if group.certain else "probable duplicate",
+                what="duplicate" if sure else "probable duplicate",
                 name=copy.name, source=copy.path, target=aside, size=copy.size,
-                detail=f"{why}; keeping {group.keep.path} - {group.because}",
-                cells=[why, os.path.basename(group.keep.path), group.because],
+                detail=f"{why}; keeping {keep.path} - {group.because}{says}",
+                cells=[why, os.path.basename(keep.path), group.because + says],
                 group=key,
-                data={"from": copy.path, "to": aside}))
+                data={"from": copy.path, "to": aside, "photo": copy.path,
+                      "kept": keep.path,
+                      "marks": {f: _mark(f) for f in (keep.path, copy.path)}}))
             moved += 1
             for side in companions(copy.path):
                 p.rows.append(Row(
                     what="sidecar", name=os.path.basename(side), source=side,
                     target=_aside(side, pile), size=0,
                     detail="travels with its file", group=key,
-                    data={"from": side, "to": _aside(side, pile)}))
+                    data={"from": side, "to": _aside(side, pile),
+                          "photo": copy.path}))
 
     # Copies, as the button's unit says. Their sidecars are rows too, and
     # counting those made one copy with an .xmp read as two.
@@ -230,7 +288,7 @@ def plan(opts, progress=None) -> Plan:
             # a rule that happens to agree with you: the folder goes on the
             # list that wins, and everything is worked out again from scratch.
             "actions": [
-                {"label": f"Keep {os.path.basename(keeps) or keeps} instead",
+                {"label": f"Always keep {os.path.basename(keeps) or keeps}",
                  "option": "prefer", "value": keeps,
                  "help": "Already the one being kept here - adding it makes that "
                          "the answer everywhere, whatever the rule says."},
@@ -245,6 +303,7 @@ def plan(opts, progress=None) -> Plan:
     # already say, file by file, what is moving and which copy is being kept.
     # A "left alone" list that also repeats the things being acted on trains you
     # to skim it, and this is the one list worth reading properly.
+    p.skipped.extend(got.skipped[:200])
     for group in got.groups[:200]:
         if group.certain or bool(opts.get("resaved")):
             continue
@@ -252,7 +311,8 @@ def plan(opts, progress=None) -> Plan:
                           f"probable: {group.why}. Would keep {group.keep.name} in "
                           f"{group.keep.folder} - would move aside: "
                           + ", ".join(c.name + " in " + c.folder
-                                      for c in group.others)))
+                                      for c in group.others
+                                      if c.path not in group.same)))
 
     read_mb = got.bytes_read / 1e6
     p.columns = ["File", "Why it is a copy", "Kept instead", "Why that one"]
@@ -269,6 +329,10 @@ def plan(opts, progress=None) -> Plan:
          else f"{read_mb:.0f} MB"),
         ("Folders unreadable", f"{len(found_files.errors):,}"),
     ]
+    if marked:
+        p.notes.append(f"{len(marked):,} of these copies have a rating or a colour "
+                       f"the kept photo does not have. Their rows say so. Mark the "
+                       f"kept photo first, or choose to keep the other folder.")
     p.notes.append("Nothing is deleted. A copy moves into a _Duplicates folder "
                    "inside this tree, keeping its position, so putting one back is "
                    "a move.")
@@ -302,6 +366,7 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = (f"{len(p.errors)} file(s) or folder(s) could not be read. "
                      f"\"These are the duplicates\" is a claim about the whole tree; "
                      f"part of it was invisible, so nothing will be moved.")
+    moves.number(p.rows)
     return p
 
 
@@ -313,20 +378,26 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
     touched: set = set()
     freed = 0
+    shots = moves.Shots(plan.rows)
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if shots.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
         src, dst = row.data["from"], row.data["to"]
         status = "OK"
         try:
+            shots.check(row)
             if not os.path.exists(src):
                 raise FileNotFoundError("it is no longer there")
-            dst = moves.shift(result, src, dst)
+            why = _still_a_copy(row)
+            if why:
+                raise RuntimeError(f"{why}. Check the list again")
+            dst = moves.shift(result, src, shots.to(row))
             touched.add(os.path.dirname(src))
             freed += row.size
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
+            shots.stayed(row)
             status = result.blame(src, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)
@@ -339,11 +410,10 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                      else f"{freed / 1e6:.0f} MB"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
-    if not result.details:
-        result.details.append(
-            f"Every copy is in a {DUPLICATES} folder inside this tree, at the "
-            f"position it had. Nothing was deleted, and one of each set was left "
-            f"exactly where it was.")
+    result.close(
+        f"Every copy is in a {DUPLICATES} folder inside this tree, at the "
+        f"position it had. Nothing was deleted, and one of each set was left "
+        f"exactly where it was.")
     return result
 
 
@@ -359,6 +429,7 @@ register(Task(
          "much came back.",
     reads=('library', 'raw', 'previews'),
     moves_to=('library', 'raw'),
+    within=True,
     title="Find duplicates",
     summary="Finds the same photo stored twice and moves the spare copies "
             "into a _Duplicates folder.",

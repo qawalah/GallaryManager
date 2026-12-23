@@ -108,7 +108,9 @@ class WhatTravels(Base):
         jobs = F.gather([os.path.join(self.spain, "a.JPG")], self.morocco,
                         with_raw=False, with_previews=False)
         got = F.run(jobs, move=False)
-        self.assertEqual(got["renamed"], 1)
+        # The photo and its sidecar: they take one number between them.
+        self.assertEqual(got["renamed"], 2)
+        self.assertTrue(os.path.isfile(os.path.join(self.morocco, "a_1.xmp")))
         self.assertEqual(os.path.getsize(os.path.join(self.morocco, "a.JPG")), was)
         self.assertTrue(os.path.isfile(os.path.join(self.morocco, "a_1.JPG")))
 
@@ -393,7 +395,10 @@ class OverHttp(Base):
                    "name": "beach.JPG"})
         last = runlog.recent(1)[0]
         self.assertEqual(last["task"], "rename")
-        self.assertEqual(len(last["moves"]), 2)
+        # The photo and its sidecar, and the RAW and preview matched by name.
+        self.assertEqual({os.path.splitext(os.path.basename(m[1]))[0]
+                          for m in last["moves"]}, {"beach"})
+        self.assertEqual(len(last["moves"]), 4)
 
     def test_a_delete_that_stops_part_way_still_records_what_moved(self):
         from unittest import mock

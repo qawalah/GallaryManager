@@ -31,6 +31,11 @@ async function sendHidden(folders){
   }catch(e){ toast("That did not reach the app", 4000); return false; }
 }
 
+/* The left out folder the grid is standing in, or "". */
+function outOf(){
+  return WHERE ? HIDDEN.find(p => under(WHERE, p)) || "" : "";
+}
+
 async function hideFolder(path){
   if (!path) return;
   if (HIDDEN.indexOf(path) >= 0) return;

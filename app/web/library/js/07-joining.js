@@ -7,8 +7,10 @@
    the feature, and there should be exactly one place that knows it. */
 const featureShow = show;
 show = function(name){
+  const was = CURRENT && CURRENT.name;
   const out = featureShow(name);
   if (shellOn()){
+    if (!GOINGBACK && was !== name) window.scrollTo({top: 0, behavior: "instant"});
     if (SCREEN !== "feature"){
       SCREEN = "feature";
       document.body.classList.add("onfeature");

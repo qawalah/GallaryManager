@@ -36,7 +36,7 @@ from . import perms
 from . import sidecar as sc
 from . import tags as tagread
 from .photo import kind
-from .replace import replace_file
+from .replace import one_at_a_time, write_over
 
 XP_KEYWORDS = 0x9C9E
 
@@ -47,35 +47,11 @@ _PACKET = ('<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>'
            'xmlns:dc="http://purl.org/dc/elements/1.1/">{body}</rdf:Description>'
            '</rdf:RDF></x:xmpmeta><?xpacket end="w"?>')
 
-_BAG = re.compile(r"(<dc:subject\b[^>]*>)(.*?)(</dc:subject>)", re.S | re.I)
-_DESC = re.compile(r"<rdf:Description\b[^>]*?(/?)>", re.S)
-
-
-def _bag(keywords) -> str:
-    items = "".join(f"<rdf:li>{sc._escape(k)}</rdf:li>" for k in keywords)
-    return f"<dc:subject><rdf:Bag>{items}</rdf:Bag></dc:subject>"
-
-
-def packet_with(text: str, keywords) -> str:
+def packet_with(text: str, keywords, added=()) -> str:
     """An XMP packet carrying these keywords - editing one if there is one."""
-    block = _bag(keywords)
-    if not text.strip():
-        return _PACKET.format(body=block)
-    if _BAG.search(text):
-        return _BAG.sub(lambda _m: block, text, count=1)
-    m = _DESC.search(text)
-    if not m:
-        return _PACKET.format(body=block)
-    head = m.group(0)
-    if "xmlns:dc=" not in head:
-        closing = "/>" if m.group(1) else ">"
-        head = head[:-len(closing)] + ' xmlns:dc="http://purl.org/dc/elements/1.1/"' \
-            + closing
-    if m.group(1):
-        head = head[:-2].rstrip() + ">"
-        return (text[:m.start()] + head + block + "</rdf:Description>"
-                + text[m.end():])
-    return text[:m.start()] + head + block + text[m.end():]
+    if not sc._DESCRIPTION.search(text):
+        text = _PACKET.format(body="")
+    return sc.with_keywords(text, keywords, added)
 
 
 def _replace_segment(buf: bytes, marker: int, payload: bytes,
@@ -98,7 +74,8 @@ def _replace_segment(buf: bytes, marker: int, payload: bytes,
     return buf[:insert_at] + head + payload + buf[insert_at:]
 
 
-def write_xmp_keywords(path: str, keywords) -> bool:
+@one_at_a_time
+def write_xmp_keywords(path: str, keywords, added=()) -> bool:
     """Put a keyword list into a JPEG's XMP packet. True when the file changed."""
     with open(path, "rb") as fh:
         original = fh.read()
@@ -107,25 +84,31 @@ def write_xmp_keywords(path: str, keywords) -> bool:
     # From the bytes in hand, not a header read: a packet past the first
     # quarter megabyte was read as none, and a fresh one then replaced it.
     was = jpegseg.packet_to_edit(original)
-    body = packet_with(was, keywords).encode("utf-8")
+    body = sc.sound(was, packet_with(was, keywords, added)).encode("utf-8")
     payload = jpegseg.XMP_NS + b"\x00" + body
     rewritten = _replace_segment(original, 0xE1, payload,
                                  lambda d: d.startswith(jpegseg.XMP_NS))
     return _save(path, original, rewritten)
 
 
-def write_xp_keywords(path: str, keywords) -> bool:
+@one_at_a_time
+def write_xp_keywords(path: str, keywords, added=()) -> bool:
     """Put a keyword list into EXIF's XPKeywords, where Explorer's Tags box looks.
 
     UTF-16LE, semicolon separated, NUL terminated, and typed as a list of BYTEs -
     which is Microsoft's own idea and not something any standard asked for.
 
-    Longer than four bytes, so it never fits inside its directory entry: a fresh
-    IFD0 is appended with the entry pointing past it at the text. The entries
+    A fresh IFD0 is appended with the entry pointing past it at the text, except
+    where the text is four bytes or fewer: TIFF keeps those inside the entry, and
+    an offset there is read back as a tag nobody typed. No tags is no entry. The entries
     already there are copied verbatim, and every offset inside them still counts
     from the same place, so nothing else in the block has to be understood.
     """
-    text = ";".join(str(k).strip() for k in keywords if str(k).strip())
+    # Windows has one flat list, so a hierarchy ("Travel|Italy|Rome") stays in the
+    # XMP, where it means something.
+    keywords = sc.sorted_words(jpegseg.xmp_packet(path), keywords, added)[0]
+    text = ";".join(sc._CONTROL.sub("", str(k)).strip()
+                    for k in keywords if str(k).strip())
     value = text.encode("utf-16-le") + b"\x00\x00"
     with open(path, "rb") as fh:
         original = fh.read()
@@ -143,13 +126,30 @@ def write_xp_keywords(path: str, keywords) -> bool:
     entries_at = ifd0 + 2
     next_ifd = t.u32(entries_at + count * 12)
 
-    keep = [(t.u16(entries_at + e * 12),
-             tiff[entries_at + e * 12:entries_at + e * 12 + 12])
-            for e in range(count) if t.u16(entries_at + e * 12) != XP_KEYWORDS]
-    ifd_size = 2 + (len(keep) + 1) * 12 + 4
-    value_at = len(tiff) + ifd_size
-    keep.append((XP_KEYWORDS,
-                 struct.pack(end + "HHII", XP_KEYWORDS, 1, len(value), value_at)))
+    keep, was_at, was_long = [], 0, 0
+    for e in range(count):
+        at_entry = entries_at + e * 12
+        if t.u16(at_entry) != XP_KEYWORDS:
+            keep.append((t.u16(at_entry), tiff[at_entry:at_entry + 12]))
+        elif t.u32(at_entry + 4) > 4:
+            was_at, was_long = t.u32(at_entry + 8), t.u32(at_entry + 4)
+    if not text and len(keep) == count:
+        return False
+    # Our own last edit is taken off the end first. Appending after it every time
+    # grew the block by a list a tag, until the photo could take no more.
+    table = entries_at + count * 12 + 4
+    if len(tiff) in (table, was_at + was_long) and was_at in (0, table):
+        tiff = tiff[:ifd0]
+    if not text:
+        value = b""
+    elif len(value) <= 4:
+        keep.append((XP_KEYWORDS, struct.pack(end + "HHI", XP_KEYWORDS, 1, len(value))
+                     + value.ljust(4, b"\x00")))
+        value = b""
+    else:
+        value_at = len(tiff) + 2 + (len(keep) + 1) * 12 + 4
+        keep.append((XP_KEYWORDS, struct.pack(end + "HHII", XP_KEYWORDS, 1,
+                                              len(value), value_at)))
     keep.sort(key=lambda kv: kv[0])
     new_ifd0 = (struct.pack(end + "H", len(keep))
                 + b"".join(entry for _tag, entry in keep)
@@ -192,10 +192,7 @@ def _save(path: str, original: bytes, rewritten: bytes) -> bool:
     if rewritten == original:
         return False
     stamp, acl = os.stat(path), perms.xattrs_of(path)
-    tmp = path + ".tagtmp"
-    with open(tmp, "wb") as fh:
-        fh.write(rewritten)
-    replace_file(tmp, path)
+    write_over(path, rewritten, ".tagtmp")
     # The capture time is what pairs this file to its negative and its preview.
     # A keyword must not become "this file changed today" to every backup tool
     # and every sort-by-date in the house.
@@ -229,15 +226,18 @@ def _held_in_file(path: str, have) -> list:
     Italy and Rome by Lightroom, with a sidecar saying Beach, came out of one
     added tag holding Beach and the new one.
     """
-    found: list = []
-    for read in (tagread.embedded_xmp, tagread.windows_tags, tagread.iptc_tags):
+    lots: list = []
+    for read in (tagread.embedded_xmp, tagread.iptc_tags, tagread.windows_tags):
         try:
-            found.extend(read(path))
+            lots.append(read(path))
         except Exception:                              # noqa: BLE001
-            pass
-    return _plus(tagread._clean(found), have)
+            lots.append([])
+    inside, older, windows = lots
+    windows = tagread.beyond(windows, inside + older + list(have))
+    return _plus(tagread._clean(inside + windows + older), have)
 
 
+@one_at_a_time
 def add(path: str, keywords, in_file: bool = True, in_sidecar: bool = True) -> dict:
     """Add these keywords wherever this file can hold them.
 
@@ -255,9 +255,9 @@ def add(path: str, keywords, in_file: bool = True, in_sidecar: bool = True) -> d
 
     if in_sidecar:
         try:
-            sc.set_keywords(path, merged)
+            sc.set_keywords(path, merged, added=keywords)
             done["sidecar"] = True
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             done["errors"].append(f"sidecar: {exc}")
 
     # Both tests, and the kind comes first. A negative is never opened for
@@ -272,12 +272,13 @@ def add(path: str, keywords, in_file: bool = True, in_sidecar: bool = True) -> d
         for name, write in (("xmp", write_xmp_keywords),
                             ("windows", write_xp_keywords)):
             try:
-                done[name] = write(path, in_photo)
+                done[name] = write(path, in_photo, keywords)
             except Exception as exc:                   # noqa: BLE001
                 done["errors"].append(f"{name}: {exc}")
     return done
 
 
+@one_at_a_time
 def remove(path: str, keywords, in_file: bool = True, in_sidecar: bool = True) -> dict:
     """Take these keywords off, wherever this file holds them.
 
@@ -298,7 +299,7 @@ def remove(path: str, keywords, in_file: bool = True, in_sidecar: bool = True) -
         try:
             sc.set_keywords(path, kept)
             done["sidecar"] = True
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             done["errors"].append(f"sidecar: {exc}")
     if in_file and kind(path) == "jpeg" \
             and tagread.jpegseg.is_jpeg(jpegseg.read_header(path, 4)):

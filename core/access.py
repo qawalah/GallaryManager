@@ -54,6 +54,11 @@ DAYS = 30                       # how long a ticket lasts before you sign in aga
 # re-reading a file from a spinning disk is a page that feels slow for no
 # reason. Every write goes through here, so the copy cannot go stale.
 _HELD: dict = {}
+_STAMP = None
+
+# What tickets are signed with when it cannot be written down: a data folder
+# nobody may write to. Made up new each start, so a restart signs everybody out.
+_SPARE: list = []
 
 
 def _path() -> str:
@@ -63,23 +68,45 @@ def _path() -> str:
         return ""
 
 
+def _stamp(where: str):
+    try:
+        st = os.stat(where)
+    except (OSError, ValueError):
+        return None
+    return (st.st_size, st.st_mtime_ns, st.st_ino)
+
+
 def _read() -> dict:
-    if _HELD:
-        return _HELD
+    global _HELD, _STAMP
     where = _path()
+    # Changed from the command line, the file is new and the copy is not: the
+    # old password went on opening the door. A stat, not a read.
+    now = _stamp(where)
+    if _HELD and now == _STAMP:
+        return _HELD
     got = {}
     if where and os.path.exists(where):
         try:
             with open(where, "r", encoding="utf-8") as fh:
-                got = json.load(fh) or {}
+                got = json.load(fh)
+            if not isinstance(got, dict):
+                raise ValueError("not a password file")
         except Exception:                              # noqa: BLE001
-            got = {}
-    _HELD.clear()
-    _HELD.update(got)
+            # There WAS a password, or there would be no file. Which one cannot
+            # be said, and "none" is the one answer that opens the door. Not
+            # kept, so a file put right is noticed.
+            return {"damaged": True}
+    _HELD, _STAMP = got, now
     return _HELD
 
 
+def damaged() -> bool:
+    """Is there a password file that cannot be read?"""
+    return not from_environment() and bool(_read().get("damaged"))
+
+
 def _write(what: dict) -> bool:
+    global _HELD, _STAMP
     where = _path()
     if not where:
         return False
@@ -94,8 +121,7 @@ def _write(what: dict) -> bool:
             os.chmod(where, 0o600)
         except OSError:
             pass
-        _HELD.clear()
-        _HELD.update(what)
+        _HELD, _STAMP = dict(what), _stamp(where)
         return True
     except OSError:
         return False
@@ -103,7 +129,9 @@ def _write(what: dict) -> bool:
 
 def forget() -> None:
     """Only for tests: drop the copy held in memory."""
-    _HELD.clear()
+    global _HELD
+    _HELD = {}
+    _SPARE.clear()
 
 
 # ------------------------------------------------------------ is there a lock
@@ -112,7 +140,8 @@ def is_on() -> bool:
     """Is a password set? The environment counts, and wins."""
     if os.environ.get("PM_PASSWORD"):
         return True
-    return bool(_read().get("hash"))
+    held = _read()
+    return bool(held.get("hash") or held.get("damaged"))
 
 
 def from_environment() -> bool:
@@ -146,6 +175,16 @@ def set_password(word: str) -> bool:
     })
 
 
+# The last word that was right, as a keyed digest and only in memory. The phone
+# sends its password with every thumbnail, and each check is 240,000 rounds.
+_PASSED: dict = {"for": None, "mark": b"", "key": secrets.token_bytes(32)}
+
+
+def _digest(word: str) -> bytes:
+    return hmac.new(_PASSED["key"], word.encode("utf-8", "surrogateescape"),
+                    hashlib.sha256).digest()
+
+
 def correct(word: str) -> bool:
     """Is this the password? Constant time, and the environment is checked too.
 
@@ -168,7 +207,13 @@ def correct(word: str) -> bool:
         rounds = int(held.get("rounds") or ROUNDS)
     except Exception:                                  # noqa: BLE001
         return False
-    return hmac.compare_digest(_hash(said, salt, rounds), held["hash"])
+    if _PASSED["for"] == held["hash"] and \
+            hmac.compare_digest(_digest(said), _PASSED["mark"]):
+        return True
+    right = hmac.compare_digest(_hash(said, salt, rounds), held["hash"])
+    if right:
+        _PASSED["mark"], _PASSED["for"] = _digest(said), held["hash"]
+    return right
 
 
 # ------------------------------------------------------------- the ticket
@@ -185,13 +230,20 @@ def _secret() -> bytes:
     if not held.get("secret"):
         fresh = dict(held)
         fresh["secret"] = secrets.token_hex(32)
-        _write(fresh)
-    return _read().get("secret", "").encode("ascii")
+        if _SPARE or held.get("damaged") or not _write(fresh):
+            # Never an empty key: anybody can sign with that.
+            if not _SPARE:
+                _SPARE.append(fresh["secret"])
+            return _SPARE[0].encode("ascii")
+    return _read()["secret"].encode("ascii")
 
 
 def sign_out_everywhere() -> bool:
     """Rotate the secret: every ticket ever issued stops being genuine."""
     held = dict(_read())
+    if _SPARE:
+        _SPARE[:] = [secrets.token_hex(32)]
+        return True
     if not held:
         return False
     held["secret"] = secrets.token_hex(32)

@@ -1,4 +1,9 @@
-# Photo Manager
+# Gallery Manager
+
+Called Photo Manager until 4.0.2 (owner, 2026-12-22). Names people do not read
+keep the old one, so installs and settings survive: `photo-manager` in
+`devstore.json`, `%LOCALAPPDATA%\PhotoManager`, `PhotoManager.pyw`/`.ico`, the
+Android `applicationId`.
 
 A photo-library manager: sorts, geotags, rates, tags, culls and de-duplicates
 photos, splits RAWs, videos and previews into mirror trees, and runs all of
@@ -41,7 +46,7 @@ same code serves both.
 
 | Change | Edit | Leave alone | Then run |
 |---|---|---|---|
-| Look, screens, browser behaviour | `app/web/**`; `app/page.py` only for `GUIDE`, `ART`, `PALETTES`, `ACCENTS`, `CHROMES` | `core/`, `app/tasks/` | `sh scripts/check.sh`, `tests.test_page_behaviour`, `test_consistency`, `test_design`, `test_wording` |
+| Look, screens, browser behaviour | `app/web/**`; `app/page.py` only for `GUIDE`, `ART`, `PALETTES`, `ACCENTS`, `CHROMES` | `core/`, `app/tasks/` | `sh scripts/check.sh`, `tests.test_page_behaviour`, `test_page_journeys`, `test_consistency`, `test_design`, `test_wording` |
 | A feature or tool | `app/tasks/<name>.py` and the `core/` modules it uses | `app/web/` (forms are drawn from declared options) | `tests.test_<name>` |
 | Photo logic (files, EXIF, XMP, GPS, index) | `core/*.py` | `app/web/` | the module's tests, `test_catalogue`, `test_facts` |
 | Page-to-server API | `app/server.py` (`do_GET` / `do_POST`, routes under `/api/`) and the page code that calls it, in one PR | | `test_server`, `test_web` |
@@ -62,7 +67,8 @@ core/            photo logic: files, EXIF (JPEG and HEIC), XMP sidecars, GPS, th
                  (facts.py), moves + undo (moves.py), settings, thumbnails,
                  local wording edits (wording.py, applied in Task.describe)
 app/registry.py  Task / Option / Plan / Result: how a feature declares itself
-app/tasks/       one module per feature (51); __init__.py imports them all
+app/fence.py     which folders may be touched: ALLOWED_ROOTS, or Setup's
+app/tasks/       one module per feature (52); __init__.py imports them all
 app/server.py    HTTP server and JSON API, background jobs, automation and
                  index loops, login
 app/cli.py       python -m app.cli <task> [--opt ...] [--apply]
@@ -70,6 +76,7 @@ app/page.py      assembles the page from app/web/page/*; holds GUIDE, ART
                  and the theme tables as Python data (tests read them)
 app/libraryui.py joins app/web/library/* (the 3.0 library shell)
 app/grouping.py  "which frames are one shot", shared by several tasks
+app/start.py     Get started, the first-run screen: status and saves (/api/start)
 app/version.py   which code is running (page header)
 app/wordsource.py where each tool's text is written in the source (Wording
                  export, tools/merge_wording.py)
@@ -92,9 +99,13 @@ android/         Android client (Kotlin, Jetpack Compose, module :app): View,
                  LESSONS.md. Built by .github/workflows/android.yml
 tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,
-                 merge_wording.py (an exported wording.json into app/tasks)
-tests/           about 2,730 unittest tests in 93 modules; fixtures/ committed
-docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned)
+                 merge_wording.py (an exported wording.json into app/tasks),
+                 audit_results.py (audit runs as data; compares two)
+tests/           about 3,040 unittest tests in 109 modules; fixtures/ committed
+docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned),
+                 AUDIT.md (the December 2026 baseline: bugs by id, first-time
+                 user, leaner suggestions), audit/ (its reports, results as
+                 data, and how to run the audit agents again)
 PRODUCT.md       who the app is for, what it promises, voice and accessibility
                  target (read before design work; /impeccable reads it)
 DESIGN.md        the visual system as tokens and rules (4.0, the catalogue);
@@ -132,7 +143,9 @@ def apply(plan) -> Result   # does what the plan said
   row, like Undo from History), `fold_groups` (option groups start folded),
   `verb` / `unit` / `risk` / `undo` (confirmation wording, `impact_of`),
   `reads` / `copies_to` / `moves_to` (Setup trees, so flows can detect loops).
-- Options with `setting=` fall back to the Setup value.
+- Options with `setting=` fall back to the Setup value. `only_when="mode=amount"`
+  shows a box only for that answer (`a|b` either, `x=1,y=true` both); page, flow
+  editor and phone read it, the run and the command line do not.
 - Adding a feature: the module, one import line in `app/tasks/__init__.py`,
   an entry in `core/families.py`, and `tests/test_<name>.py`. A tab's
   `parent` should be in the same family as the tab.
@@ -181,8 +194,18 @@ login.html (standalone)
   so a fill on a card uses `--wash`, never `var(--bg)`. `test_design.TheCatalogue`
   holds these. The look before 4.0 is the Original palette with the Blue
   accent under Appearance.
+- What a new user needs first is in `library/js/26-first-use.js`: the one-press
+  sample, photos waiting in the Inbox (`/api/waiting`), the buttons on a result,
+  ready-made flows (`RECIPES` in `core/flows.py`). `Task.opens_with` fills the
+  page's form only, never a flow or the command line.
 - Lists of tools shown to the user (menus, selection bar, Tools cards) are
   built from the registry (`/api/tasks`), not written by hand.
+- Going somewhere is `goScreen` / `show` / `openPhotos`, each of which is one
+  step of Back and Forward (`library/js/10-going-back.js`: `TRAIL`, `AHEAD`, and
+  the number of the step in `history.state.pmback`). Never call `pushState`
+  elsewhere. A panel over the screen calls `overOpen()`, so Back closes it.
+- A tool may write `12 photo(s)`: `core/wording.counted` makes it `12 photos` as
+  the plan and the result leave the registry.
 - The server already says whether this is a desktop install (`desktop` in
   `/api/tasks`); use it rather than adding a flag.
 - Two worktrees that both edit `page/script.js` or `app/server.py` will
@@ -215,8 +238,9 @@ git-ignored if you forget).
 Environment: `PM_DATA` (settings and caches; default `config/` beside the
 code, git-ignored), `PORT` (8080), `PM_PUBLIC_PORT` (the port shown to
 phones when a container maps it), `ALLOWED_ROOTS` (fence the page to some
-folders, separated by `os.pathsep`: `;` on Windows, `:` elsewhere; unset on
-a PC program the fence is Setup's folders plus Also allowed, `server.fence()`),
+folders, separated by `os.pathsep`: `;` on Windows, `:` elsewhere; unset,
+the fence is Setup's folders plus Also allowed; `app/fence.py`, asked by the
+page, the command line and every flow step),
 `PM_PASSWORD` / `PM_USERNAME` (login; `PM_USERNAME` defaults to `photos`),
 `PM_HOSTS` (extra names a no-password app answers POSTs under, commas),
 `PM_TRUSTED_PROXY` (proxy addresses whose `X-Forwarded-For` is believed),
@@ -252,6 +276,7 @@ before treating them as a regression.
   as `S.name` or `say("name", {n})`, never written inline; a test fails a
   name the table lacks or one nothing uses.
 - Generated, never hand-edited: `app/icons.py`, `windows/PhotoManager.ico`,
+  `icon.ico`, `store/icon.png` (the icon's design: `docs/design/icon/`),
   `windows/wheels/*`, `tests/fixtures/*`. Regenerate with `tools/`.
 - `.bat` files are CRLF; `.gitattributes` handles it. Nothing uses an
   absolute path: everything resolves from `__file__`.
@@ -293,9 +318,9 @@ What a full port touches:
 | Change-detection cache | `core/facts.py`, `core/jpegseg.py` key on size + mtime_ns + inode | `st_ino` can be 0 or unstable on SMB drives; needs testing |
 | Scheduling | app's own thread, or DSM Task Scheduler running `python -m app.cli automation --which <flow> --apply` (an unknown flow or option exits 2 and runs nothing) | Windows Task Scheduler (`schtasks`) running the same command |
 | Hidden/system folders | skips `@eaDir`, `#recycle`, Linux root folders (`SYSTEM_FOLDERS`, `app/server.py`) | add `$RECYCLE.BIN`, `System Volume Information`, `Windows`, `Program Files` |
-| File locks | `os.replace` succeeds on an open file | raises `PermissionError` while another program has the file open; photo rewrites retry through `core/replace.py` (sidecars are still written in place) |
+| File locks | `os.replace` succeeds on an open file | raises `PermissionError` while another program has the file open; photo rewrites retry through `core/replace.py` |
 | Install | `python:3.12-slim` image, code mounted read-only | needs Python on PATH; later a bundled Python or installer |
-| Network | container port 8842 -> 8080 | Defender firewall prompt on first run; `core/discovery.py` answers LAN discovery |
+| Network | container on the host network, port 8842 | Defender firewall prompt on first run; `core/discovery.py` answers LAN discovery |
 | Paths | one mount at the NAS path (`/volume1/homes/...`) | drive letters and UNC paths; `core/paths.py` does all path arithmetic, test it with `C:\` and `\\server\share` |
 
 Run the full test suite on real Windows before changing any of these. The
@@ -316,7 +341,9 @@ builds both parts; a **new `version` in `devstore.json`** publishes them:
 - **NAS** (`Dockerfile`, `docker-v<version>`): published privately to
   `ghcr.io/qawalah/photo-manager`; Watchtower on the NAS installs it from
   `docker-compose.yml` (DevStore `docs/nas-setup.md`). The `HEALTHCHECK` must
-  stay: the image is only published once it reports healthy. `nas/docker-compose.yml`
+  stay: the image is only published once it reports healthy. The compose file
+  uses `network_mode: host`, because the phone's discovery broadcast does not
+  cross a port mapping. `nas/docker-compose.yml`
   is the older "copy the code folder" setup and is still tested.
 
 - **Android** (`android/`, `android-v<versionName>+<versionCode>`): signed in

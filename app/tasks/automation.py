@@ -46,6 +46,7 @@ from app.registry import Choice, Flag, Number, Plan, Result, Row, Task, register
 from core import automation as A
 from core import exclude as X
 from core import flows as F
+from core import receive
 from core import settings as S
 
 DO = F.DO
@@ -63,12 +64,14 @@ def _title(name: str) -> str:
     return t.title if t is not None else name
 
 
-def _watched_folder(step, task, saved) -> tuple:
-    """(the folder this step watches, what to call it)."""
-    key = F.watched_key(task, step)
-    if not key:
-        return "", "nothing it could work out"
-    return str(saved[key] or "").strip(), F.TREE_NAMES.get(key, key)
+def _why_not(folders, name) -> str:
+    """Why a step has nothing to look at, and where that is put right."""
+    if not name:
+        return "no folder to work on: choose one in this step's Settings, on Flows"
+    if not folders:
+        return f"{name} is not set up: choose its folder in Setup"
+    gone = [f for f in folders if not os.path.isdir(f)] or folders
+    return f"{name} is not there ({', '.join(gone)})"
 
 
 def chosen(opts=None, flows=None) -> F.Flow:
@@ -144,6 +147,30 @@ def _linked(job, cancelled) -> None:
     job.progress = progress
 
 
+def quiet_steps(task: str) -> list:
+    """The flow steps of this tool with nothing new to look at just now."""
+    saved, state, out = S.load(), A.read(), []
+    for flow in F.read():
+        for step in flow.steps:
+            if step.task != task or not (flow.on and step.on):
+                continue
+            folders, _name = F.watched(R.get(task), step, saved)
+            with X.using(flow.exclude):
+                if folders and not A.changed(
+                        step.key(), A.look_at(folders, deep=bool(flow.deep)), state):
+                    out.append((flow, step, folders))
+    return out
+
+
+def seen_again(steps) -> None:
+    """After an Undo: what came back is not news to the flow that moved it, or
+    it moved it again at the next look."""
+    for flow, step, folders in steps:
+        with X.using(flow.exclude):
+            A.remember(step.key(), A.look_at(folders, deep=bool(flow.deep)),
+                       "a run was put back")
+
+
 def _steps(flow, live, saved, deep, state, allow_writes, progress, force, out,
            cancelled=None):
     """The pass itself, inside the flow's exclusions.
@@ -174,14 +201,19 @@ def _steps(flow, live, saved, deep, state, allow_writes, progress, force, out,
             out.append(report)
             continue
 
-        tree, tree_name = _watched_folder(step, task, saved)
-        look = A.fingerprint(tree, deep=deep)
+        folders, tree_name = F.watched(task, step, saved)
+        look = A.look_at(folders, deep=deep)
         report["seconds"] = look.seconds
         report["files"] = look.files
         if not look.there:
-            where = tree or "not set"
-            report["said"] = (f"{tree_name} is not there ({where}) - Setup is "
-                              f"where that is set")
+            report["said"] = _why_not(folders, tree_name)
+            out.append(report)
+            continue
+
+        if key != force and any(receive.arriving(f) for f in folders):
+            # Not remembered, so the next pass looks again. A shot's photo and
+            # its RAW arrive one after the other.
+            report["said"] = "a phone is still sending photos there"
             out.append(report)
             continue
 
@@ -204,6 +236,12 @@ def _steps(flow, live, saved, deep, state, allow_writes, progress, force, out,
         # machinery also gets the run log, the re-index queue and the cost
         # measurement for free, rather than three more places to forget them.
         from app import server as srv                  # here: server imports us
+        outside = srv.check_step(task, F.raw_for(task, step))
+        if outside:
+            report["failed"] = True
+            report["said"] = outside
+            out.append(report)
+            continue
         job = srv.remember(srv.Job(task, raw=F.raw_for(task, step)))
         job.by = "automation"
         report["job"] = job.id
@@ -296,6 +334,7 @@ def plan(opts, progress=None) -> Plan:
     state = A.read()
     all_flows = F.read()
     flow = chosen(opts, all_flows)
+    p.flow = flow                   # what is shown is what Apply may run
     deep = bool(flow.deep)
     # The same exclusions the pass will run under, so that "up to date" on this
     # tab means up to date for the tree this flow actually looks at.
@@ -355,7 +394,7 @@ def plan(opts, progress=None) -> Plan:
     for n, step in enumerate(flow.steps, 1):
         task = R.get(step.task)
         title = task.title if task is not None else step.task
-        tree, tree_name = _watched_folder(step, task, saved) if task else ("", "?")
+        folders, tree_name = F.watched(task, step, saved) if task else ([], "?")
         if progress:
             progress(n, len(flow.steps), title)
         note = A.last(step.key(), state)
@@ -364,13 +403,13 @@ def plan(opts, progress=None) -> Plan:
             state_says = "there is no such tool any more"
         elif not step.on:
             state_says = "switched off"
-        elif not tree:
-            state_says = f"{tree_name} is not set up - see Setup"
+        elif not folders:
+            state_says = _why_not(folders, tree_name)
         else:
             with X.using(flow.exclude):
-                look = A.fingerprint(tree, deep=deep)
+                look = A.look_at(folders, deep=deep)
             if not look.there:
-                state_says = f"{tree} is not there"
+                state_says = _why_not(folders, tree_name)
             elif A.changed(step.key(), look, state):
                 state_says = (f"changed - would "
                               f"{'run' if step.do == 'run' else 'report'} "
@@ -381,14 +420,14 @@ def plan(opts, progress=None) -> Plan:
         overridden = len(step.opts or {})
         p.rows.append(Row(
             what="step", name=f"{n}. {title}",
-            source=tree or "(not set up)", target="",
+            source=", ".join(folders) or "(not set up)", target="",
             # Short. What the feature DOES is one hover away on the Flows tab;
             # repeating its whole summary in every row of every flow made the
             # step list a wall of prose with the state buried at the end of it.
             detail=(f"{state_says}"
                     + (f" - {overridden} setting(s) set here"
                        if overridden else "")),
-            cells=[tree_name, state_says,
+            cells=[tree_name or "-", state_says,
                    (A.ago(note.get("ran")) + " - " + str(note.get("said") or ""))
                    if note.get("ran") else "never"],
             data={"key": step.key()}))
@@ -480,7 +519,16 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     if plan.blocked:
         result.details.append(plan.blocked)
         return result
-    flow = chosen(plan.opts)
+    flow = getattr(plan, "flow", None) or chosen(plan.opts)
+    now = next((f for f in F.read() if f.id == flow.id), None)
+    if flow.id and now != flow:
+        # The first flow used to be run in place of one that had gone, and an
+        # edited one as it now is: either way, steps nobody had been shown.
+        result.failed = 1
+        result.details.append(
+            f"The flow {flow.name} has {'changed' if now else 'been deleted'} since "
+            f"this was checked, so nothing was run. Check it again first.")
+        return result
     reports = one_pass(flow, progress=progress,
                        force=str(plan.opts.get("apply_now") or "").strip(),
                        cancelled=cancelled)

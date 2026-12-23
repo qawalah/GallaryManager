@@ -7,6 +7,7 @@ import com.photomanager.client.data.Link
 import com.photomanager.client.data.LocalFile
 import com.photomanager.client.data.Server
 import com.photomanager.client.data.list
+import com.photomanager.client.data.bool
 import com.photomanager.client.data.str
 import com.photomanager.client.phone.BackupWorker
 import com.photomanager.client.phone.PhoneLibrary
@@ -62,7 +63,7 @@ class TransferState(
         val set = store.now()
         for (w in What.entries) {
             val c = withContext(Dispatchers.IO) {
-                val all = BackupWorker.files(w, set)
+                val all = BackupWorker.files(context, w, set)
                 val (sent, waiting) = all.partition { set.server.isNotBlank() &&
                     BackupWorker.ledger(context).holds(BackupWorker.place(set, w), it) }
                 Counted(all.count { Backup.isShot(it.file.name) }, waiting.count { Backup.isShot(it.file.name) },
@@ -72,30 +73,39 @@ class TransferState(
             _counts.update { it + (w to c) }
         }
         _binned.value = withContext(Dispatchers.IO) {
-            Storage.bin.walkTopDown().filter { it.isFile && it.name != ".nomedia" }.sumOf { it.length() }
+            Storage.bins(context).sumOf { b ->
+                b.walkTopDown().filter { it.isFile && it.name != ".nomedia" }.sumOf { it.length() } }
         }
     }
 
     // ---------------------------------------------------------------- the destination
 
     /** Point the backup at a server, with folders of its own to start from. */
-    fun choose(s: Server) = scope.launch {
+    fun choose(s: Server, quietly: Boolean = false) = scope.launch {
+        // Offered rather than pressed: out of reach is then nothing to complain of.
+        val say = if (quietly) { _ -> } else say
         val api = apiOf(s)
         if (api == null) { say("${s.name} did not answer. Choose it when it is in reach."); return@launch }
         try {
             val said = api.client()
+            if (s.locked && !said.bool("signed_in")) {
+                say("${s.name} needs its password. Enter it under Servers."); return@launch
+            }
             if ("upload" !in (said["can"] as? kotlinx.serialization.json.JsonArray).orEmpty()
                     .map { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }) {
-                say("${s.name} runs Photo Manager ${said.str("release")}. Receiving photos needs 4.1.0 or later."); return@launch
+                say("${s.name} runs Gallery Manager ${said.str("release")}. Receiving photos needs 4.1.0 or later."); return@launch
             }
-            val library = said.list("trees").firstOrNull { it.str("key") == "library" }.str("path")
+            fun tree(key: String) = said.list("trees").firstOrNull { it.str("key") == key }.str("path")
+            val library = tree("library")
             if (library.isBlank()) { say("Set a library folder in Setup on ${s.name} first."); return@launch }
             store.change { t ->
                 if (t.server == s.id && t.backupInto.isNotBlank()) t
                 else t.copy(server = s.id,
                             backupInto = Backup.join(Backup.join(library, "From phone"),
                                                      safe(PhoneLibrary.deviceName(context))),
-                            inboxInto = Backup.join(library, "Camera inbox"))
+                            // Setup's Inbox is where that server's own tools look for new
+                            // photos. Without one, a folder of its own in the library.
+                            inboxInto = tree("inbox").ifBlank { Backup.join(library, "Camera inbox") })
             }
             recount()
         } catch (e: Exception) { say(e.message ?: "${s.name} did not say where its library is.") }
@@ -111,6 +121,10 @@ class TransferState(
         return if (link.again() == null) null else Api(s, http, link)
     }
 
+    /** On a connection that is counted, by Android's own word for it. */
+    fun metered(): Boolean =
+        context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+
     fun send(what: What) {
         if (settings.value.server.isBlank()) { say("Choose the server first."); return }
         BackupWorker.now(context, what, byHand = true)
@@ -122,16 +136,20 @@ class TransferState(
 
     /**
      * Remove from the inbox what the server has, exactly as it is here now. The
-     * server answered each with the fingerprint of what it wrote, and a photo
-     * changed since then no longer matches and stays.
+     * server answered each with the fingerprint of what it wrote, and every one
+     * is read through and compared with it before it goes. A photo changed
+     * since then no longer matches and stays.
      */
     fun clearSent() = scope.launch {
         val set = store.now()
         val n = withContext(Dispatchers.IO) {
             val place = BackupWorker.place(set, What.INBOX)
             val gone = ArrayList<File>()
-            for (f: LocalFile in BackupWorker.files(What.INBOX, set))
-                if (BackupWorker.ledger(context).holds(place, f) && f.file.delete()) gone += f.file
+            for (f: LocalFile in BackupWorker.files(context, What.INBOX, set))
+                if (BackupWorker.ledger(context).sentWhole(place, f) && f.file.delete()) {
+                    BackupWorker.ledger(context).forget(place, f.file.path)
+                    gone += f.file
+                }
             Storage.inbox.walkBottomUp().filter { it.isDirectory && it != Storage.inbox }.forEach { it.delete() }
             Storage.announce(context, gone)
             PhoneLibrary.changed()
@@ -143,15 +161,20 @@ class TransferState(
 
     fun emptyBin() = scope.launch {
         withContext(Dispatchers.IO) {
-            Storage.bin.listFiles().orEmpty().filter { it.name != ".nomedia" }.forEach { it.deleteRecursively() }
+            Storage.bins(context).forEach { b ->
+                b.listFiles().orEmpty().filter { it.name != ".nomedia" }.forEach { it.deleteRecursively() } }
         }
         say("The bin is empty."); recount()
     }
 
     /** A folder on the phone, picked from the phone's own list of them. */
     fun phoneFolders(path: String): ToolsState.Places {
+        val tops = Storage.roots(context)
+        // With a card in the phone there are two places to start from.
+        if (path.isBlank() && tops.size > 1) return ToolsState.Places("", null, tops.mapIndexed { n, f ->
+            ToolsState.Place(if (n == 0) "This phone" else "SD card", f.path, false, true) }, "")
         val at = if (path.isBlank()) Storage.main else File(path)
-        val up = at.takeIf { it != Storage.main }?.parent
+        val up = if (at in tops) "".takeIf { tops.size > 1 } else at.parent
         return ToolsState.Places(at.path, up, at.listFiles().orEmpty()
             .filter { it.isDirectory && !it.name.startsWith(".") && it.name != "#recycle" }
             .sortedBy { it.name.lowercase() }

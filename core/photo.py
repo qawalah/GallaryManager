@@ -93,32 +93,45 @@ def _first(v):
     return v[0] if isinstance(v, list) and v else v
 
 
+# Before photography. A camera whose clock was never set writes 0001:01:01, and
+# a library sorted by that gets a folder called 1.
+FIRST_YEAR = 1826
+
+
+def _corrected(path: str, taken):
+    """When this was taken, once Fix the clock has had its say.
+
+    For anything that is not a JPEG, a sidecar time WINS over the embedded one.
+    We write a sidecar precisely because we will not open that file - a RAW is
+    the negative. So when both exist, the sidecar is the corrected value and the
+    embedded one is the wrong clock we could not reach. Preferring the embedded
+    one would mean a clock correction appeared to work and then silently did
+    not, which is the same rule ratings already follow.
+
+    One rule for the pairing and for the map: Geotag read the clock its own way
+    and placed a corrected HEIC by the old, wrong time.
+    """
+    if taken is not None and taken.year < FIRST_YEAR:
+        taken = None
+    if kind(path) != "jpeg" or taken is None:
+        return _sc.read_datetime(path) or taken
+    return taken
+
+
 def read_capture(path: str) -> Capture:
     t = E.exif_block(path)
     if t is None:
         # No readable EXIF - a RAW, in practice. It may still have a corrected
         # capture time in a sidecar, and that is the only thing keeping a retimed
         # RAW paired with its retimed JPEG.
-        return Capture(path=path, taken=_sc.read_datetime(path))
+        return Capture(path=path, taken=_corrected(path, None))
     head = t.directory(t.first_ifd(), {E.T_MODEL, E.T_DATETIME, E.T_EXIF_IFD})
     sub = {}
     if E.T_EXIF_IFD in head:
         sub = t.directory(t.base + int(head[E.T_EXIF_IFD]))
     taken = (E.parse_datetime(sub.get(E.T_DATE_ORIGINAL), sub.get(E.T_SUBSEC_ORIGINAL))
              or E.parse_datetime(head.get(E.T_DATETIME)))
-    # For anything that is not a JPEG, a sidecar time WINS over the embedded one.
-    #
-    # We write a sidecar precisely because we will not open that file - a RAW is
-    # the negative. So when both exist, the sidecar is the corrected value and the
-    # embedded one is the wrong clock we could not reach. Preferring the embedded
-    # one would mean a clock correction appeared to work and then silently did
-    # not, which is the same rule ratings already follow.
-    if kind(path) != "jpeg":
-        corrected = _sc.read_datetime(path)
-        if corrected is not None:
-            taken = corrected
-    elif taken is None:
-        taken = _sc.read_datetime(path)
+    taken = _corrected(path, taken)
     return Capture(
         path=path, ok=True, taken=taken,
         ev=_first(sub.get(E.T_EXPOSURE_BIAS)),
@@ -169,7 +182,7 @@ def _coordinate(parts, ref) -> float | None:
 def read_gps(path: str) -> Location:
     t = E.exif_block(path)
     if t is None:
-        return Location(path=path)
+        return Location(path=path, taken=_corrected(path, None))
     head = t.directory(t.first_ifd(), {E.T_MODEL, E.T_DATETIME, E.T_EXIF_IFD, E.T_GPS_IFD})
     sub = {}
     if E.T_EXIF_IFD in head:
@@ -177,7 +190,7 @@ def read_gps(path: str) -> Location:
                           {E.T_DATE_ORIGINAL, E.T_SUBSEC_ORIGINAL, E.T_OFFSET_ORIGINAL})
     taken = (E.parse_datetime(sub.get(E.T_DATE_ORIGINAL), sub.get(E.T_SUBSEC_ORIGINAL))
              or E.parse_datetime(head.get(E.T_DATETIME)))
-    loc = Location(path=path, taken=taken, model=head.get(E.T_MODEL),
+    loc = Location(path=path, taken=_corrected(path, taken), model=head.get(E.T_MODEL),
                    offset_minutes=E.parse_offset(sub.get(E.T_OFFSET_ORIGINAL)))
     if E.T_GPS_IFD not in head:
         return loc

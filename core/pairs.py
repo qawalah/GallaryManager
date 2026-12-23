@@ -143,6 +143,35 @@ class Match:
     candidates: int = 1   # more than one means it was ambiguous
 
 
+def _mirrors(a: str, b: str) -> bool:
+    """Are these two files at the same place in their two trees?
+
+    What settles a match the clocks cannot: `Raw/2023/Trip/P1.RW2` belongs to
+    `Photos/2023/Trip/P1.JPG` whatever either says about the time.
+    """
+    here, there = (os.path.normcase(os.path.dirname(os.path.abspath(p)))
+                   for p in (a, b))
+    if here == there:
+        return True
+    from . import settings
+    from .paths import under
+    saved = settings.load()
+    roots = [str(saved[k] or "").strip() for k in ("library", "raw", "previews")]
+    at = [next((os.path.relpath(f, os.path.normcase(os.path.abspath(r)))
+                for r in roots if r and under(f, r)), None) for f in (here, there)]
+    if None not in at:
+        return at[0] == at[1]
+    one, two = here.split(os.sep), there.split(os.sep)
+    while one and two and one[0] == two[0]:
+        one, two = one[1:], two[1:]
+    return one[1:] == two[1:]            # they differ in the tree's own name only
+
+
+def _same_camera(a: Capture, b: Capture) -> bool:
+    one, two = ((c.model or "").strip() for c in (a, b))
+    return not one or not two or one == two
+
+
 def _within(a: Capture, b: Capture) -> bool:
     if not a.taken or not b.taken:
         return True       # nothing to contradict; other keys have to carry it
@@ -169,15 +198,16 @@ def find_partner(raw_path: str, raw_cap: Capture, jpegs: Index) -> Match:
         same = jpegs.by_base_model.get((ident.base, ident.model), [])
         near = [p for p in same if _within(raw_cap, jpegs.captures[p])]
         if len(near) == 1:
-            return Match(raw_path, near[0], "name and camera", True)
+            return _by_name(raw_path, raw_cap, near[0], jpegs, "name and camera")
         if len(near) > 1:
             return Match(raw_path, None, "several JPEGs share this name and camera",
                          False, len(near))
 
     same = jpegs.by_base.get(ident.base, [])
-    near = [p for p in same if _within(raw_cap, jpegs.captures[p])]
+    near = [p for p in same if _within(raw_cap, jpegs.captures[p])
+            and _same_camera(raw_cap, jpegs.captures[p])]
     if len(near) == 1:
-        return Match(raw_path, near[0], "name", True)
+        return _by_name(raw_path, raw_cap, near[0], jpegs, "name")
     if len(near) > 1:
         return Match(raw_path, None, f"{len(near)} JPEGs share this name",
                      False, len(near))
@@ -190,19 +220,69 @@ def find_partner(raw_path: str, raw_cap: Capture, jpegs: Index) -> Match:
     # shoot as orphaned and offer to put it aside - a clock correction turning
     # into a mass file move is not an acceptable way to be strict.
     #
-    # So it matches, and says plainly that it is going on the name alone. The
+    # So it matches, and says plainly that it is going on the name alone. It is
+    # sure of it only when the two sit at the same place in their trees, which a
+    # corrected shoot does and a 2019 photo with a 2023 name does not. The
     # ambiguous case is still refused, and this is still the weakest tier: it is
     # only reached when nothing that checks the time worked.
     if len(same) == 1:
         return Match(raw_path, same[0],
                      "name only - the capture times disagree, so this is by name alone",
-                     False)
+                     _mirrors(raw_path, same[0]))
     if len(same) > 1:
         return Match(raw_path, None,
                      f"{len(same)} JPEGs share this name and none of their times match",
                      False, len(same))
 
     return Match(raw_path, None, "no JPEG anywhere in the library matches it", False, 0)
+
+
+def _by_name(path, cap, found, index, how) -> Match:
+    """A match with no time to check it by. Camera counters start again every ten
+    thousand frames, so a name alone is only sure in the matching folder."""
+    if cap.taken and index.captures[found].taken:
+        return Match(path, found, how, True)
+    if _mirrors(path, found):
+        return Match(path, found, how, True)
+    return Match(path, found, f"{how} only - no capture time to check it by", False)
+
+
+class Claims:
+    """Which other photos a RAW also belongs to, asked before it is put aside.
+
+    Two JPEGs can share one RAW: an edited copy filed in another folder. Putting
+    the RAW aside for the copy rated 1 took it from the original rated 5.
+    `files` is the library, listed; nothing is read until a name is asked about.
+    """
+
+    def __init__(self, files, raw_index: Index, capture):
+        self.names: dict = defaultdict(list)
+        for f in files:
+            if kind(f) in ("jpeg", "image"):
+                self.names[base_name(f)].append(f)
+        self.raw_index, self.capture = raw_index, capture
+
+    def others(self, raw: str, photo: str) -> list:
+        out = []
+        for p in self.names.get(base_name(raw), []):
+            if os.path.normcase(p) == os.path.normcase(photo):
+                continue
+            m = find_partner(p, self.capture(p), self.raw_index)
+            if m.jpeg and m.confident \
+                    and os.path.normcase(m.jpeg) == os.path.normcase(raw):
+                out.append(p)
+        return out
+
+
+def why_left(match: Match, others=()) -> str:
+    """Why a RAW stays when its photo is put aside. "" when it can go too."""
+    if not match.confident:
+        return (f"{os.path.basename(match.jpeg)} may not be its RAW ({match.how}), "
+                f"so that file was left where it is")
+    if others:
+        return (f"its RAW also belongs to {others[0]}, which is staying, so it was "
+                f"left where it is")
+    return ""
 
 
 def pair_trees(raw_paths, jpeg_index: Index, progress=None) -> list[Match]:

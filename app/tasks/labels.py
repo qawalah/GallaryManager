@@ -134,6 +134,7 @@ def _options() -> list:
         out.append(Option(f"label_{colour}_folder", "Develop subfolder", default="",
                           kind="text", group=group,
                           setting=f"label_{colour}_folder",
+                          only_when=f"label_{colour}_action=develop",
                           help="A folder name inside the develop tree, for "
                                "example Timelapse or Print. Blank sends the "
                                "photos into the develop tree itself. A name "
@@ -142,6 +143,7 @@ def _options() -> list:
                                "editing."))
         out.append(Flag(f"label_{colour}_raw", "Send the RAW file", default=False,
                         group=group, setting=f"label_{colour}_raw",
+                        only_when=f"label_{colour}_action=develop",
                         help="Also copies the RAW file into the develop "
                              "tree. RAW files are large, so turn this on "
                              "only for photos you will develop fully, not "

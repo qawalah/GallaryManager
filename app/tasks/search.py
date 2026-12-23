@@ -38,7 +38,8 @@ PLACE_STORE = "places.tsv"
 # not the reader's.
 SHOW = find.CAP
 
-KINDS = [("", "Photos and RAW files"), ("jpeg", "JPEGs only"),
+KINDS = [("", "Photos and RAW files"), ("shown", "Photos and videos"),
+         ("jpeg", "JPEGs only"),
          ("raw", "RAW files only"), ("video", "Videos only")]
 LOCATED = [("", "Either"), ("yes", "Has a location"), ("no", "No location")]
 COLOURS = [("", "Any"), ("red", "Red"), ("yellow", "Yellow"), ("green", "Green"),
@@ -77,7 +78,9 @@ def _ask_from(opts) -> find.Ask:
         "all_tags": opts.get("all_tags"),
         "located": opts.get("located"), "country": opts.get("country"),
         "city": opts.get("city"), "name": opts.get("name"),
-        "kinds": [kinds] if kinds else [],
+        "text": opts.get("text"),
+        "kinds": list(find.SHOWN) if kinds == "shown" else
+                 [kinds] if kinds else list(find.PHOTOS),
         "missing": opts.get("missing"),
     })
 
@@ -103,6 +106,12 @@ def plan(opts, progress=None) -> Plan:
                          "import it on the Place names tab first. Everything "
                          "else here works without it.")
             return p
+
+    elif ask.text:
+        # A word may be a town. Without the table the rest is still searched.
+        from core import places
+        table = places.load(store_path(PLACE_STORE))
+        table = table if table.rows else None
 
     try:
         found = find.search(folders, ask, progress=progress, table=table)
@@ -141,7 +150,7 @@ def plan(opts, progress=None) -> Plan:
                        f"{found.matched - len(found.hits[:SHOW]):,} more matched. "
                        f"Narrow it to see every one.")
     for why, n in sorted(found.unanswerable.items(), key=lambda kv: -kv[1]):
-        p.skipped.append((f"{n:,} photograph(s)",
+        p.skipped.append((f"{n:,} photo(s)",
                           f"{why} - so they could not answer this search either "
                           f"way, and are neither in nor out"))
     if not found.hits:
@@ -195,7 +204,12 @@ register(Task(
         Choice("kinds", "Which files", default="", choices=KINDS, tabs=True,
                group="File",
                help="Which kinds of file to search. The default searches "
-                    "photos and RAW files together."),
+                    "photos and RAW files together. Photos and videos is what "
+                    "the Photos screen shows."),
+        Option("text", "Words", default="", group="File",
+               help="Words to find in the file name, folder names, camera, "
+                    "lens, tags or place, for example canon cape town. Every "
+                    "word must be found. Blank ignores this."),
         Option("name", "File name contains", default="", group="File",
                help="Text the file name must contain. Blank matches any "
                     "name."),
@@ -244,13 +258,13 @@ register(Task(
                help="The lowest ISO to include. Blank means no lower limit."),
         Number("iso_to", "ISO to", default="", group="Exposure",
                help="The highest ISO to include. Blank means no upper limit."),
-        Option("faster_than", "Shutter faster than", default="",
+        Option("faster_than", "Slowest shutter speed", default="",
                group="Exposure",
-               help="Only shutter speeds faster than this, written as a "
+               help="Only this shutter speed or faster, written as a "
                     "camera shows it: 1/250, or 2 for two seconds. Blank "
                     "means no limit."),
-        Option("slower_than", "Shutter slower than", default="", group="Exposure",
-               help="Only shutter speeds slower than this, written as a "
+        Option("slower_than", "Fastest shutter speed", default="", group="Exposure",
+               help="Only this shutter speed or slower, written as a "
                     "camera shows it: 1/30, or 2 for two seconds. Blank "
                     "means no limit."),
 

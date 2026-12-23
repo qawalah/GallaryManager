@@ -20,6 +20,7 @@ from core import geo, maplink
 from core.exifwrite import write_gps, write_gps_sidecar
 from core.paths import NO_LOCATION, ensure_folder
 from core.photo import is_picture, kind, read_gps
+from core.places import coordinates_of
 from core import walk
 
 
@@ -48,26 +49,32 @@ def plan(opts) -> Plan:
 
     photos = already = 0
     for path in sorted(found.files):
-        if not is_picture(path):
+        # A RAW as well: its position goes into the .xmp beside it.
+        if not is_picture(path) and kind(path) != "raw":
             continue
         photos += 1
         g = read_gps(path)
-        if g.has_gps and not opts["replace"]:
+        # In the photo, its XMP or its sidecar: all three count as having one.
+        held = coordinates_of(path, g)
+        if held and not opts["replace"]:
             already += 1
             p.skipped.append((path, "already has a location"))
             continue
-        if g.has_gps and kind(path) != "jpeg":
+        if g.has_gps and (kind(path) != "jpeg" or opts.get("sidecar_only")):
             # A phone's HEIC carries its own position, and only a JPEG is
             # rewritten here. A sidecar beside it would be read second, after
             # the position in the file, so replacing it that way would only look
             # as if it had worked.
             already += 1
             p.skipped.append((path, "its own location is inside the file, "
-                                    "which this app does not rewrite"))
+                                    "which this app does not rewrite"
+                              if kind(path) != "jpeg" else
+                              "its own location is inside the photo, and Sidecars "
+                              "only would leave that one to be read"))
             continue
         detail = f"{pin.lat:.6f}, {pin.lon:.6f}   from the link you pasted"
-        if g.has_gps:
-            was = geo.distance_m(g.lat, g.lon, pin.lat, pin.lon)
+        if held:
+            was = geo.distance_m(*held, pin.lat, pin.lon)
             detail += f"   (replacing a fix {was / 1000:.1f} km away)"
         p.rows.append(Row(what="location", name=os.path.basename(path), source=path,
                           target=pin.map_link, detail=detail, approximate=True,
@@ -113,6 +120,10 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             # gets the sidecar every other program reads for it.
             if sidecar_only or kind(path) != "jpeg":
                 write_gps_sidecar(path, lat, lon)
+                back = coordinates_of(path)
+                if not back or geo.distance_m(*back, lat, lon) > 5:
+                    raise ValueError("another position inside the file is still "
+                                     "the one that is read")
                 sidecars += 1
             else:
                 backup = ""
@@ -135,10 +146,14 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Locations written into photos", f"{written:,}"),
                     ("Sidecars written", f"{sidecars:,}"),
                     ("Failed", f"{result.failed:,}")]
-    if not result.details:
+    if written and not sidecars and not result.failed and not result.cancelled:
         result.details.append(
             "Every location was written and read back from the file afterwards. The "
             "pixel data in each one was verified unchanged before it was replaced.")
+    elif written or sidecars:
+        result.details.append(
+            f"{written:,} written into photos and read back afterwards, "
+            f"{sidecars:,} into a .xmp beside the file.")
     return result
 
 
@@ -146,7 +161,7 @@ register(Task(
     name="pin",
     line="Give a whole folder one location, from a map link you pasted.",
     verb="Pin",
-    unit="photographs",
+    unit="photos",
     undo=UNDO,
     title="Pin a place by hand",
     summary="Gives every photo in a folder one location, from a map link you "

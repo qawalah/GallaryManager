@@ -26,12 +26,24 @@ function intoFeature(task, folder){
 }
 
 async function keepAsAlbum(){
+  if (ALBUM) return toast(S.keepInAlbum, 4500);
   const ask = {};
   for (const [k, v] of Object.entries(FILTER))
-    if (v !== "" && v != null && k !== "name") ask[k] = v;
+    if (v !== "" && v != null) ask[k] = v;
+  /* The panel counts as well, pressed Show these or not: it is what is on
+     screen when the button in it is pressed. */
+  const panel = document.getElementById("filters");
+  if (panel && !panel.hidden) panel.querySelectorAll("[data-f]").forEach(el => {
+    const v = String(el.value || "").trim();
+    if (v) ask[el.dataset.f] = v; else delete ask[el.dataset.f];
+  });
   if (!Object.keys(ask).length)
     return toast(S.nothingNarrowed, 3500);
-  const name = await fmAsk({title: "Call this album what?", value: "",
+  /* An album looks in the whole library. In a folder that is more photos than
+     are on screen, so it is said before it is kept. */
+  const within = folderBrowsing() && WHERE && WHERE !== TREES.library;
+  const name = await fmAsk({title: within
+    ? say("albumWhole", {folder: basename(WHERE)}) : "Call this album what?", value: "",
                             yes: "Keep as an album"});
   if (!name || !name.trim()) return;
   try{
@@ -83,7 +95,7 @@ async function drawPeople(){
     box.innerHTML = `<div style="grid-column:1/-1">${nothingHere({
       icon: "people", title: "No names yet",
       said: S.peopleNone,
-      acts: [{label: "Go to Photos", go: "goScreen('photos')"},
+      acts: [{label: "Go to Photos", go: "goScreen('photos', {filter: {}, album: ''})"},
              {label: "Tag a folder", go: "openFeature('tags')"}]})}</div>`;
     return;
   }

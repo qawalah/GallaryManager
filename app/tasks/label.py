@@ -96,7 +96,7 @@ def plan(opts, progress=None) -> Plan:
     keywords = d.all_keywords() if d else []
 
     p.columns = ["Photograph", "Carries", "Becomes", "Tags"]
-    already = held = elsewhere = 0
+    already = held = elsewhere = videos = 0
     files = []
     for folder in folders:
         got = walk.walk(folder)
@@ -128,6 +128,7 @@ def plan(opts, progress=None) -> Plan:
         if progress:
             progress(i, total, os.path.basename(path))
         if kind(path) not in ("jpeg", "image", "raw"):
+            videos += kind(path) == "video"
             continue
         was = facts_for.label(path)
         was_colour = L.colour_named(was)
@@ -140,10 +141,12 @@ def plan(opts, progress=None) -> Plan:
                               f"the five and not a name anything here knows. Some "
                               f"other program is using it, so it is left alone."))
             continue
-        if was_colour == wanted and not clearing:
+        # Already done, but its RAW and preview may not be: a run that stopped
+        # half way could never be finished while this skipped all three.
+        done = was_colour == wanted if not clearing else not was
+        if done:
             already += 1
-            continue
-        if was_colour and was_colour != wanted and not replace and not clearing:
+        elif was_colour and was_colour != wanted and not replace and not clearing:
             held += 1
             p.skipped.append((path,
                               f"already {L.WORD[was_colour]}. Tick 'replace a "
@@ -151,15 +154,34 @@ def plan(opts, progress=None) -> Plan:
                               f"old one is not recoverable once it is gone."))
             continue
 
-        rows = [(path, "the photo itself")]
+        rows = [] if done else [(path, "the photo itself", was)]
         cap = facts_for.capture(path)
         for label, _folder, idx in indexes:
             if not idx.considered:
                 continue
             m = find_partner(path, cap, idx)
-            if m.jpeg:
-                rows.append((m.jpeg, label))
-        for where, why in rows:
+            if not m.jpeg:
+                continue
+            # The same questions as the photo was asked. A RAW marked Green went
+            # Red with its JPEG, unlisted, with the replace box off.
+            own = facts_for.label(m.jpeg)
+            own_colour = L.colour_named(own)
+            if (own_colour == wanted) if not clearing else not own:
+                continue
+            if own and not own_colour:
+                elsewhere += 1
+                p.skipped.append((m.jpeg, f"{label}: it carries the label {own!r}, "
+                                          f"which some other program is using, so "
+                                          f"it is left alone."))
+            elif own_colour and own_colour != wanted and not replace \
+                    and not clearing:
+                held += 1
+                p.skipped.append((m.jpeg, f"{label}: already {L.WORD[own_colour]}. "
+                                          f"Tick 'replace a colour that is already "
+                                          f"there' to change it."))
+            else:
+                rows.append((m.jpeg, label, own))
+        for where, why, was in rows:
             p.rows.append(Row(
                 what="label", name=os.path.basename(where), source=where,
                 target="", size=0,
@@ -213,6 +235,9 @@ def plan(opts, progress=None) -> Plan:
     else:
         p.notes.append("Only the photos in that folder - no RAW tree or "
                        "previews tree was given, so nothing else is marked.")
+    if videos:
+        p.notes.append(f"{videos:,} video(s) passed over. A video is given a "
+                       f"colour in the viewer.")
     if not p.rows:
         p.notes.append("Nothing to do: everything there already says what you are "
                        "asking it to say.")
@@ -252,10 +277,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                     ("  in a sidecar", f"{sidecars:,}"),
                     ("Failed", f"{result.failed:,}")]
     if not result.failed and result.done:
-        result.details.append(
-            "Written in both places: the sidecar, which every tool reads and "
-            "which is the only thing a RAW can carry, and inside the JPEG, which "
-            "is what Synology Photos and Explorer look at.")
+        result.details.append(L.where_it_went(sidecars, photos))
     return result
 
 
@@ -263,7 +285,9 @@ register(Task(
     name="label",
     line="Mark a whole folder you have already made your mind up about.",
     verb="Label",
-    unit="photographs",
+    unit="photos",
+    undo="The labels are written into the files, and there is no undo. This list "
+         "says what each file says now.",
     reads=('library', 'raw', 'previews'),
     title="Apply label",
     parent="ratings",
@@ -286,12 +310,12 @@ register(Task(
                   "Off by default: such a photo is listed and left. The old "
                   "colour cannot be recovered."),
         Folder("raw", "RAW tree", tree=True, default="", must_exist=False,
-               setting="raw", group="Other trees",
+               setting="raw", group="Other trees", advanced=True,
                help="The top of the RAW tree, so each photo's RAW file gets "
                     "the colour label too, in its sidecar. Blank labels only "
                     "the folders above."),
         Folder("previews", "Previews tree", tree=True, default="",
-               must_exist=False, setting="previews", group="Other trees",
+               must_exist=False, setting="previews", group="Other trees", advanced=True,
                help="The top of the previews tree, so the colour label shows "
                     "on the tablet. Blank leaves previews alone."),
         Flag("in_file", "Write into the photo",

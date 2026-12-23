@@ -6,15 +6,18 @@ that exact thing wrong once and moved photos somewhere unexpected.
 
 from __future__ import annotations
 
+import filecmp
 import os
 import shutil
 
 CULLED = "_Culled"           # things put aside, recoverable
 NO_LOCATION = "_NoLocation"  # originals kept before a location was written
 DUPLICATES = "_Duplicates"
+BEFORE_RETIME = "_BeforeRetime"  # originals kept before a clock was corrected
 
 # Folders this app made, which should never be scanned as if they held originals
-OURS = {CULLED.lower(), NO_LOCATION.lower(), DUPLICATES.lower()}
+OURS = {CULLED.lower(), NO_LOCATION.lower(), DUPLICATES.lower(),
+        BEFORE_RETIME.lower()}
 
 
 def is_ours(name: str) -> bool:
@@ -96,13 +99,14 @@ def mirror_anchor(given: str, scanned: str, into: str) -> tuple[str, str]:
     anchor, guessed = anchor_for(given, scanned)
     if not guessed or not str(into or "").strip():
         return anchor, ""
+    if not str(scanned or "").strip():
+        return anchor, "No folder is chosen, and Setup has no library."
     return anchor, (
         f"Nothing says which tree {scanned} belongs to, so its position would be "
         f"measured from the folder itself - and every photo would land "
         f"directly in the top of {into}, flat, mixed in with every other shoot. "
-        f"It would look like it worked. Fill in the library on the Setup tab, or "
-        f"type it into 'The library (the anchor)' below, and it will mirror "
-        f"properly.")
+        f"It would look like it worked. Choose the "
+        f"library in Setup first: it is the anchor for the other trees.")
 
 
 def follow(picked: str, from_root: str, to_root: str) -> str:
@@ -290,6 +294,16 @@ def preview_for(path: str, library: str, previews: str) -> str:
     return os.path.splitext(mirror(path, library, previews))[0] + ".jpg"
 
 
+def shot_of(path: str) -> str:
+    """The folder and name a shot's files share: `A/x` for A/x.JPG, A/x.RW2,
+    A/x.xmp and darktable's A/x.JPG.xmp."""
+    from .photo import kind
+    stem, ext = os.path.splitext(os.path.abspath(str(path)))
+    if ext.lower() == ".xmp" and kind(stem) != "other":
+        stem = os.path.splitext(stem)[0]
+    return stem
+
+
 def companions(path: str) -> list[str]:
     """The sidecars sitting beside a file, which must travel with it.
 
@@ -298,12 +312,29 @@ def companions(path: str) -> list[str]:
     you made is not lost loudly, it is lost quietly: the RAW reads as unrated
     from then on, and a later cull judges it on that.
     """
+    # darktable names its sidecar after the whole file, a.JPG.xmp. This app does
+    # not read those, but leaving one behind loses the edits all the same.
     stem, _ = os.path.splitext(path)
     found = []
-    for ext in (".xmp", ".XMP"):
-        side = stem + ext
-        if side != path and os.path.isfile(side) and side not in found:
-            found.append(side)
+    for side in (stem + ".xmp", stem + ".XMP", path + ".xmp", path + ".XMP"):
+        if side == path or not os.path.isfile(side):
+            continue
+        # A disk that ignores case answers yes to both spellings of one file.
+        if any(os.path.samefile(side, other) for other in found):
+            continue
+        found.append(side)
+    # A GoPro or Panasonic video's proxy, thumbnail and subtitles.
+    from .photo import VIDEO_COMPANION_EXTS, kind
+    if kind(path) == "video":
+        folder, name = os.path.split(stem)
+        try:
+            names = sorted(os.listdir(folder or "."))
+        except OSError:
+            names = []
+        for n in names:
+            own, ext = os.path.splitext(n)
+            if own == name and ext.lower() in VIDEO_COMPANION_EXTS:
+                found.append(os.path.join(folder, n))
     return found
 
 
@@ -339,19 +370,30 @@ def developed_beside(path: str, folder_name: str = "") -> list[str]:
     there. A second export of the same photograph is `P1000123_1.jpg`, which is
     this app's own way of not overwriting, so those come too.
     """
-    folder_name = folder_name or developed_name()
     if not folder_name:
-        return []
+        from . import ledger
+        names: list = []
+        for one in [developed_name()] + ledger.folders():
+            if one and one.lower() not in [n.lower() for n in names]:
+                names.append(one)
+        return [f for one in names for f in developed_beside(path, one)]
     where = os.path.join(os.path.dirname(path), folder_name)
     if not os.path.isdir(where):
         return []
     stem = os.path.splitext(os.path.basename(path))[0].lower()
+    # x_1.JPG beside x.JPG is another photo, and x_1.jpg here is its edit.
+    try:
+        others = {os.path.splitext(n)[0].lower()
+                  for n in os.listdir(os.path.dirname(path) or ".")}
+    except OSError:
+        others = set()
     found = []
     try:
         for name in sorted(os.listdir(where)):
             mine = os.path.splitext(name)[0].lower()
             tail = mine[len(stem):] if mine.startswith(stem) else None
-            if mine == stem or (tail and tail.startswith("_") and tail[1:].isdigit()):
+            if mine == stem or (tail and tail.startswith("_") and tail[1:].isdigit()
+                                and mine not in others):
                 one = os.path.join(where, name)
                 if os.path.isfile(one):
                     found.append(one)
@@ -368,7 +410,7 @@ def developed_target(developed: str, photo_target: str,
     across three date folders takes its exports apart with it, each beside the
     photograph it came from.
     """
-    folder_name = folder_name or developed_name()
+    folder_name = folder_name or os.path.basename(os.path.dirname(developed))
     return os.path.join(os.path.dirname(photo_target), folder_name,
                         os.path.basename(developed))
 
@@ -379,9 +421,177 @@ def safe_target(path: str) -> str:
         return path
     stem, ext = os.path.splitext(path)
     n = 1
-    while os.path.exists(f"{stem}_{n}{ext}"):
+    while os.path.exists(numbered(stem, n, ext)):
         n += 1
-    return f"{stem}_{n}{ext}"
+    return numbered(stem, n, ext)
+
+
+def numbered(stem: str, n: int, ext: str) -> str:
+    """`stem_n.ext`, with a name that fills a whole 255 cut to leave room."""
+    folder, name = os.path.split(stem)
+    tail = f"_{n}{ext}"
+    while name and len((name + tail).encode("utf-8", "replace")) > 255:
+        name = name[:-1]
+    return os.path.join(folder, name + tail)
+
+
+def same_content(a: str, b: str) -> bool:
+    """Do these two files hold the same bytes? Size first, so it is quick."""
+    try:
+        return (os.path.getsize(a) == os.path.getsize(b)
+                and filecmp.cmp(a, b, shallow=False))
+    except OSError:
+        return False
+
+
+def already_at(source: str, target: str) -> str:
+    """The copy of this file already at `target`, or under a number beside it.
+
+    What stops a run that copies from making x_1, x_2 and x_3 of one file.
+    """
+    stem, ext = os.path.splitext(target)
+    n, here = 0, target
+    while os.path.isfile(here):
+        if same_content(source, here):
+            return here
+        n += 1
+        here = f"{stem}_{n}{ext}"
+    return ""
+
+
+_LIKE = {"jpeg": "picture", "image": "picture", "raw": "raw", "video": "video"}
+
+
+def _one_shot(mine: str, other: str) -> bool:
+    """May these two files share a name in one folder, as the same shot?
+
+    Names decide what belongs together everywhere here: they share one sidecar,
+    and a RAW is found by it. Two pictures are one shot only when their times
+    say so (a HEIC and the JPEG made from it). A photo and a RAW or a video are,
+    unless their times say otherwise.
+    """
+    from .pairs import SAME_SHOT_SECONDS
+    from .photo import kind, read_capture
+    a, b = _LIKE.get(kind(mine)), _LIKE.get(kind(other))
+    if not a or not b:
+        return True
+    one, two = (read_capture(f).taken if x != "video" else None
+                for f, x in ((mine, a), (other, b)))
+    if one and two:
+        return abs((one - two).total_seconds()) <= SAME_SHOT_SECONDS
+    return a != b
+
+
+def in_the_way(sources, folder: str, stem: str, leaving=()) -> str:
+    """Another shot's file already called `stem` in `folder`, or "".
+
+    `sources` are the files of the shot that would take that name.
+    """
+    own = {os.path.normcase(os.path.abspath(s)) for s in sources}
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return ""
+    low = os.path.normcase(stem)
+    for n in names:
+        if os.path.normcase(os.path.splitext(n)[0]) != low:
+            continue
+        other = os.path.join(folder, n)
+        key = os.path.normcase(os.path.abspath(other))
+        if key in own or key in leaving or not os.path.isfile(other):
+            continue
+        if any(not _one_shot(s, other) for s in sources if os.path.isfile(s)):
+            return other
+    return ""
+
+
+def number_together(pairs, claimed=None, leaving=()) -> list:
+    """Free targets for all the files of ONE shot, sharing one number.
+
+    `safe_target` numbers each file alone. Two photos called x.JPG meeting in a
+    folder then became x.JPG and x_1.JPG, while the only sidecar kept the name
+    x.xmp: one photo's stars, now read as the other's. So when any file of a
+    shot needs a number, every file of it takes the same one.
+
+    Nor may it stand beside another shot of its name with another ending: x.JPG
+    and somebody else's x.HEIC would share x.xmp.
+
+    `pairs` is [(source, target)]. `claimed` holds the names already given out
+    to other shots and is added to; `leaving` the files that will have moved
+    away by then.
+    """
+    claimed = set() if claimed is None else claimed
+    pairs = [(s, t) for s, t in pairs]
+    if not pairs:
+        return []
+
+    def key(path):
+        return os.path.normcase(os.path.abspath(path))
+
+    first = os.path.basename(pairs[0][1])
+    base = first if os.path.isdir(pairs[0][0]) else os.path.splitext(first)[0]
+
+    def numbered(target, n):
+        if not n:
+            return target
+        folder, name = os.path.split(target)
+        rest = name[len(base):]
+        if name.lower().startswith(base.lower()) and not rest[:1].isalnum():
+            return os.path.join(folder, f"{name[:len(base)]}_{n}{rest}")
+        stem, ext = os.path.splitext(name)
+        return os.path.join(folder, f"{stem}_{n}{ext}")
+
+    def free(source, path):
+        # A file already standing where it belongs is not in its own way.
+        return key(path) not in claimed and (
+            not os.path.exists(path) or key(path) in leaving
+            or key(path) == key(source))
+
+    folder = os.path.dirname(os.path.abspath(pairs[0][1]))
+    # Only what lands beside the first file and carries its name is judged: the
+    # rest is in another tree, or an export in a folder of its own.
+    beside = [s for s, t in pairs if not os.path.isdir(s)
+              and key(os.path.dirname(os.path.abspath(t))) == key(folder)
+              and os.path.normcase(os.path.splitext(os.path.basename(t))[0])
+              == os.path.normcase(base)]
+    names = claimed_names(claimed)
+
+    def whole(n):
+        stem = f"{base}_{n}" if n else base
+        want = key(os.path.join(folder, stem))
+        for other in names.get(want, ()):
+            if any(not _one_shot(s, other) for s in beside):
+                return False
+        return not in_the_way(beside, folder, stem, leaving)
+
+    n = 0
+    while not (all(free(s, numbered(t, n)) for s, t in pairs) and whole(n)):
+        n += 1
+    out = []
+    for _source, target in pairs:
+        landed = numbered(target, n)
+        extra = 0
+        while key(landed) in claimed:        # two of its own files, one name
+            extra += 1
+            stem, ext = os.path.splitext(numbered(target, n))
+            landed = f"{stem}_{extra}{ext}"
+        claimed.add(key(landed))
+        out.append(landed)
+        if _source in beside:
+            names.setdefault(key(os.path.splitext(landed)[0]), []).append(_source)
+    return out
+
+
+class Claimed(set):
+    """The names given out so far, and which files they were given to."""
+
+    def __init__(self):
+        super().__init__()
+        self.names: dict = {}
+
+
+def claimed_names(claimed) -> dict:
+    return getattr(claimed, "names", {})
 
 
 def ensure_folder(path: str) -> None:

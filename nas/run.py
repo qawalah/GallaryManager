@@ -214,7 +214,7 @@ def _user_site(base: str) -> list[str]:
 def report() -> None:
     print(f"Running as:  {whoami()}")
     if not roots():
-        print("Folders:     no restriction set (ALLOWED_ROOTS is empty)")
+        print("Folders:     the ones chosen in Setup (ALLOWED_ROOTS is empty)")
         return
     print("Folders:")
     for path in roots():

@@ -16,8 +16,12 @@ real failure slower to say so.
 
 from __future__ import annotations
 
+import functools
 import os
+import threading
 import time
+import uuid
+import zlib
 
 # Waits before each retry: five tries after the first, a little over six
 # seconds in all - longer than a thumbnail or a scan holds a file, short enough
@@ -56,3 +60,45 @@ def replace_file(src: str, dst: str, retry: bool | None = None,
             f"{os.path.basename(dst)} is in use by another program and could "
             f"not be replaced after {len(DELAYS) + 1} tries",
             dst) from exc
+
+
+# One edit to a shot at a time. Stars, a colour and a tag sent close together
+# each read the file, changed their own part and put it back, and the last one
+# won: 4 in 18 lost something. By name, because the copies of a shot share it.
+# Here, in the writers themselves, because a tool working through a folder and
+# the viewer open on one of its photos did the same to each other.
+_LOCKS = [threading.RLock() for _ in range(64)]
+
+
+def editing(path: str):
+    """Held while this photo, or anything beside it with its name, is changed."""
+    stem = os.path.splitext(os.path.basename(str(path or "")))[0].lower()
+    return _LOCKS[zlib.crc32(stem.encode("utf-8", "replace")) % len(_LOCKS)]
+
+
+def one_at_a_time(work):
+    @functools.wraps(work)
+    def inner(path, *args, **kw):
+        with editing(path):
+            return work(path, *args, **kw)
+    return inner
+
+
+def write_over(path: str, data: bytes, suffix: str) -> None:
+    """These bytes beside the file, then swapped in. Nothing is left beside it
+    when that fails: a photo's folder is not where a half-written copy belongs."""
+    mark = f".{uuid.uuid4().hex[:8]}{suffix}"
+    folder, name = os.path.split(path)
+    while len((name + mark).encode("utf-8", "replace")) > 255:
+        name = name[:-1]                 # a name that already fills a whole 255
+    tmp = os.path.join(folder, name + mark)
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        replace_file(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise

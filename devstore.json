@@ -1,6 +1,6 @@
 {
   "name": "photo-manager",
-  "displayName": "Photo Manager",
+  "displayName": "Gallery Manager",
   "description": "Sorts, geotags, rates, tags, culls and de-duplicates your photo library, with every change shown before it is made. Runs on this PC with an icon by the clock, or as a container on the NAS.",
   "type": "gui",
   "language": "python",

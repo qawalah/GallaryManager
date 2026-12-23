@@ -82,6 +82,17 @@ fun HomeScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             if (home.error.isNotBlank()) Text(home.error, color = MaterialTheme.colorScheme.error)
             if (board != null && !board.ready) Line("The index is still being built; these numbers will grow.")
         }
+        if (home.waiting > 0) item {
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                        Text(if (home.waiting == 1) "1 photo waits in the Inbox" else "${home.waiting} photos wait in the Inbox")
+                        Line("Not in the library until they are sorted")
+                    }
+                    TextButton(onClick = { model.sortInbox() }) { Text("Sort them") }
+                }
+            }
+        }
         if (board != null) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

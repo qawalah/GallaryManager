@@ -105,15 +105,15 @@ def plan(opts) -> Plan:
             steps += 1
             task = R.get(step.task)
             title = task.title if task is not None else f"{step.task} (missing)"
-            key = F.watched_key(task, step)
+            folders, tree_name = F.watched(task, step, saved)
             note = A.last(step.key(), state)
             overrides = step.opts or {}
             p.rows.append(Row(
                 what="step", name=f"{n}. {title}",
-                source=str(saved[key] or "") if key else "", target="",
+                source=", ".join(folders), target="",
                 detail=(task.summary if task is not None else
                         "there is no tool with this name any more"),
-                cells=[F.TREE_NAMES.get(key, key or "-"),
+                cells=[tree_name or "-",
                        ("run" if step.do == "run" else "just tell me")
                        if step.on else "SWITCHED OFF",
                        ", ".join(sorted(overrides)) or "all from Setup",
@@ -212,6 +212,26 @@ def catalogue() -> list:
     return out
 
 
+def recipes() -> list:
+    """The ready-made flows, with the folders of this library filled in."""
+    saved = S.load()
+    out = []
+    for r in F.RECIPES:
+        if any(R.get(s["task"]) is None for s in r["steps"]):
+            continue
+        out.append({
+            "key": r["key"], "name": r["name"], "line": r["line"],
+            "every": r["every"],
+            "missing": [F.TREE_NAMES.get(k, k) for k in r["needs"]
+                        if not str(saved[k] or "").strip()],
+            "steps": [{"id": "", "task": s["task"], "on": True, "do": s["do"],
+                       "watch": s.get("watch", ""),
+                       "opts": {o: str(saved[k] or "").strip()
+                                for o, k in (s.get("opts") or {}).items()}}
+                      for s in r["steps"]]})
+    return out
+
+
 def described() -> list:
     """Every flow, with each step's effective settings worked out."""
     saved = S.load()
@@ -221,12 +241,13 @@ def described() -> list:
         for step in flow.steps:
             task = R.get(step.task)
             key = F.watched_key(task, step)
+            folders, tree_name = F.watched(task, step, saved)
             steps.append({
                 "id": step.key(), "task": step.task, "on": step.on,
                 "do": step.do, "watch": step.watch,
                 "watches": key,
-                "watches_label": F.TREE_NAMES.get(key, ""),
-                "watches_path": str(saved[key] or "") if key else "",
+                "watches_label": tree_name,
+                "watches_path": ", ".join(folders),
                 "opts": dict(step.opts or {}),
                 "title": task.title if task is not None else step.task,
                 "missing": task is None,
@@ -260,7 +281,7 @@ def diagram(flow) -> list:
     out = []
     for n, step in enumerate(flow.steps, 1):
         task = R.get(step.task)
-        key = F.watched_key(task, step)
+        folders, tree_name = F.watched(task, step, saved)
         note = A.last(step.key(), state)
         waiting = int(note.get("waiting") or 0)
         out.append({
@@ -272,8 +293,8 @@ def diagram(flow) -> list:
             "on": bool(step.on),
             "do": step.do,
             "missing": task is None,
-            "watches": F.TREE_NAMES.get(key, key or ""),
-            "ready": bool(str(saved[key] or "").strip()) if key else False,
+            "watches": tree_name,
+            "ready": bool(folders),
             "overrides": len(step.opts or {}),
             "waiting": waiting,
             "last": A.ago(note.get("ran")) if note.get("ran") else "",

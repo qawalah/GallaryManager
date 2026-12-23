@@ -43,6 +43,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -250,10 +251,15 @@ class ScreensTest {
         ui.onNodeWithText("Transfer").performClick()
         ui.onNodeWithText("Phone backup").performClick()
         assertEquals(Where.BACKUP, vm.where.value)
+        // The only server there is, chosen without being asked for.
+        until(15_000) { vm.transfer.settings.value.backupInto.isNotBlank() }
+        assertTrue(vm.transfer.settings.value.backupInto.contains("From phone"))
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Camera").performClick()
         ui.onNodeWithText("Start receiving").assertExists()
         ui.onNodeWithText("2121").assertExists()
+        ui.onNodeWithText("As photos arrive").performScrollTo().performClick()
+        ui.onNodeWithText("Blurry photos", substring = true).assertExists()
         ui.onNodeWithText("View").performClick()
         ui.waitForIdle()
         assertEquals("a seat goes back to the page it was left on", Where.ALBUMS, vm.where.value)
@@ -290,5 +296,59 @@ class ScreensTest {
         assertEquals(Where.TOOLS, vm.where.value)
         ui.onNodeWithText("Runs").performClick()
         assertEquals(Where.RUNS, vm.where.value)
+    }
+
+    /** A photo found is a photo opened, with the rest of what was found beside it. */
+    @Test fun whatSearchFindsOpensAndTheNextSearchStillSeesTheWholeLibrary() {
+        page("Files")
+        until(15_000) { vm.folder.value.path.isNotBlank() }
+        val f = vm.folder.value.folders.first()
+        vm.openFolder(f.path)
+        until(15_000) { vm.folder.value.path == f.path }
+        page("Search")
+        ui.onNodeWithText("Only in ${f.path}").assertExists()
+        ui.onNodeWithText("Have a look").performClick()
+        until(60_000) { vm.hits.value.isNotEmpty() }
+        assertTrue("the whole library, not the folder open under Files",
+                   vm.hits.value.any { !it.path.startsWith(f.path) })
+        ui.waitForIdle()
+        vm.openViewer(Source.SEARCH, 1)
+        until(5_000) { ui.onAllNodes(hasText("2 of ${vm.hits.value.size}")).fetchSemanticsNodes().isNotEmpty() }
+        until(10_000) { vm.marks.value[vm.hits.value[1].path]?.loaded == true }
+    }
+
+    /** The photos in the Inbox, sorted into the library from the phone, seen there, and put back. */
+    @Test fun photosWaitingAreSortedSeenAndPutBack() {
+        until(15_000) { vm.home.value.waiting > 0 }
+        val inbox = File(vm.home.value.inbox)
+        val was = inbox.walkTopDown().filter { it.isFile }.map { it.path }.toSet()
+        ui.onNodeWithText("Sort them").performClick()
+        until(15_000) { vm.tools.run.value?.tool?.name == "bydate" }
+        assertEquals(inbox.path, vm.tools.run.value!!.values["folder"])
+        ui.onNodeWithText("Check the list").performClick()
+        until(60_000) { vm.tools.run.value?.step == Step.CHECK || vm.tools.run.value?.error?.isNotBlank() == true }
+        assertEquals("", vm.tools.run.value!!.error)
+        ui.waitForIdle()
+        ui.onNodeWithText(vm.tools.run.value!!.plan!!.button).performClick()
+        until(60_000) { vm.tools.run.value?.step == Step.DONE }
+        val res = vm.tools.run.value!!.result!!
+        assertTrue(res.done > 0 && res.undo.isNotBlank() && res.photosIn.isNotBlank())
+        assertTrue(inbox.walkTopDown().filter { it.isFile }.map { it.path }.toSet() != was)
+        until(5_000) { ui.onAllNodesWithText("Put it back").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Put it back").performClick()
+        until(60_000) { vm.tools.run.value?.let { it.tool.name == "undo" && it.step == Step.CHECK } == true }
+        ui.waitForIdle()
+        ui.onNodeWithText(vm.tools.run.value!!.plan!!.button).performClick()
+        until(60_000) { vm.tools.run.value?.step == Step.DONE }
+        assertEquals(was, inbox.walkTopDown().filter { it.isFile }.map { it.path }.toSet())
+    }
+
+    @Test fun forgettingAServerIsAskedAbout() {
+        ui.onNodeWithContentDescription("Change library").performClick()
+        ui.onNodeWithText("Servers…").performClick()
+        until(5_000) { vm.where.value == Where.SERVERS }
+        ui.onNodeWithContentDescription("Forget this one").performClick()
+        ui.onNodeWithText("Cancel").performClick()
+        assertTrue(vm.known.value.any { !it.local })
     }
 }

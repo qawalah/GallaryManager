@@ -56,10 +56,11 @@ from app.registry import (Choice, Flag, Folder, Number, Option, Pattern, Plan,
 from core import moves
 from core import naming, places, shoots, video, walk
 from core import settings as _S
-from core.pairs import build_index, find_partner
+from core.pairs import Claims, base_name, build_index, find_partner, why_left
 from core.paths import (common_root, companions, developed_beside,
+                        preview_for, same_content,
                         developed_name, developed_target, ensure_folder, mirror,
-                        relative_under, safe_target, skip_folder,
+                        Claimed, number_together, relative_under, skip_folder,
                         tidy_empty_folders, roots_of, under, without_nested)
 from core.photo import VIDEO_COMPANION_EXTS, is_picture, kind, read_capture
 from core.store import store_path
@@ -105,6 +106,10 @@ class ShapeChoice(Choice):
     def coerce(self, raw):
         text = str(raw or "")
         if text in naming.LEGACY or text.startswith("saved:") or text == "custom":
+            return text
+        # One nobody knows is handed on for `plan` to refuse. The first of the
+        # list in its place sorted a library by year and month.
+        if isinstance(raw, str) and text and text not in {key for key, _label, _group in shapes()}:
             return text
         return super().coerce(raw)
 
@@ -171,6 +176,52 @@ def folder_for(taken, shape: str, starts_on: str = "monday", place=None,
     return rel.replace("/", os.sep) if rel else ""
 
 
+def _in_inbox(folder: str) -> bool:
+    """Is this the Inbox, outside the library, where nothing shows in Photos?"""
+    saved = _S.load()
+    inbox = str(saved["inbox"] or "").strip()
+    library = str(saved["library"] or "").strip()
+    return bool(inbox and library and not under(folder, library)
+                and (folder == inbox or under(folder, inbox)))
+
+
+def opens_with() -> dict:
+    """What the form opens on when photos wait in the Inbox: those, into the
+    library. It opened on the library, already in order, and a first press
+    offered to take five hundred photos out of the folders somebody named."""
+    from core import browse
+    if not browse.waiting()["photos"]:
+        return {}
+    saved = _S.load()
+    return {"folder": str(saved["inbox"]).strip(),
+            "into": str(saved["library"]).strip()}
+
+
+class _Exports:
+    """What waits in the Inbox as a finished edit rather than a new photo.
+
+    One Setup folder is both the Inbox and where Lightroom's exports arrive.
+    Sorted as a new photo, an export became a second one of its original, and
+    File developed never found it. Asked only when a develop tree is set."""
+
+    def __init__(self, scan: str, todo: list):
+        saved = _S.load()
+        library = str(saved["library"] or "").strip()
+        self.scan, self.index = scan, None
+        if (_in_inbox(scan) and str(saved["develop"] or "").strip()
+                and library and os.path.isdir(library)):
+            names = {base_name(t[0]) for t in todo if t[1] != "raw"}
+            files = [f for f in walk.walk(library).files if not under(f, scan)]
+            self.index = build_index(files, want=("jpeg", "image"), names=names)
+
+    def of(self, path: str, cap) -> str:
+        if self.index is None or not cap.taken:
+            return ""
+        m = find_partner(path, cap, self.index)
+        return m.jpeg if m.jpeg and m.confident \
+            and not same_content(path, m.jpeg) else ""
+
+
 def plan(opts, progress=None) -> Plan:
     p = Plan(task="bydate")
     picked = without_nested(
@@ -178,6 +229,17 @@ def plan(opts, progress=None) -> Plan:
          if line.strip()])
     shape = str(opts.get("shape") or "year_month")
     pattern = naming.pattern_for(shape, opts.get("pattern"))
+    known = {key for key, _label, _group in shapes()} | set(naming.LEGACY)
+    if shape != "custom" and not shape.startswith("saved:") and shape not in known:
+        # It used to be read as year and month, and sorted a library by it.
+        p.blocked = f"There is no folder pattern called {shape!r}."
+        return p
+    typed = str(opts.get("pattern") or "").strip()
+    if (typed and shape != "custom" and typed != pattern
+            and typed != "{year}/{month}"):
+        p.notes.append(f"The pattern {typed} is not used, because the folder "
+                       f"pattern chosen is {naming.label(pattern)}. Choose your own "
+                       f"pattern (custom) to use it.")
     starts_on = str(opts.get("week_starts") or "monday")
     raw_root = (opts.get("raw") or "").strip()
     prev_root = (opts.get("previews") or "").strip()
@@ -227,6 +289,10 @@ def plan(opts, progress=None) -> Plan:
     # is what this always did; set, it is any folder in the library - "file this
     # card's worth into Photos/2024", rather than into the card dump itself.
     into = str(opts.get("into") or "").strip()
+    if into and any(skip_folder(x) for x in into.replace("\\", "/").split("/")):
+        p.blocked = (f"{into} is a folder the app never looks in, so everything "
+                     f"sorted there would vanish from it.")
+        return p
     dest = scan
     if into:
         home_lib = str(_S.load()["library"] or "").strip()
@@ -248,6 +314,10 @@ def plan(opts, progress=None) -> Plan:
         dest = into
         p.notes.append(f"The new folders are built in {into}, not in the folder "
                        f"being sorted.")
+    elif _in_inbox(scan):
+        p.notes.append("The Destination folder is blank, so the new folders are "
+                       "built inside the Inbox. Photos does not show them there. "
+                       "Choose the library to file them into it.")
     # What the other trees are a mirror OF. With Setup's trees mirrored, that
     # is the library itself - not the folder being sorted. It used to be the
     # folder being sorted, which is only the same thing when the whole library
@@ -259,7 +329,9 @@ def plan(opts, progress=None) -> Plan:
     anchor = scan
     if opts.get("mirror"):
         lib_root = str(_S.load()["library"] or "").strip()
-        if lib_root and under(scan, lib_root):
+        # An Inbox outside the library, filed into it, is measured from the
+        # library too: its RAWs went to Photos Raw/05 with 2024 lost.
+        if lib_root and (under(scan, lib_root) or (into and under(into, lib_root))):
             anchor = lib_root
     for root, label in ((raw_root, "RAW tree"), (prev_root, "previews tree")):
         if root and any(under(one, root) or under(root, one) for one in picked):
@@ -348,13 +420,21 @@ def plan(opts, progress=None) -> Plan:
     claimed: set = set()
     known: dict = {}                  # coordinates already looked up, rounded
     files = sorted(found.files)
+    names: set = {os.path.normcase(f) for f in files}
+    names |= {os.path.splitext(f)[0] for f in names
+              if not f.endswith(".xmp")}
     todo: list = []                    # (path, kind, capture, place), read
     for i, path in enumerate(files, 1):
         if progress:
             progress(i, len(files), os.path.basename(path))
         k = kind(path)
         if k == "sidecar":
-            continue                      # it travels with its file, not alone
+            # It travels with its file, not alone. One whose file is gone goes
+            # nowhere, and is worth knowing about.
+            if not _has_owner(path, names):
+                p.skipped.append((path, "a sidecar whose photo is not in this "
+                                        "folder - left where it is"))
+            continue
         if os.path.splitext(path)[1].lower() in VIDEO_COMPANION_EXTS:
             # A proxy or a thumbnail. Like a sidecar, it travels with the clip it
             # belongs to and is never filed on its own - listing it here as well
@@ -418,10 +498,18 @@ def plan(opts, progress=None) -> Plan:
     # {range} names a folder by the whole shoot, and a shoot is only known once
     # every photograph in it is.
     landed: dict = {}                  # what moved, and into which folder
+    sorting = {os.path.normcase(t[0]) for t in todo}
+    claims = None                      # who else each RAW belongs to, if asked
     spans = (naming.shoots_of([t[2].taken for t in todo],
                               float(opts.get("range_gap_hours") or 24))
              if naming.needs_range(pattern) else {})
+    exports = _Exports(scan, todo)
     for path, k, cap, where in todo:
+        edit_of = exports.of(path, cap) if k != "raw" else ""
+        if edit_of:
+            p.skipped.append((path, f"looks like a finished edit of {edit_of}. "
+                                    f"File developed puts it beside that photo"))
+            continue
         rel = folder_for(cap.taken, shape, starts_on, where, pattern,
                          getattr(cap, "model", "") or "",
                          getattr(cap, "lens", "") or "",
@@ -450,21 +538,45 @@ def plan(opts, progress=None) -> Plan:
         # the rest of the shot follows it
         if k != "raw" and raw_index is not None:
             m = find_partner(path, cap, raw_index)
-            if m.jpeg and os.path.normcase(m.jpeg) not in seen_raw:
+            if claims is None:
+                claims = Claims(files if scan == anchor
+                                else walk.walk(anchor).files, raw_index, read_capture)
+            # A RAW already standing where another photo of it says it should is
+            # that one's: a copy in the Inbox must not pull it away.
+            theirs = [o for o in claims.others(m.jpeg, path)
+                      if os.path.normcase(o) not in sorting
+                      and os.path.normcase(os.path.dirname(mirror(
+                          o, anchor, raw_root)))
+                      == os.path.normcase(os.path.dirname(m.jpeg))] if m.jpeg else []
+            if m.jpeg and (theirs or not m.confident):
+                p.skipped.append((path, why_left(m, theirs)))
+            elif m.jpeg and os.path.normcase(m.jpeg) not in seen_raw:
                 seen_raw.add(os.path.normcase(m.jpeg))
                 raws += 1
                 _move(p, m.jpeg,
                       os.path.join(mirror(home, anchor, raw_root),
                                    os.path.basename(m.jpeg)),
-                      f"the RAW file of {os.path.basename(path)}", claimed)
+                      f"the RAW file of {os.path.basename(path)}", claimed,
+                      _shot(path))
+            elif not m.jpeg and m.candidates > 1:
+                # `m.how` is written for a RAW looking for its photo. This is the
+                # other way round.
+                p.skipped.append((path, f"its RAW files were left where they are - "
+                                        f"{m.how.replace('JPEGs', 'RAW files')}, "
+                                        f"so which one is its own is a guess"))
         if k != "raw" and prev_root and os.path.isdir(prev_root):
-            was = mirror(path, anchor, prev_root)
-            if os.path.isfile(was):
+            # Always .jpg in lower case, whatever the photo is called. One made by
+            # hand under the photo's own name is taken too.
+            was = preview_for(path, anchor, prev_root)
+            if not os.path.isfile(was):
+                was = mirror(path, anchor, prev_root)
+            if under(path, anchor) and os.path.isfile(was):
                 previews += 1
                 _move(p, was,
                       os.path.join(mirror(home, anchor, prev_root),
                                    os.path.basename(was)),
-                      f"the preview of {os.path.basename(path)}", claimed)
+                      f"the preview of {os.path.basename(path)}", claimed,
+                      _shot(path))
 
     # ---- the negatives that were sitting in the library
     #
@@ -478,7 +590,8 @@ def plan(opts, progress=None) -> Plan:
             continue
         raws += 1
         _move(p, raw_path, os.path.join(home, os.path.basename(raw_path)),
-              f"the RAW file of {os.path.basename(mate)}", claimed)
+              f"the RAW file of {os.path.basename(mate)}", claimed,
+              _shot(mate))
 
     # ---- finished exports with nothing left to follow
     #
@@ -522,7 +635,7 @@ def plan(opts, progress=None) -> Plan:
     # in the folder those photographs are moving to rather than the one they are
     # leaving.
     windows = shoots.build(landing)
-    near_hours = float(opts.get("near_hours") or shoots.NEAR_HOURS)
+    near_hours = shoots.hours_of(opts.get("near_hours"))
     shift = int(opts.get("shift_minutes") or 0)
     with_shoot = by_own_date = no_clue = 0
     for path in sorted(clips):
@@ -562,10 +675,17 @@ def plan(opts, progress=None) -> Plan:
         _move(p, path, os.path.join(home, os.path.basename(path)), why)
         for side in _clip_companions(path, files):
             _move(p, side, os.path.join(home, os.path.basename(side)),
-                  f"travels with {os.path.basename(path)}")
+                  f"travels with {os.path.basename(path)}", shot=_shot(path))
+
+    numbered = _number_shots(p)
+    if numbered:
+        p.notes.append(f"{numbered:,} file(s) get a number because the name is "
+                       f"taken where they are going. A photo, its sidecar and "
+                       f"its RAW file always get the same one.")
 
     p.columns = ["File", "Taken", "Where it was"]
     p.stats = [
+        ("New folders built in", dest),
         ("Photos examined", f"{moved + settled + undated + unplaced:,}"),
         ("To move", f"{moved:,}"),
         ("  their RAW files", f"{raws:,}"),
@@ -760,7 +880,62 @@ def _clip_companions(path: str, everything) -> list:
     return out
 
 
-def _move(p: Plan, source: str, target: str, why: str, claimed=None) -> None:
+def _has_owner(side: str, names) -> bool:
+    """Is the photo this sidecar is about in the list? Under either naming:
+    a.xmp, or a.JPG.xmp."""
+    return os.path.normcase(os.path.splitext(side)[0]) in names
+
+
+def _shot(path: str) -> str:
+    """Files with one name in one folder are one shot, and move as one."""
+    return os.path.normcase(os.path.splitext(os.path.abspath(path))[0])
+
+
+def _number_shots(p: Plan) -> int:
+    """Give every file of a shot the same number when a name is taken.
+
+    Decided here, over the whole list, so the plan shows the names the files
+    will really have. The rows are put in shot order, which is what lets `apply`
+    check each shot's names once more just before it moves.
+    """
+    shots: dict = {}
+    seen = set()
+    for row in p.rows:
+        # A JPEG and a RAW side by side share one sidecar; it moves once.
+        one = os.path.normcase(os.path.abspath(row.data["from"]))
+        if one in seen:
+            continue
+        seen.add(one)
+        shots.setdefault(row.data["shot"], []).append(row)
+    claimed = Claimed()
+    leaving: set = set()
+    numbered = 0
+    p.rows = []
+    for rows in shots.values():
+        lands = number_together([(r.data["from"], r.data["to"]) for r in rows],
+                                claimed, leaving)
+        for row, target in zip(rows, lands):
+            if target != row.data["to"]:
+                numbered += 1
+                row.data["to"] = row.target = target
+                row.detail += (f", as {os.path.basename(target)}: that name "
+                               f"is taken there")
+            leaving.add(os.path.normcase(os.path.abspath(row.data["from"])))
+        # A RAW already standing in the right folder is not a move.
+        p.rows += [r for r in rows if os.path.abspath(r.data["from"])
+                   != os.path.abspath(r.data["to"])]
+    return numbered
+
+
+def _move(p: Plan, source: str, target: str, why: str, claimed=None,
+          shot: str = "") -> None:
+    began = len(p.rows)
+    _add_moves(p, source, target, why, claimed)
+    for row in p.rows[began:]:
+        row.data["shot"] = shot or _shot(source)
+
+
+def _add_moves(p: Plan, source: str, target: str, why: str, claimed=None) -> None:
     size = 0
     try:
         size = os.path.getsize(source)
@@ -782,21 +957,19 @@ def _move(p: Plan, source: str, target: str, why: str, claimed=None) -> None:
     # `claimed` is because a JPEG and its RAW both sit beside the same export
     # and both would otherwise take it: the first one to move wins, and the
     # second would plan a move of a file that is no longer there.
-    into = developed_name()
-    if into:
-        for done in developed_beside(source, into):
-            key = os.path.normcase(os.path.abspath(done))
-            if claimed is not None:
-                if key in claimed:
-                    continue
-                claimed.add(key)
-            lands = developed_target(done, target, into)
-            p.rows.append(Row(
-                what="developed", name=os.path.basename(done), source=done,
-                target=lands,
-                detail=f"the developed version of {os.path.basename(source)}",
-                cells=["", f"developed from {os.path.basename(source)}"],
-                data={"from": done, "to": lands}))
+    for done in developed_beside(source):
+        key = os.path.normcase(os.path.abspath(done))
+        if claimed is not None:
+            if key in claimed:
+                continue
+            claimed.add(key)
+        lands = developed_target(done, target)
+        p.rows.append(Row(
+            what="developed", name=os.path.basename(done), source=done,
+            target=lands,
+            detail=f"the developed version of {os.path.basename(source)}",
+            cells=["", f"developed from {os.path.basename(source)}"],
+            data={"from": done, "to": lands}))
 
     for side in companions(source):
         p.rows.append(Row(
@@ -816,19 +989,32 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         return result
 
     touched: set = set()
+    shots: dict = {}
+    for row in plan.rows:
+        shots.setdefault(row.data.get("shot") or row.data["from"], []).append(row)
+    lands: dict = {}
+    walk_by = moves.Shots()
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if walk_by.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
         status = "OK"
-        src, dst = row.data["from"], row.data["to"]
+        shot = row.data.get("shot") or row.data["from"]
+        if shot not in lands:
+            # Once more, now: a file may have arrived since the list was made.
+            rows = shots[shot]
+            lands[shot] = dict(zip((r.data["from"] for r in rows), number_together(
+                [(r.data["from"], r.data["to"]) for r in rows])))
+        src, dst = row.data["from"], lands[shot][row.data["from"]]
         try:
+            walk_by.check(row)
             if not os.path.isfile(src):
                 raise FileNotFoundError("it is no longer there")
             moves.shift(result, src, dst)
             touched.add(os.path.dirname(src))
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
+            walk_by.stayed(row)
             status = result.blame(row.name, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)
@@ -837,10 +1023,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Files moved", f"{result.done:,}"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
-    if not result.details:
-        result.details.append(
-            "Every photo is under the year and month it was taken. Anything "
-            "without a capture time is exactly where it was.")
+    result.close(
+        "Every photo is under the year and month it was taken. Anything "
+        "without a capture time is exactly where it was.")
     return result
 
 
@@ -859,6 +1044,7 @@ register(Task(
     summary="Moves photos into folders by date or place: year, month, week, "
             "day, country or city.",
     icon="calendar",
+    opens_with=opens_with,
     # now the heap can be broken into folders
     order=20,
     options=[
@@ -941,11 +1127,13 @@ register(Task(
                   "stays where it is and is listed. On by default."),
         Number("near_hours", "Shoot window (hours)", default=12, minimum=0,
                maximum=240, group="Videos", advanced=True,
+               only_when="move_video=true",
                help="How many hours after a shoot ended a video still "
                     "belongs to it. 0 to 240, default 12. A video taken "
                     "during the shoot always belongs to it."),
         Number("shift_minutes", "Shift video times (minutes)", default=0, minimum=-1440,
                maximum=1440, group="Videos", advanced=True,
+               only_when="move_video=true",
                help="Minutes added to each video's recorded time before it "
                     "is matched to photos. -1440 to 1440, default 0. Only "
                     "needed when the camera writes video times in UTC and "
@@ -955,19 +1143,19 @@ register(Task(
 
         Flag("mirror", "Trees from Setup", default=True,
              group="Companion files",
-             help="On, the tree boxes below are ignored and the trees come "
+             help="On, the trees come "
                   "from Setup, so files land where every other tool puts "
                   "them. Off, the folders you type below are used for this "
                   "run only. Turning this off does not stop RAW files or "
                   "previews moving."),
         Folder("raw", "RAW tree", tree=True, default="", must_exist=False,
-               setting="raw", group="Companion files",
+               setting="raw", group="Companion files", advanced=True,
                help="The top of the RAW tree. Each photo's RAW file is moved "
                     "to the matching new folder here. A RAW file is matched "
                     "by capture time, camera and name, wherever it sits in "
                     "the tree. Blank leaves RAW files alone."),
         Folder("previews", "Previews tree", tree=True, default="",
-               must_exist=False, setting="previews", group="Companion files",
+               must_exist=False, setting="previews", group="Companion files", advanced=True,
                help="The top of the previews tree. Each photo's preview is "
                     "moved to the matching new folder here. Previews are "
                     "matched by position. Blank leaves previews alone, and "

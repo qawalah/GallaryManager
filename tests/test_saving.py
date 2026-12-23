@@ -47,6 +47,7 @@ class Served(unittest.TestCase):
         self.raw = os.path.join(self.dir, "Raw")
         for d in (self.lib, self.prev, self.raw):
             os.makedirs(d)
+        SRV.ALLOWED_ROOTS[:] = [os.path.realpath(self.dir)]
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), SRV.Handler)
         self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}/"
         threading.Thread(target=self.httpd.serve_forever,
@@ -184,10 +185,14 @@ class Saving(Served):
     def test_and_a_flow_is_written_whole_so_a_half_change_cannot_run(self):
         """The belt under the braces. The lock is a signal; this is the reason a
         pass can never see a flow somebody was half way through editing."""
-        import inspect
-        from core import flows as FL
-        source = inspect.getsource(FL.write)
-        self.assertIn("os.replace", source)
+        from unittest import mock
+        from core import flows as FL, store
+        FL.write([FL.Flow(id="a", name="A")])
+        with mock.patch.object(store, "write_text", wraps=store.write_text) as put, \
+                mock.patch("core.replace.os.replace", side_effect=OSError("cut off")):
+            self.assertFalse(FL.write([FL.Flow(id="b", name="B")]))
+        self.assertTrue(put.called)
+        self.assertEqual([f.id for f in FL.read()], ["a"])
 
     def test_the_switch_is_on_the_flow_itself(self):
         """A tab whose first question is the interval is a tab you cannot tell

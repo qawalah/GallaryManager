@@ -22,6 +22,9 @@ unchanged and its tests come with it.
 
 from __future__ import annotations
 
+import math
+import os
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -67,7 +70,15 @@ class Option:
     needs_off: str = ""
     # "choice=value": shown only while that choice has that value. A box that
     # means nothing for the answer picked is a box somebody fills in anyway.
+    # "choice=one|two" is either of them, "a=1,b=2" is both at once, and a
+    # switch is "true" or "false". The run itself never looks at this.
     only_when: str = ""
+    # Nothing works until this is filled in. Drawn beside the label, so a form
+    # of forty boxes says which one matters. It labels; the task still checks.
+    required: bool = False
+    # An emptied box is an answer here, not "whatever it was before". Every box
+    # of a tab that saves settings has this set by `register`.
+    blank_ok: bool = False
 
     def saved_default(self) -> Any:
         """What this option starts as: the saved setting, or the plain default.
@@ -81,9 +92,13 @@ class Option:
             return self.default
         from core import settings as _s          # here, to keep the import shallow
         value = _s.load()[self.setting]
+        if value == "" and self.blank_ok:
+            return ""
         return self.default if value in (None, "") else value
 
     def coerce(self, raw: Any) -> Any:
+        if raw == "" and self.blank_ok:
+            return ""
         if raw is MISSING or raw is None or raw == "":
             return self.saved_default()
         return raw
@@ -93,7 +108,7 @@ class Option:
                 "default": self.saved_default(), "help": self.help,
                 "group": self.group, "advanced": self.advanced,
                 "setting": self.setting, "needs_off": self.needs_off,
-                "only_when": self.only_when}
+                "only_when": self.only_when, "required": self.required}
 
 
 @dataclass
@@ -152,6 +167,7 @@ class FilePath(Option):
     kind: str = "file"
     default: str = ""
     suffixes: tuple = ()          # ".zip", ".txt" - what the task can read
+    beside: str = ""              # a bare name is one inside that other box
 
     def describe(self):
         d = super().describe()
@@ -177,13 +193,25 @@ class Folders(Option):
 
     @staticmethod
     def chosen(value) -> list:
-        text = str(value or "")
         out = []
-        for line in text.replace(",", "\n").splitlines():
-            item = line.strip().strip('"')
-            if item and item not in out:
-                out.append(item)
+        for line in str(value or "").splitlines():
+            for item in _by_comma(line.strip().strip('"')):
+                if item and item not in out:
+                    out.append(item)
         return out
+
+
+def _by_comma(line: str) -> list:
+    """The folders on one line. A comma parts two of them, unless it is in the
+    name of a folder that is there: "Rome, Italy" was never skipped."""
+    parts = line.split(",")
+    out = []
+    while parts:
+        n = next((k for k in range(len(parts), 1, -1)
+                  if os.path.isdir(",".join(parts[:k]).strip().strip('"'))), 1)
+        out.append(",".join(parts[:n]).strip().strip('"'))
+        parts = parts[n:]
+    return out
 
 
 @dataclass
@@ -216,8 +244,20 @@ class Flag(Option):
         if raw is MISSING or raw is None:
             return bool(self.saved_default())
         if isinstance(raw, str):
-            return raw.strip().lower() in ("1", "true", "yes", "on")
+            said = self.meaning(raw)
+            # Not a word for on or off: what the tool does by default, which
+            # for a switch like Use the recycle bin is the careful answer.
+            return bool(self.saved_default()) if said is None else said
         return bool(raw)
+
+    YES = ("1", "true", "yes", "on", "y", "t", "enabled")
+    NO = ("", "0", "false", "no", "off", "n", "f", "disabled", "none", "null")
+
+    @classmethod
+    def meaning(cls, text: str):
+        """True, False, or None for a word that says neither."""
+        word = str(text).strip().lower()
+        return True if word in cls.YES else False if word in cls.NO else None
 
 
 @dataclass
@@ -259,6 +299,8 @@ class Number(Option):
         try:
             v = float(raw)
         except (TypeError, ValueError):
+            return self.saved_default()
+        if not math.isfinite(v):
             return self.saved_default()
         if self.minimum is not None:
             v = max(self.minimum, v)
@@ -573,6 +615,17 @@ class Result:
     # History offer to put a run back. A copy is never in here - undoing a copy
     # means deleting something, which is a different decision.
     moves: list = field(default_factory=list)
+    # Sidecars copied because the photo that stays needs them too, as
+    # [from, to]. Apart from `moves`: putting a run back removes these again.
+    copies: list = field(default_factory=list)
+    # How many more it moved than the list above holds (`core.moves.CAP`).
+    moves_unlisted: int = 0
+    # Which of the things its tool can do this run did, where one name covers
+    # more than one: deleted for good, or into the Recycle Bin.
+    action: str = ""
+    # A folder of photos worth going to see afterwards, where `moves` does not
+    # already say so: the sample library is made, not moved.
+    photos_in: str = ""
 
     def blame(self, path: str, why) -> str:
         """Record one failure and return the line to show beside its row.
@@ -585,6 +638,24 @@ class Result:
         self.faults.setdefault(_gist(text), []).append(path)
         self.failed += 1
         return f"FAILED: {text}"
+
+    def close(self, text: str) -> None:
+        """The sentence for a run that did everything it said it would.
+
+        Only then. "Every photo is under the month it was taken" used to be
+        printed over a run where all of them had failed, or that was stopped
+        after three.
+        """
+        if self.details:
+            return
+        if self.cancelled:
+            self.details.append("Stopped part way. What was done stays done, and "
+                                "the rest was left as it was.")
+        elif self.failed:
+            self.details.append(f"{self.failed:,} could not be done and were left "
+                                f"as they were. The reasons are above.")
+        else:
+            self.details.append(text)
 
     def lines(self) -> list:
         """Everything worth showing: the causes first, then the task's own lines.
@@ -690,9 +761,20 @@ class Task:
     reads: tuple = ()
     copies_to: tuple = ()
     moves_to: tuple = ()
+    # What it moves stays in the tree it was found in: a set-aside pile, or the
+    # same tree put in order. Such a tool cannot send photos round a flow.
+    within: bool = False
     # Which tree a flow should watch for changes, when the first folder option
     # is not it. Blank means "work it out" - see core/flows.watched_key.
     watches: str = ""
+    # Values the page's form opens with, worked out when it is opened: {option:
+    # value}. For the form alone. The command line and a flow keep the defaults
+    # they always had, so nothing that runs by itself changes under anybody. A
+    # folder this tool was last used on still wins.
+    opens_with: Callable | None = None
+    # Groups of a folded form that start open, because what is in them decides
+    # what the tool does.
+    open_groups: tuple = ()
     # Names an editor the page draws for this tab, above everything else and
     # as soon as the tab is opened rather than after a plan.
     #
@@ -830,8 +912,15 @@ class Task:
         no longer exists.
         """
         out = {}
+        kept = {o.name: self._remembered(o) for o in self.options}
+        first = {}
+        if self.opens_with is not None and not any(kept.values()):
+            try:
+                first = dict(self.opens_with() or {})
+            except Exception:                              # noqa: BLE001
+                first = {}
         for o in self.options:
-            out[o.name] = self._remembered(o) or o.saved_default()
+            out[o.name] = kept[o.name] or first.get(o.name) or o.saved_default()
         return out
 
     def _remembered(self, o) -> str:
@@ -872,6 +961,7 @@ class Task:
                "watchable": _wants_progress(self.plan),
                "editor": self.editor,
                "fold_groups": self.fold_groups,
+               "open_groups": list(self.open_groups),
                "inline": self.inline,
                "verb": self.verb, "unit": self.unit,
                "line": self.one_line(),
@@ -1038,12 +1128,17 @@ class Task:
                     else self.plan(opts))
             met_now = _exclude.what_was_met()
         plan.opts = opts
+        if plan.blocked and re.search(r"^There is no .* at ('')?\.?$", plan.blocked):
+            # Setup is empty, and "no folder at ''" says that to nobody.
+            plan.blocked = ("No folder is chosen. Pick one here, or fill it in on "
+                            "Setup.")
         met = {k: v for k, v in met_now.items() if v != met_before.get(k)}
         said = _exclude.said(met)
         if said and said not in plan.notes:
             plan.notes.insert(0, said)
         if not plan.task:
             plan.task = self.name
+        _plainly(plan)
         if plan.errors:
             said = _denied_note([_denied_path(x) for x in plan.errors
                                  if "permission denied" in x.lower()])
@@ -1076,6 +1171,26 @@ class Task:
                     _recent.remember_text(self.name, o.name, opts.get(o.name),
                                           setup.get(o.name, ""))
         return plan
+
+
+def _plainly(plan) -> None:
+    """Counts said as a person says them, in everything the plan has to say."""
+    from core.wording import counted, counted_all
+    plan.blocked = counted(plan.blocked)
+    plan.notes[:] = counted_all(plan.notes)
+    plan.errors[:] = counted_all(plan.errors)
+    plan.stats[:] = counted_all(plan.stats)
+    # The first of these is a file's name, which is nobody's to rewrite.
+    plan.skipped[:] = [(counted(s[0]) if len(s) and os.sep not in str(s[0]) else s[0],
+                        *counted_all(s[1:])) for s in plan.skipped]
+    for row in plan.rows:
+        row.detail = counted(row.detail)
+        row.cells = counted_all(row.cells)
+    for one in plan.groups or []:
+        for key in ("label", "note"):
+            if one.get(key):
+                one[key] = counted(one[key])
+        one["cells"] = counted_all(one.get("cells"))
 
 
 def _denied_path(line: str) -> str:
@@ -1130,10 +1245,44 @@ def _with_skip(task: Task) -> Task:
     return task
 
 
+def _with_leaving(apply):
+    """`apply`, with everything the plan moves said first. In one place, so no
+    tool can forget that a sidecar may belong to a photo that is staying."""
+    import functools
+    from core import moves
+
+    @functools.wraps(apply)
+    def inner(plan, *args, **kw):
+        with moves.leaving((r.data or {}).get("from") or r.source
+                           for r in plan.rows):
+            result = apply(plan, *args, **kw)
+        from core.wording import counted_all
+        if isinstance(result, Result):
+            result.details[:] = counted_all(result.details)
+            result.stats[:] = counted_all(result.stats)
+        return result
+    return inner
+
+
+def shown_when(option: Option) -> list:
+    """`only_when` read apart: [(the option it waits for, the values that show it)]."""
+    return [(gate, wanted.split("|")) for gate, _eq, wanted in
+            (part.partition("=") for part in option.only_when.split(",") if part)]
+
+
 def register(task: Task) -> Task:
     if task.name in _TASKS:
         raise ValueError(f"two tools are both called {task.name!r}")
     _with_skip(task)
+    for one in task.options:
+        for gate, _wanted in shown_when(one):
+            if gate not in [o.name for o in task.options]:
+                raise ValueError(f"{task.name}: {one.name} waits for {gate!r}, "
+                                 "which is not one of its options")
+    task.apply = _with_leaving(task.apply)
+    if task.settings:
+        for one in task.options:
+            one.blank_ok = one.blank_ok or type(one).coerce is Option.coerce
     _TASKS[task.name] = task
     return task
 

@@ -59,13 +59,14 @@ async function shellStart(){
      deciding it knew better. */
   const task = ARRIVED && typeof byName === "function" && byName(ARRIVED);
   /* A new install has no library, and nothing works until it does - so it
-     opens on the Checklist, which says exactly that and what else is missing.
-     The same test boot() makes; without it here the shell put Home over the
-     top of the Checklist boot() had just opened. */
-  const fresh = !ARRIVED && typeof TREES !== "undefined" && !TREES.library
-    && typeof byName === "function" && byName("checklist");
+     opens on Get started, which asks for that one thing and says what can
+     wait. */
+  const kept = typeof trailRestore === "function" ? trailRestore() : null;
+  const fresh = ARRIVED === "start"
+    || (!ARRIVED && typeof TREES !== "undefined" && !TREES.library);
   if (task) goScreen("feature");
-  else if (fresh) openFeature("checklist");
+  else if (fresh) goScreen("start");
+  else if (kept && kept.kind === "screen" && kept.name !== "start") arriveAt(kept);
   else goScreen(remembered());
   // Where the app opens is not a place you have been, so there is nothing
   // behind it. The trail starts recording from your first move.
@@ -86,6 +87,10 @@ function remembered(){
    library nobody had touched. */
 const IDX_BUSY_MS = 2500, IDX_IDLE_MS = 45000;
 let IDXASKED = 0;
+/* A run has just ended and the index is about to read what it did, so for the
+   next little while the page asks as often as when it is being read. */
+let IDXSOON = 0;
+function indexSoon(){ IDXSOON = Date.now() + 90000; IDXASKED = 0; }
 
 async function refreshIndex(){
   IDXASKED = Date.now();
@@ -100,7 +105,8 @@ async function refreshIndex(){
    because a page that polls every few seconds on a library that has not
    changed in a week is a page warming somebody's NAS for nothing. */
 async function tickIndex(){
-  if (!IDX.building && Date.now() - IDXASKED < IDX_IDLE_MS) return;
+  const every = Date.now() < IDXSOON ? IDX_BUSY_MS : IDX_IDLE_MS;
+  if (!IDX.building && Date.now() - IDXASKED < every - 100) return;
   const was = IDX.building, count = IDX.photos, changes = IDX.changes,
         unread = IDX.unreadable;
   await refreshIndex();
@@ -113,18 +119,36 @@ async function tickIndex(){
      redrawing for it is why Home flickered on a library nobody had touched. */
   const moved = IDX.photos !== count || IDX.changes !== changes
                 || IDX.unreadable !== unread;
-  if (was && !IDX.building && moved){
-    forgetIndexAnswers();
-    redrawLibraryScreen();
-  }
+  /* Whether or not a pass was seen running: a short one starts and ends between
+     two idle polls, and a page that waited to see it kept its dead tiles. */
+  if (moved) drawRail();                 // the count beside Photos
+  if (!IDX.building && moved) gridTouched();
 }
 
 function goScreen(name, how){
   how = how || {};
-  if (name !== "feature"){
+  /* A tool being left keeps its form and its list, as it does when another tool
+     takes its place, so Back finds them. */
+  if (SCREEN === "feature" && name !== "feature" && document.getElementById("out"))
+    keepWhereYouWere();
+  /* ONE WAY INTO PHOTOS. Every link lands here, and brings its whole question:
+     a person, a place or a filter means the library, not whichever folder the
+     grid was last standing in. A folder is said with `where`. */
+  if (name === "photos"){
+    if (how.by) VIEWBY = how.by;
+    else if (VIEWBY === "folder" && Object.keys(how.filter || {}).length)
+      VIEWBY = "date";
+    if (how.where !== undefined){
+      WHERE = how.where || ""; DEEPER = !!how.deeper; WALL = null;
+    }
+  }
+  /* Get started is where you are sent, never where you were. */
+  if (name !== "feature" && name !== "start"){
     try{ localStorage.setItem("pm-screen", name); }catch(e){}
   }
   SCREEN = name;
+  /* A new screen opens at its top. Back puts you where you were itself. */
+  if (!GOINGBACK) window.scrollTo({top: 0, behavior: "instant"});
   if (name !== "photos") pickClear(true);
   if (how.filter !== undefined) FILTER = how.filter || {};
   if (how.album !== undefined) ALBUM = how.album || "";
@@ -136,10 +160,11 @@ function goScreen(name, how){
      hash, and leaving that behind on a library screen meant a reload landed on
      the last feature you happened to visit rather than where you were. */
   if (name !== "feature" && location.hash){
-    try{ history.replaceState(null, "", location.pathname + location.search); }
+    try{ history.replaceState(history.state, "", location.pathname + location.search); }
     catch(e){}
   }
   if (name === "feature") return;
+  if (name === "start") return drawStart();
   if (name === "home") return drawHomeScreen();
   if (name === "photos") return drawPhotos();
   if (name === "people") return drawPeople();
@@ -223,7 +248,7 @@ function drawRail(){
     + `<div id="railfoot">${indexLine()}
          <div class="railhelp">
            <button type="button" class="quiet" onclick="guideOpen()">${icon("info")}Show me how</button>
-           <button type="button" class="quiet" onclick="shortcutCard()"
+           <button type="button" class="quiet deskkeys" onclick="shortcutCard()"
              title="Every key this app answers to">${icon("type")}Keys</button>
          </div>
          <label class="fmcheck railnotice"><input type="checkbox" id="noticeon"
@@ -263,8 +288,8 @@ function rereadButton(style){
    rather than a sentence about Setup. */
 function firstSteps(){
   return `<div class="firststeps">
-    <button type="button" class="fchip" onclick="openFeature('setup')">Open Setup</button>
-    <button type="button" class="fchip" onclick="openFeature('demo')">Build a sample library</button>
+    <button type="button" class="fchip" onclick="goScreen('start')">Get started</button>
+    <button type="button" class="fchip" onclick="trySample()">Build a sample library</button>
   </div>`;
 }
 

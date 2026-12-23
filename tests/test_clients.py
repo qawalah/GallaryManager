@@ -270,10 +270,10 @@ class AsAProgramOnAPc(_Tmp):
     def test_the_installer_writes_a_shortcut_and_nothing_else(self):
         """No registry keys: an app that writes to the registry is an app you
         are never sure you have removed."""
-        made = DK.shortcut_script(r"C:\Menu", "Photo Manager",
+        made = DK.shortcut_script(r"C:\Menu", "Gallery Manager",
                                   r"C:\Py\pythonw.exe", r'"C:\PM\x.pyw"')
         self.assertIn("CreateShortcut", made)
-        self.assertIn("Photo Manager.lnk", made)
+        self.assertIn("Gallery Manager.lnk", made)
         self.assertIn("$s.Save()", made)
         self.assertNotIn("HKEY", made)
         self.assertNotIn("reg add", made.lower())

@@ -38,9 +38,8 @@ import statistics
 from app.registry import Choice, Flag, Folder, Number, Option, Plan, Result, Row, Task, register
 from core import moves
 from core import facts, tagwrite, walk
-from core.exifwrite import sidecar_path
-from core.pairs import build_index, find_partner
-from core.paths import CULLED, preview_for, under
+from core.pairs import Claims, build_index, find_partner, why_left
+from core.paths import CULLED, companions, preview_for, under
 from core.photo import kind
 
 GRID = 4
@@ -99,6 +98,10 @@ def plan(opts, progress=None) -> Plan:
     if not os.path.isdir(scan):
         p.blocked = f"There is no folder at {scan}"
         return p
+    from app.tasks.cull import in_a_pile, raw_beside
+    p.blocked = in_a_pile(scan) if str(opts.get("do") or "") == "aside" else ""
+    if p.blocked:
+        return p
     try:
         import PIL  # noqa: F401
     except ImportError:
@@ -108,7 +111,7 @@ def plan(opts, progress=None) -> Plan:
     below = float(opts.get("below") or 0)
     ratio = float(opts.get("of_shoot") or 0) / 100.0
     action = str(opts.get("do") or "tag")
-    word = str(opts.get("word") or "blurry").strip() or "blurry"
+    word = str("blurry" if opts.get("word") is None else opts["word"]).strip()
 
     found = walk.walk(scan)
     for path, why in found.errors:
@@ -125,25 +128,36 @@ def plan(opts, progress=None) -> Plan:
         s = reader._field(path, "sharp", sharpness)
         if s is not None:
             scores[path] = float(s)
-    reader.save()
 
     by_folder: dict = {}
     for path, s in scores.items():
         by_folder.setdefault(os.path.dirname(path), []).append(s)
+    # What an earlier run moved aside still counts towards what is usual here.
+    # Without it the middle rose each time, and every run took a few more.
+    from core import settings as _S
+    home = str(_S.load()["library"] or "").strip()
+    library = home if home and under(scan, home) else scan
+    for folder, seen in by_folder.items():
+        pile = _aside(folder, library) if folder != library else ""
+        for name in (sorted(os.listdir(pile)) if pile and os.path.isdir(pile) else ()):
+            if kind(name) == "jpeg":
+                s = reader._field(os.path.join(pile, name), "sharp", sharpness)
+                if s is not None:
+                    seen.append(float(s))
+    reader.save()
     typical = {k: statistics.median(v) for k, v in by_folder.items() if len(v) >= 5}
 
     # Put aside at the same position in each tree - measured from the LIBRARY,
     # not from the folder checked, or a shoot's _Culled would be built inside
     # the shoot rather than at the top of the tree where the cull puts it.
-    from core import settings as _S
-    home = str(_S.load()["library"] or "").strip()
-    library = home if home and under(scan, home) else scan
     raw_root = str(opts.get("raw") or "").strip()
     prev_root = str(opts.get("previews") or "").strip()
     raw_index = None
     if action == "aside" and raw_root and os.path.isdir(raw_root):
         got = walk.walk(raw_root)
         raw_index = build_index(got.files, want=("raw",), reader=reader)
+        claims = Claims(found.files if scan == library
+                        else walk.walk(library).files, raw_index, reader.capture)
 
     p.columns = ["File", "Score", "Its shoot", "Caught by", "What to do"]
     flagged = 0
@@ -162,28 +176,37 @@ def plan(opts, progress=None) -> Plan:
         typical_txt = f"{shoot:,.0f}" if shoot else "too few to say"
         if action == "tag":
             have = {t.lower() for t in reader.tags(path)}
-            if word.lower() in have:
+            if word and word.lower() in have:
                 tagged_already += 1
                 continue
             p.rows.append(Row(
                 what="tag", name=os.path.basename(path), source=path,
                 target=path, detail=f"sharpness {s:,.0f} - {caught}",
-                cells=[f"{s:,.0f}", typical_txt, caught, f"tag '{word}'"],
+                cells=[f"{s:,.0f}", typical_txt, caught,
+                       f"tag '{word}'" if word else "nothing: no tag given"],
                 data={"action": "tag", "path": path, "word": word}))
             continue
-        batch = [("JPEG", path, library), ("sidecar", sidecar_path(path), library)]
+        batch = [("JPEG", path, library)]
+        batch += [("sidecar", side, library) for side in companions(path)]
         if prev_root:
             prev = preview_for(path, library, prev_root)
-            batch += [("preview", prev, prev_root),
-                      ("sidecar", sidecar_path(prev), prev_root)]
+            batch += [("preview", prev, prev_root)]
+            batch += [("sidecar", side, prev_root) for side in companions(prev)]
+        for raw in raw_beside(path):
+            batch += [("RAW", raw, library)]
+            batch += [("sidecar", side, library) for side in companions(raw)]
         if raw_index is not None:
             m = find_partner(path, reader.capture(path), raw_index)
-            if m.jpeg:
-                batch += [("RAW", m.jpeg, raw_root),
-                          ("sidecar", sidecar_path(m.jpeg), raw_root)]
+            stays = why_left(m, claims.others(m.jpeg, path)) if m.jpeg else ""
+            if stays:
+                p.skipped.append((path, stays))
+            elif m.jpeg:
+                batch += [("RAW", m.jpeg, raw_root)]
+                batch += [("sidecar", side, raw_root) for side in companions(m.jpeg)]
         before = len(p.rows)
         for what, target, root in batch:
-            if not target or not os.path.isfile(target) or not under(target, root):
+            if not target or not os.path.isfile(target) or not under(target, root) \
+                    or any(r.source == target for r in p.rows[before:]):
                 continue
             size = os.path.getsize(target)
             p.rows.append(Row(
@@ -200,6 +223,10 @@ def plan(opts, progress=None) -> Plan:
     # so it must not claim a destination either.
     if action == "tag":
         p.impact = {"verb": "Tag", "count": len(p.rows), "into": []}
+        if not word:
+            p.writes = False
+            p.notes.append("Nothing is written: this is a report, because the tag "
+                           "box is blank.")
     else:
         p.impact = {"count": shots}
 
@@ -222,6 +249,7 @@ def plan(opts, progress=None) -> Plan:
         "shot into _Culled at the same position, so putting it back is a move.")
     if not scores and photos:
         p.notes.append("None of these could be measured.")
+    moves.number(p.rows)
     return p
 
 
@@ -233,28 +261,35 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     import shutil
     from core.paths import ensure_folder, roots_of, safe_target, tidy_empty_folders
     in_file = bool((plan.opts or {}).get("in_file", True))
+    if plan.rows and all(r.data["action"] == "tag" for r in plan.rows):
+        result.action = "tagged"
     touched = set()
     freed = 0
+    shots = moves.Shots(plan.rows)
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if shots.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
         status = "OK"
         try:
             if row.data["action"] == "tag":
+                if not os.path.isfile(row.data["path"]):
+                    raise FileNotFoundError("it is no longer there")
                 got = tagwrite.add(row.data["path"], [row.data["word"]],
                                    in_file=in_file, in_sidecar=True)
                 if not (got["sidecar"] or got["xmp"] or got["windows"]):
                     raise RuntimeError("; ".join(got["errors"]) or "nothing written")
             else:
                 src = row.data["from"]
+                shots.check(row)
                 if not os.path.exists(src):
                     raise FileNotFoundError("it is no longer there")
-                dst = moves.shift(result, src, row.data["to"])
+                dst = moves.shift(result, src, shots.to(row))
                 touched.add(os.path.dirname(src))
                 freed += row.size
             result.done += 1
         except Exception as exc:                        # noqa: BLE001
+            shots.stayed(row)
             status = result.blame(row.name, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)
@@ -271,12 +306,13 @@ register(Task(
     fold_groups=True,
     line="Measure how sharp each photo is, and act on the blurry ones.",
     verb="Move aside",
-    unit="photographs",
+    unit="photos",
     undo="They are moved into a pile, not deleted. Clean up is the "
          "only tool that finally removes them, and it tells you how "
          "much came back.",
     reads=("library", "raw", "previews"),
     moves_to=("library",),
+    within=True,
     title="Find blurry",
     parent="cull",
     tab="Find blurry",
@@ -286,6 +322,7 @@ register(Task(
     order=45,
     options=[
         Folder("folder", "Folder to check", setting="library",
+               only_when="do=tag",
                help="The folder to measure, a shoot or the whole library. "
                     "Every JPEG in it is measured. A RAW file follows its "
                     "JPEG when photos are moved to _Culled."),
@@ -306,13 +343,14 @@ register(Task(
                     "This keeps a dark shoot from being flagged as a whole. "
                     "0 to 100, default 35. 0 turns this off. The folder "
                     "needs at least five measured photos."),
-        Option("word", "Tag to write", default="blurry",
+        Option("word", "Tag to write", default="blurry", blank_ok=True,
                group="Thresholds",
+               only_when="do=tag",
                help="The tag written on each blurry photo when 'Tag them' is "
-                    "chosen. Default blurry."),
+                    "chosen. Default blurry. Blank reports without writing."),
         Flag("mirror", "Trees from Setup", default=True,
              group="Companion files", advanced=True,
-             help="On, the tree boxes below are ignored and the trees come "
+             help="On, the trees come "
                   "from Setup, so files land where every other tool puts "
                   "them. Off, the folders you type below are used for this "
                   "run only. Turning this off does not stop RAW files or "

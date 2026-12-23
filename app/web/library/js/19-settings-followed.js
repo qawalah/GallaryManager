@@ -78,7 +78,7 @@ function followSettings(was, wasRoots){
       && typeof shellOn === "function" && shellOn()){
     /* A different library is a different answer to everything Photos holds.
        Standing in one of the old library's folders is standing nowhere. */
-    WHERE = "";
+    WHERE = ""; FILTER = {}; ALBUM = "";
     forgetIndexAnswers();
     redrawLibraryScreen();
   }
@@ -97,8 +97,9 @@ function forgetIndexAnswers(){
 
 function redrawLibraryScreen(){
   if (SCREEN === "home") drawHomeScreen();
-  else if (SCREEN === "photos") loadShots(true);
+  else if (SCREEN === "photos") gridCatchUp();
   else if (SCREEN === "albums") drawAlbums();
   else if (SCREEN === "places") drawPlaces();
+  else if (SCREEN === "people") drawPeople();
   drawRail();
 }

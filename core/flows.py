@@ -42,10 +42,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from dataclasses import dataclass, field, asdict
 
+from . import store
 from .store import store_path
 
 FILE = "flows.json"
@@ -112,9 +114,22 @@ def _path() -> str:
         return ""
 
 
+def _minutes(given) -> int:
+    """Whole minutes, at least one. A wrong value is the usual fifteen: this is
+    read as the app starts, and one bad character stopped it starting."""
+    try:
+        return max(1, int(float(given or 15)))
+    except (TypeError, ValueError, OverflowError):
+        return 15
+
+
+def _listed(given) -> list:
+    return given if isinstance(given, list) else []
+
+
 def _as_flow(raw: dict) -> Flow:
     steps = []
-    for s in (raw.get("steps") or []):
+    for s in _listed(raw.get("steps")):
         if not isinstance(s, dict):
             continue
         steps.append(Step(
@@ -123,21 +138,22 @@ def _as_flow(raw: dict) -> Flow:
             on=bool(s.get("on", True)),
             do=str(s.get("do") or "run"),
             watch=str(s.get("watch") or ""),
-            opts=dict(s.get("opts") or {})))
+            opts=dict(s["opts"]) if isinstance(s.get("opts"), dict) else {}))
     return Flow(
         id=str(raw.get("id") or ""),
         name=str(raw.get("name") or "Flow"),
         on=bool(raw.get("on", False)),
-        every=max(1, int(raw.get("every") or 15)),
+        every=_minutes(raw.get("every")),
         deep=bool(raw.get("deep", True)),
         fired_by=str(raw.get("fired_by") or BY_APP),
-        exclude=[str(x).strip() for x in (raw.get("exclude") or [])
+        exclude=[str(x).strip() for x in _listed(raw.get("exclude"))
                  if str(x).strip()],
         steps=steps)
 
 
 def read() -> list:
-    """Every flow. Never raises, and never empty - see `_first_time`."""
+    """Every flow. Never raises. Before any was saved it is `_first_time`; an
+    empty list somebody saved stays empty."""
     where = _path()
     stored = None
     if where and os.path.isfile(where):
@@ -148,9 +164,23 @@ def read() -> list:
                 stored = got.get("flows")
         except (OSError, ValueError):
             stored = None
-    if not isinstance(stored, list) or not stored:
+    if not isinstance(stored, list):
         return _first_time()
     return [_as_flow(f) for f in stored if isinstance(f, dict)]
+
+
+def damaged() -> bool:
+    """Is there a flows file this version cannot read? A newer one counts."""
+    where = _path()
+    if not where or not os.path.isfile(where):
+        return False
+    try:
+        with open(where, "r", encoding="utf-8") as fh:
+            got = json.load(fh)
+        return not (isinstance(got, dict) and got.get("v") == VERSION
+                    and isinstance(got.get("flows"), list))
+    except (OSError, ValueError):
+        return True
 
 
 def write(flows: list) -> bool:
@@ -159,14 +189,72 @@ def write(flows: list) -> bool:
     if not where:
         return False
     try:
-        tmp = where + ".part"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"v": VERSION, "at": time.time(),
-                       "flows": [asdict(f) for f in flows]}, fh, indent=1)
-        os.replace(tmp, where)
+        with store.locked(where):
+            if damaged():
+                store.put_aside(where)       # not ours to write over
+            store.write_text(where, json.dumps(
+                {"v": VERSION, "at": time.time(),
+                 "flows": [asdict(f) for f in flows]}, indent=1))
         return True
     except OSError:
         return False
+
+
+def moved_house(trees: dict) -> int:
+    """Setup's folders have changed: a step that names the old one follows.
+
+    `trees` is {tree: (what it was, what it is)}. A ready-made flow has the
+    folders of the day it was added written into its steps, and went on sorting
+    the old Inbox into the old library."""
+    new = {os.path.normpath(str(was)): str(now) for was, now in trees.values()
+           if str(was or "").strip() and str(now or "").strip() and was != now}
+    if not new:
+        return 0
+    flows, n = read(), 0
+    for flow in flows:
+        for step in flow.steps:
+            for name, value in (step.opts or {}).items():
+                if not isinstance(value, str) or not value.strip():
+                    continue
+                lines = [new.get(os.path.normpath(line.strip()), line)
+                         for line in value.splitlines()]
+                if lines != value.splitlines():
+                    step.opts[name] = "\n".join(lines)
+                    n += 1
+    if n:
+        write(flows)
+    return n
+
+
+def stamp() -> str:
+    """Which version of the flows file this is, so two tabs cannot save over
+    each other without either being told."""
+    try:
+        st = os.stat(_path())
+    except OSError:
+        return "none"
+    return f"{st.st_mtime_ns}-{st.st_ino}-{st.st_size}"
+
+
+FIRED = "flows-fired.json"
+
+
+def fired() -> dict:
+    """{flow id: when the app last started it}, kept over a restart: a weekly
+    flow used to run half a minute after every one."""
+    try:
+        with open(store_path(FIRED), encoding="utf-8") as fh:
+            got = json.load(fh)
+        return {str(k): float(v) for k, v in got.items()}
+    except Exception:                                  # noqa: BLE001
+        return {}
+
+
+def note_fired(seen: dict) -> None:
+    try:
+        store.write_text(store_path(FIRED), json.dumps(seen))
+    except Exception:                                  # noqa: BLE001
+        pass
 
 
 def get(flow_id: str, flows: list | None = None) -> Flow | None:
@@ -235,6 +323,34 @@ FIRST = [
 ]
 
 
+# Flows ready to be added: what each is for in a sentence, the Setup trees it
+# needs, and its steps. `opts` names a Setup key, turned into its folder when
+# the flow is added. All arrive switched off, and are saved like any other.
+RECIPES = [
+    {"key": "inbox", "name": "Sort new photos from the Inbox", "every": 15,
+     "line": "When photos arrive in the Inbox, moves them into year and month "
+             "folders in the library.",
+     "needs": ("library", "inbox"),
+     "steps": [{"task": "bydate", "do": "run", "watch": "inbox",
+                "opts": {"folder": "inbox", "into": "library"}}]},
+    {"key": "duplicates", "name": "Look for duplicates", "every": 1440,
+     "line": "Once a day, if the library changed, says how many photos you "
+             "have twice. It moves nothing.",
+     "needs": ("library",),
+     "steps": [{"task": "duplicates", "do": "report"}]},
+    {"key": "previews", "name": "Make previews of new photos", "every": 30,
+     "line": "When photos are added to the library, makes the smaller copies "
+             "a tablet is synced with.",
+     "needs": ("library", "previews"),
+     "steps": [{"task": "previews", "do": "run"}]},
+    {"key": DEVELOPING, "name": "Developing loop", "every": 15,
+     "line": "For rating on a tablet and editing in Lightroom: brings stars "
+             "home, sends the best to be edited, files what comes back.",
+     "needs": ("library", "previews", "develop", "inbox"),
+     "steps": FIRST},
+]
+
+
 def _first_time() -> list:
     """The developing loop, carried over from whatever the old settings said.
 
@@ -258,7 +374,7 @@ def _first_time() -> list:
             do=str(saved[f"auto_{key}_do"] or one["do"])))
     return [Flow(id=DEVELOPING, name="Developing loop",
                  on=bool(saved["auto_on"]),
-                 every=int(saved["auto_every"] or 15),
+                 every=_minutes(saved["auto_every"]),
                  deep=bool(saved["auto_deep"]),
                  fired_by=BY_APP, steps=steps)]
 
@@ -290,7 +406,8 @@ def watched_key(task, step=None) -> str:
     written, top to bottom in the order the work happens - so it is stated here,
     shown in the editor as "watches: the previews tree", and overridable. A task
     whose first folder names no Setup tree simply has no default, and the editor
-    asks rather than guessing.
+    asks rather than guessing. A box that takes several folders counts too: Sort
+    into folders and Tag photos have one, and a flow with either never ran.
     """
     if step is not None and step.watch:
         return step.watch
@@ -298,10 +415,39 @@ def watched_key(task, step=None) -> str:
         return ""
     if getattr(task, "watches", ""):
         return task.watches
-    for o in task.options:
-        if getattr(o, "kind", "") == "folder" and not getattr(o, "many", False):
-            return o.setting or ""
-    return ""
+    first = first_folder(task)
+    return (first.setting or "") if first is not None else ""
+
+
+def first_folder(task):
+    """The option a task works from: its first folder box, or None."""
+    for o in getattr(task, "options", None) or []:
+        if getattr(o, "kind", "") in ("folder", "folders"):
+            return o
+    return None
+
+
+def watched(task, step=None, saved=None) -> tuple:
+    """(the folders this step watches, what to call them).
+
+    A tree chosen on the step wins. Then the folders typed into the step, since
+    a step that sorts the inbox has no business waking up for the library. Then
+    the Setup tree. Nothing at all is an empty list and an empty name.
+    """
+    from . import settings as S
+    saved = S.load() if saved is None else saved
+    first = first_folder(task)
+    said = step is not None and step.watch or getattr(task, "watches", "")
+    if step is not None and not said and first is not None:
+        own = first.chosen((step.opts or {}).get(first.name))
+        if own:
+            return own, ", ".join(re.split(r"[\\/]", p.rstrip("/\\"))[-1] or p
+                                  for p in own)
+    key = watched_key(task, step)
+    if not key:
+        return [], ""
+    path = str(saved[key] or "").strip()
+    return ([path] if path else []), TREE_NAMES.get(key, key)
 
 
 def options_for(task, step, saved=None) -> dict:
@@ -407,9 +553,11 @@ def trouble(flow: Flow, saved=None, tasks=None) -> list:
     where = {key: str(saved[key] or "").strip() for key, _label in TREES}
 
     for step, task in known:
+        if getattr(task, "within", False):
+            continue
         for lands in list(task.copies_to) + list(task.moves_to):
             for other, other_task in known:
-                if other is step:
+                if other is step or getattr(other_task, "within", False):
                     continue
                 for taken in other_task.moves_to:
                     if not other_task.reads:

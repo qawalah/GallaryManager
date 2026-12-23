@@ -29,6 +29,7 @@ import os
 import threading
 import time
 from collections import OrderedDict
+from dataclasses import dataclass
 
 # How close two photographs must be to be one pin on the map, in degrees, at
 # each zoom. Rounded rather than clustered properly on purpose: a real
@@ -41,7 +42,13 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December")
 
 
+# How `catalogue.key_of` files a photo with no date of its own.
+from .catalogue import UNDATED                             # noqa: E402
+
+
 def _month_label(key: str) -> str:
+    if key == UNDATED:
+        return "No date"
     try:
         year, month = key.split("-")
         return f"{MONTHS[int(month) - 1]} {year}"
@@ -85,6 +92,17 @@ def is_hidden(path: str, folders=None) -> bool:
     return False
 
 
+@dataclass(frozen=True)
+class Both:
+    """Two searches a photo must answer to: an album, and what narrows it.
+
+    Not one search made of the two, because they can ask the same thing twice:
+    the album "tag: travel" narrowed to the tag Sara wants both.
+    """
+    first: object
+    second: object
+
+
 def matching(cat, ask=None, kinds_default: bool = True, show_all: bool = False) -> list:
     """(sort key, path) for everything that matches, newest first.
 
@@ -93,6 +111,10 @@ def matching(cat, ask=None, kinds_default: bool = True, show_all: bool = False) 
     grid, and a timeline showing both shows everything twice.
     """
     from . import find
+    if isinstance(ask, Both):
+        also = {path for _k, path in matching(cat, ask.second, kinds_default, show_all)}
+        return [row for row in matching(cat, ask.first, kinds_default, show_all)
+                if row[1] in also]
     rows = cat.rows()
     hide = [] if show_all else hidden_folders()
     if ask is None:
@@ -111,7 +133,9 @@ def matching(cat, ask=None, kinds_default: bool = True, show_all: bool = False) 
     # A search by town or country needs each photograph's coordinates turned
     # into a name. `cat.hit` cannot do it - the index holds numbers - so it is
     # done here, once per coordinate, and ONLY when the question was asked.
-    namer = place_namer() if (ask.country or ask.city) else None
+    by_place = ask.country or ask.city
+    namer = place_namer() if (by_place or ask.text) else None
+    words = find.Words(ask)
     out = []
     for key, path in rows:
         e = cat.entry(path)
@@ -124,14 +148,15 @@ def matching(cat, ask=None, kinds_default: bool = True, show_all: bool = False) 
         # The row answers first, and it is only ever allowed to say no - see
         # `find.cannot_match`. On a typical filter most photographs are ruled
         # out here, and those never become an object at all.
-        if find.cannot_match(e, path, ask):
+        if find.cannot_match(e, path, ask, words):
             continue
         hit = cat.hit(path)
         if hit is None:
             continue
-        if namer is not None and hit.located:
+        if namer is not None and hit.located and (
+                by_place or words.missing(path, hit.camera, hit.lens, hit.tags)):
             hit.place = namer(hit.lat, hit.lon)
-        ok, _unknown = find.matches(hit, ask)
+        ok, _unknown = find.matches(hit, ask, words)
         if ok:
             out.append((key, path))
     return out
@@ -375,6 +400,9 @@ def timeline(cat, ask=None, offset: int = 0, limit: int = 240,
     return {
         "items": items,
         "total": len(rows),
+        # Everything the grid would hold with no filter, so a narrowed one can
+        # say it is.
+        "whole": len(rows) if ask is None else len(_grouped(cat, None, by)[0]),
         "offset": offset,
         "by": by,
         # A grid quietly smaller than the library is how "where did those go"
@@ -895,6 +923,9 @@ def inside(cat, where: str = "", ask=None, offset: int = 0, limit: int = 240,
                 walked = os.path.join(walked, bit)
                 crumbs.append({"path": walked, "name": bit})
 
+    if deep:                             # under a heading for each folder
+        mine.sort(key=lambda kp: (os.path.normcase(os.path.dirname(kp[1])),
+                                  _flip(kp[0])))
     page = mine[max(0, offset):max(0, offset) + max(1, limit)]
     items = []
     for key, path in page:
@@ -912,6 +943,63 @@ def inside(cat, where: str = "", ask=None, offset: int = 0, limit: int = 240,
         "items": items, "total": len(mine), "offset": offset, "deep": bool(deep),
         "hidden": hidden_folders(), "state": cat.state(),
     }
+
+
+# Read again at most this often. The viewer asks on every photo it opens, and
+# the index changes with every star, so "until something changes" is not a rest.
+TAGS_KEPT = 60.0
+WAITING_KEPT = 15.0
+_USED: dict = {"cat": None, "at": 0.0, "tags": []}
+_WAITING: dict = {"key": None, "at": 0.0, "got": {}}
+
+
+def used_tags(cat, most: int = 60) -> list:
+    """The library's own tags, most used first. For the viewer's tag list."""
+    now = time.monotonic()
+    if _USED["cat"] == id(cat) and _USED["tags"] and now - _USED["at"] < TAGS_KEPT:
+        return list(_USED["tags"])
+    seen: dict = {}
+    for _key, path in cat.rows():
+        e = cat.entry(path)
+        if e is None or e[1] == "raw":
+            continue
+        for word in e[11] or ():
+            low = str(word).strip().lower()
+            if low:
+                one = seen.setdefault(low, [0, str(word).strip()])
+                one[0] += 1
+    out = [w for _n, w in sorted(seen.values(), key=lambda x: (-x[0], x[1].lower()))]
+    _USED.update(cat=id(cat), at=now, tags=out[:most])
+    return list(out[:most])
+
+
+def forget_waiting() -> None:
+    """Something arrived in the Inbox or was filed: count again."""
+    _WAITING["key"] = None
+
+
+def waiting() -> dict:
+    """How many photos sit in the Inbox, outside the library, not filed yet.
+
+    Counted from the folder itself, because the index holds only the library.
+    Names alone, no file is opened."""
+    from . import settings as S
+    from . import walk
+    from .photo import is_picture, kind
+    saved = S.load()
+    inbox = str(saved["inbox"] or "").strip()
+    library = str(saved["library"] or "").strip()
+    if not inbox or not library or not os.path.isdir(inbox):
+        return {"folder": "", "name": "", "photos": 0, "library": library}
+    now = time.monotonic()
+    if _WAITING["key"] == inbox and now - _WAITING["at"] < WAITING_KEPT:
+        return dict(_WAITING["got"])
+    n = sum(1 for p in walk.walk(inbox).files
+            if is_picture(p) or kind(p) == "video")
+    got = {"folder": inbox, "name": os.path.basename(inbox.rstrip("/\\")) or inbox,
+           "photos": n, "library": library}
+    _WAITING.update(key=inbox, at=now, got=got)
+    return dict(got)
 
 
 def choices(cat, most: int = 200) -> dict:
@@ -940,10 +1028,14 @@ def choices(cat, most: int = 200) -> dict:
     # getting nothing back tells you nothing about whether the name was wrong,
     # the photographs have no location, or no place table was ever imported.
     namer = place_namer()
+    # Counted as the grid they open will be: without the folders left out of it.
+    hide = hidden_folders()
+    located = 0
     for _key, path in cat.rows():
         e = cat.entry(path)
-        if e is None:
+        if e is None or is_hidden(path, hide):
             continue
+        located += e[12] is not None
         kinds[e[1]] = kinds.get(e[1], 0) + 1
         if e[1] == "raw":
             continue
@@ -990,8 +1082,7 @@ def choices(cat, most: int = 200) -> dict:
         # Said out loud, because "no towns offered" has two very different
         # causes and the screen has to be able to tell them apart.
         "places": {"table": place_table() is not None,
-                   "located": sum(1 for _k, p in cat.rows()
-                                  if (cat.entry(p) or [None] * 13)[12] is not None)},
+                   "located": located},
         "state": cat.state(),
     }
 
@@ -1018,9 +1109,11 @@ def clusters(cat, zoom: int = 4, limit: int = 400) -> dict:
 def _clusters(cat, zoom: int, limit: int) -> dict:
     step = GRIDS.get(int(zoom), 1.0)
     cells: dict = {}
+    hide = hidden_folders()
     for _key, path in cat.rows():
         e = cat.entry(path)
-        if e is None or e[12] is None:
+        # The grid a pin opens has no RAW files and no left out folders in it.
+        if e is None or e[12] is None or e[1] == "raw" or is_hidden(path, hide):
             continue
         cell = (round(e[12] / step), round(e[13] / step))
         got = cells.get(cell)
@@ -1039,14 +1132,63 @@ def _clusters(cat, zoom: int, limit: int) -> dict:
     for one in out:
         one["lat"] = round(one["lat"], 6)
         one["lon"] = round(one["lon"], 6)
-    return {"pins": out, "located": sum(c["count"] for c in cells.values())}
+    located = sum(c["count"] for c in cells.values())
+    _within(cat, out)                # from here a count is what a press opens
+    return {"pins": out, "located": located}
+
+
+# What a press on a pin or a card opens: everything this close to it.
+NEAR_KM = 25
+
+
+def _within(cat, spots: list) -> None:
+    """Put on each spot how many photos its press will show.
+
+    A pin counted its own square of a grid and opened a circle, so 45 on the
+    card was 57 on the screen. The same distance, over the same photos.
+    """
+    from .places import distance_km
+    from math import cos, radians
+    box: dict = {}
+    hide = hidden_folders()
+    for _key, path in cat.rows():
+        e = cat.entry(path)
+        if e is None or e[12] is None or e[1] == "raw" or is_hidden(path, hide):
+            continue
+        here = box.setdefault((int(e[12] // 1), int(e[13] // 1)), {})
+        spot = (e[12], e[13])
+        here[spot] = here.get(spot, 0) + 1
+    for one in spots:
+        lat, lon = one["lat"], one["lon"]
+        tall = NEAR_KM / 110.0
+        wide = min(180.0, tall / max(0.02, cos(radians(lat))))
+        n = 0
+        for a in range(int((lat - tall) // 1), int((lat + tall) // 1) + 1):
+            for b in range(int((lon - wide) // 1), int((lon + wide) // 1) + 1):
+                around = (b + 180) % 360 - 180
+                for (y, x), many in box.get((a, around), {}).items():
+                    if distance_km(lat, lon, y, x) <= NEAR_KM:
+                        n += many
+        one["count"] = n
+
+
+def _folder_name(path: str, roots) -> str:
+    """The folder a photo is in, as a name for where it was taken, or "".
+
+    2024/01 is a date and not a place, and the library itself is neither."""
+    folder = os.path.dirname(path)
+    if any(os.path.normcase(os.path.abspath(str(r))) ==
+           os.path.normcase(os.path.abspath(folder)) for r in roots or []):
+        return ""
+    name = os.path.basename(folder)
+    return name if any(c.isalpha() for c in name) else ""
 
 
 def named_places(cat, most: int = 40) -> list:
     """The biggest clusters, with a town and a country where one can be found.
 
-    Falls back to the coordinates themselves, which is honest: a place table
-    that has not been imported is a thing to say, not a reason to show nothing.
+    Without a place table each is named after the folder its newest photo is
+    in, and `named` says it is not a town, so the page can offer the table.
     """
     from . import places as P
     from .store import store_path
@@ -1065,7 +1207,11 @@ def named_places(cat, most: int = 40) -> list:
                 name = ", ".join(x for x in (found.city, found.country) if x)
             except Exception:                              # noqa: BLE001
                 name = ""
-        out.append({"name": name or f"{one['lat']:.3f}, {one['lon']:.3f}",
+        at = f"{one['lat']:.3f}, {one['lon']:.3f}"
+        # A town when there is a table to ask, or the folder its photos are in,
+        # which somebody named. A pair of numbers only when neither says.
+        out.append({"name": name or _folder_name(one["cover"], cat.roots) or at,
+                    "at": at,
                     "lat": one["lat"], "lon": one["lon"],
                     "count": one["count"], "cover": one["cover"],
                     "named": bool(name)})
@@ -1175,6 +1321,8 @@ def albums(cat, show_all: bool = False) -> list:
     # ones, the ones you made and the ones made out of your tags all answer to
     # the same button. An album is a question; putting it away is declining to
     # ask it, and the question is still there to be asked again.
+    for one in out:
+        one["ask"] = _find._clean(album_ask(one["key"]))     # for Search
     away = hidden_albums()
     if away and not show_all:
         out = [a for a in out if a["key"] not in away]
@@ -1233,7 +1381,48 @@ def album_ask(key: str):
         for name, ask in find.saved():
             if name == key[5:]:
                 return find.from_dict(ask)
-    return find.Ask()
+        raise find.Refused("This album is not kept any more.")
+    if key.startswith("run:"):
+        return find.Ask(paths=_moved_by(key[4:]))
+    raise find.Refused("There is no album of that name.")
+
+
+def _moved_by(no: str) -> frozenset:
+    """Where one run put its files: what See the photos shows after it."""
+    from . import runlog
+    run = runlog.by_no(int(no)) if no.isdigit() else None
+    if run is None:
+        from . import find
+        raise find.Refused("That run is not in History any more.")
+    return frozenset(str(m[1]) for m in run.get("moves") or () if len(m) == 2)
+
+
+NAMED = {"favourites": "Favourites", "develop": "To develop",
+         "videos": "Videos", "unrated": "Not rated",
+         "nolocation": "No location", "brackets": "Brackets"}
+
+
+def album_named(key: str) -> dict:
+    """An album's title and search, for a page that never drew the list."""
+    from . import find
+    kind_, _colon, rest = key.partition(":")
+    return {"title": NAMED.get(key) or (f"Run #{rest}" if kind_ == "run" else rest),
+            "ask": find._clean(album_ask(key))}
+
+
+def within_album(key: str, ask=None):
+    """An album's search, narrowed by another when there is one."""
+    from dataclasses import replace
+    from . import find
+    album = album_ask(key)
+    if ask is None or ask == find.Ask():
+        return album
+    # RAWs are left out unless asked for, and one of the two asking is enough.
+    if album.kinds and not ask.kinds:
+        ask = replace(ask, kinds=album.kinds)
+    elif ask.kinds and not album.kinds:
+        album = replace(album, kinds=ask.kinds)
+    return Both(album, ask)
 
 
 # ---------------------------------------------------------------- the people
@@ -1270,9 +1459,10 @@ def tag_counts(cat) -> list:
     """
     counts: dict = {}
     covers: dict = {}
+    hide = hidden_folders()
     for key, path in cat.rows():
         e = cat.entry(path)
-        if e is None:
+        if e is None or e[1] == "raw" or is_hidden(path, hide):
             continue
         for word in (e[11] or []):
             word = str(word).strip()

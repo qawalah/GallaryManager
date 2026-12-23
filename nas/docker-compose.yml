@@ -1,4 +1,9 @@
-# Photo Manager on the Synology.
+# Gallery Manager on the Synology, run from a copied code folder.
+#
+# For a new install use ../docker-compose.yml instead: one line to edit, and
+# the phone app can find it. With the port mapping below it cannot ("Find on
+# this network" is a broadcast, which Docker does not pass on), so on the phone
+# type the address.
 #
 # Paste this into Container Manager > Project > Create. Nothing is built: the
 # image is stock Python, the app is the mounted folder, so updating it later is

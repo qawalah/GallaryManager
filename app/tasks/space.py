@@ -96,8 +96,12 @@ def plan(opts, progress=None) -> Plan:
 
     # -------------------------------------------------- where the space is
     rows = []
+    own: set = set()              # rows for the loose files of a folder of folders
     for state in found.order():
         if state.path == library:
+            if state.children and state.weight():
+                rows.append((state, state, state.weight()))
+                own.add(state.path)
             continue
         here = _depth_of(state, library)
         if here > depth:
@@ -109,6 +113,9 @@ def plan(opts, progress=None) -> Plan:
         # the line would then count its children twice, so only the deepest
         # level asked for is listed, plus any shallower folder that is a leaf.
         if here < depth and state.children:
+            if state.weight():
+                rows.append((state, state, state.weight()))
+                own.add(state.path)
             continue
         rows.append((state, rolled[state.path], total))
 
@@ -128,7 +135,9 @@ def plan(opts, progress=None) -> Plan:
                     "and whatever was moved aside from it. Biggest first."})
     for state, totals, total in rows[:most]:
         p.rows.append(Row(
-            what="folder", name=state.rel or state.name, source=state.path,
+            what="folder", name=(state.rel or state.name)
+            + (" (files not in a subfolder)" if state.path in own else ""),
+            source=state.path,
             size=total,
             detail=f"{human(total)} in {state.rel or state.name}",
             cells=[f"{totals.photos:,}" if totals.photos else "-",
@@ -150,8 +159,15 @@ def plan(opts, progress=None) -> Plan:
         "duplicates": "Copies this app moved out of the way. The one it kept "
                       "is still in the library.",
         "nolocation": "Originals kept before a location was written over them.",
+        "beforeretime": "Originals kept before their time was corrected.",
     }
-    for pile in cleanup.piles_under(library, list(WHY)):
+    aside = 0
+    from core.paths import without_nested
+    for pile in [one for root in without_nested(
+                     [library] + [r for r in (raw_root, video_root)
+                                  if r and os.path.isdir(r)])
+                 for one in cleanup.piles_under(root, list(WHY))]:
+        aside += pile.bytes
         if pile.bytes:
             back.append((f"{os.path.basename(pile.path)} in "
                          f"{os.path.basename(os.path.dirname(pile.path)) or library}",
@@ -187,14 +203,15 @@ def plan(opts, progress=None) -> Plan:
                    bar(size, freeable)],
             group="back", data={"path": where}))
 
-    total = whole.weight()
+    # Every pile in every tree, not only the _Culled in the library.
+    total = whole.weight() - whole.culled_bytes + aside
     p.stats = [
         ("Everything, all trees", human(total)),
         ("The library itself", human(whole.bytes)),
         ("RAWs", human(whole.raw_bytes)),
         ("Previews", human(whole.preview_bytes)),
         ("Video", human(whole.video_bytes)),
-        ("Moved aside", human(whole.culled_bytes)),
+        ("Moved aside", human(aside)),
         ("Could be freed", human(freeable)),
         ("Photos", f"{whole.photos:,}"),
     ]

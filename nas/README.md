@@ -1,7 +1,75 @@
 # Running it on the NAS
 
-Nothing is built. The image is stock Python, the app is a folder you copy, so
-**updating later is: copy the files, hit Restart.**
+Four steps. **One line to edit, one folder to choose; everything else is
+optional.**
+
+| | What | Where |
+|---|---|---|
+| **Required** | Your home folder's path | one line in the compose file |
+| **Required** | The folder your photos are in | the page, on first open |
+| Recommended | A password | the page, on first open |
+| Optional | The phone app | the page, on first open |
+| Optional | Port, time zone | the compose file; both already have a value |
+| Optional | Everything else in Setup | later, or never |
+
+## 1. Make a folder
+
+In File Station, inside your `docker` share:
+
+    docker/photo-manager/data       <- leave it EMPTY, the app fills it
+
+## 2. Let the NAS download the image (once)
+
+The image is private. DevStore's `docs/nas-setup.md` signs the NAS in to
+`ghcr.io` and sets up Watchtower, which keeps the app up to date. If another
+DevStore app already runs on this NAS, that is done.
+
+## 3. Create the project
+
+**Container Manager** → **Project** → **Create**
+
+1. **Project name:** `photo-manager`
+2. **Path:** `docker/photo-manager`
+3. **Source:** Create docker-compose.yml, and paste in the
+   [docker-compose.yml](../docker-compose.yml) from the top of this repository
+4. Change `YOU` to your DSM user in the one line marked **REQUIRED**. To check
+   it: File Station → right-click your Photos folder → **Properties** →
+   **Location**. `/volume1/homes/YOU/Photos` means `/volume1/homes/YOU`.
+5. **Next** → **Next** → **Done**
+
+*"bind source path does not exist"* means that line does not match a real
+folder. Nothing was created; correct it and build again.
+
+## 4. Open it
+
+    http://<your-nas-ip>:8842
+
+It opens on **Get started**. Press the folder it suggests, or **Browse** to
+yours, and that is the whole setup. Set the password there too, and it tells
+you what to press on the phone.
+
+If DSM's firewall is on, allow port 8842 (TCP) for the page and 8845 (UDP) for
+**Find on this network** in the phone app.
+
+**Already installed with an older compose file?** It keeps working. To let the
+phone find the NAS by itself, paste the new file over the old one, put your own
+path back, keep your own line for `/config`, then Stop and Build.
+
+**Photos in more than one place?** Add the other folder as a second volume, at
+its own path, and write `ALLOWED_ROOTS` out in full with a `:` between the two
+paths. The three `*photos` and `&photos` words then go, and each path is typed
+where it is used.
+
+The rest of this page is reference: nothing below is needed to get going.
+
+---
+
+# Installing from a copy of the code instead
+
+The older way, for running code that has not been released. Nothing is built.
+The image is stock Python, the app is a folder you copy, so **updating later is:
+copy the files, hit Restart.** The phone cannot find a copy installed this way
+by itself: type the address in the phone app.
 
 ---
 
@@ -122,28 +190,23 @@ ownership of a real photo tree is not the app's business.
 
 It now downloads Python (a minute or two) and starts. The log ends with:
 
-    Photo Manager
-      open       http://localhost:8080
+    Gallery Manager
+      listening  port 8080 INSIDE the container
       folders    /volume1/homes/YOU
       settings   /config
 
 If it says `settings CANNOT BE SAVED`, the `config` volume path is wrong.
 
-## Step 6 - open it and fill in Setup
+## Step 6 - open it and choose your photos
 
     http://<your-nas-ip>:8842
 
-Go to **Setup** first, and use **Browse** rather than typing - it starts at your
-home folder and every folder inside it is one click away:
+It opens on **Get started**. Press the folder it suggests, or **Browse** to your
+own: it starts at your home folder. That is the only thing the app needs.
 
-    Library             /volume1/homes/YOU/Photos
-    RAW tree            /volume1/homes/YOU/Photos Raw
-    Previews tree       /volume1/homes/YOU/Photos Previews
-
-The exact names are whatever they are in File Station; Browse will show you. Not
-`N:\Photos` - that is your PC's drive letter, the container has never heard of
-it. Press **Show me what would happen**, then **Go ahead**. Every other feature
-now starts from those.
+The RAW tree and the previews tree are optional, under **Setup**, and named
+whatever they are in File Station. Not `N:\Photos` - that is your PC's drive
+letter, the container has never heard of it.
 
 The RAW and previews trees do not have to exist yet. They are created the first
 time something writes to them, and Setup says so rather than treating a missing
@@ -259,7 +322,9 @@ the container can actually see, so if your home folder is not in it, that is the
 answer.
 
 **"That is outside the folders this is allowed to touch."** `ALLOWED_ROOTS` and
-the volume must be the same path. The browser will still *show* you folders
+the volume must be the same path. Without `ALLOWED_ROOTS`, the limit is the
+folders chosen in Setup, plus any under **Setup ▸ Also allowed**. The same limit
+holds for flows and for a scheduled command. The browser will still *show* you folders
 outside it - looking is not touching - and marks them, but a task refuses them.
 
 **`sh: /app/nas/start.sh: No such file`.** Step 2 went one level too deep.
@@ -290,7 +355,8 @@ schedule. Photos → Settings → re-index, or wait.
 
 ## Which compose file?
 
-Two exist. Only one is read.
+For a new install, the one at the top of the repository (steps 1 to 4). This is
+about the older way, where two exist and only one is read.
 
     docker/Photo-Manager/docker-compose.yml            LIVE - Docker reads this
     docker/Photo-Manager/code/nas/docker-compose.yml   the template you paste from
@@ -355,7 +421,8 @@ Two settings in the compose file are worth knowing about behind a proxy:
   `photos.example.synology.me` is not: put it in `PM_HOSTS`, or set a
   password, which makes the check unnecessary.
 - **`PM_TRUSTED_PROXY`**: the proxy's address as the container sees it,
-  usually `172.17.0.1`. Without it every request seems to come from the proxy,
+  `127.0.0.1` with the compose file at the top of the repository and usually
+  `172.17.0.1` with `nas/docker-compose.yml`. Without it every request seems to come from the proxy,
   so eight wrong passwords from one phone lock out every phone for five
   minutes. With it the app reads `X-Forwarded-For` (and `X-Forwarded-Host`,
   for a proxy that rewrites the name) from that address only.

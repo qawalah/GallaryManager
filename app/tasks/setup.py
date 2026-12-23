@@ -25,6 +25,7 @@ import os
 from app.registry import (Choice, Flag, Folder, Folders, Number, Option, Plan,
                           Result, Row, Task, register)
 from core import brackets as B
+from core import flows as F
 from core import settings as S
 from core import walk
 
@@ -38,7 +39,7 @@ def _colours():
     return _l.defined()
 
 # The settings this tab owns, and the option each one is edited by.
-FIELDS = ["library", "raw", "previews", "video",
+FIELDS = ["library", "raw", "previews", "video", "also_allowed",
          "bracket_group", "bracket_gap", "bracket_min_set", "bracket_max_set",
          "bracket_probable",
          "preview_profile", "preview_long_edge", "preview_quality",
@@ -51,6 +52,39 @@ FIELDS = ["library", "raw", "previews", "video",
          "bracket_tag", "place_names", "exclude",
          "server_name", "discovery", "public_port",
          "key_info", "key_histogram", "quick_tags", "developer"]
+
+
+def _in_the_way(opts):
+    """Folders that cannot be what they are asked to be: (the settings, why)."""
+    from core.paths import under
+    from core.renames import trouble
+    got = {k: str(opts.get(k) or "").strip()
+           for k in ("library", "raw", "develop", "inbox", "filed_into")}
+
+    def inside(a, b):
+        """a is b, or is somewhere in it."""
+        if not got[a] or not got[b]:
+            return False
+        x, y = os.path.realpath(got[a]), os.path.realpath(got[b])
+        return x == y or under(x, y)
+
+    if inside("raw", "library"):
+        yield ("library", "raw"), (
+            "The RAW tree is inside the library, so every tool would find the "
+            "RAW files there again. Choose a folder beside the library.")
+    if inside("inbox", "develop") or inside("develop", "inbox"):
+        yield ("develop", "inbox"), (
+            "The export folder and the develop tree are the same place, or one "
+            "is inside the other. What is sent would be filed straight back. "
+            "Give them separate folders.")
+    if inside("inbox", "library"):
+        yield ("library", "inbox"), (
+            "The export folder is inside the library, so an export counts as a "
+            "photo of its own before it is filed. Choose a folder beside the "
+            "library.")
+    said = trouble(got["filed_into"]) if got["filed_into"] else ""
+    if said:
+        yield ("filed_into",), f"Subfolder name: {said}"
 
 
 def plan(opts) -> Plan:
@@ -76,10 +110,18 @@ def plan(opts) -> Plan:
                      "could ever qualify.")
         return p
 
+    for keys, why in _in_the_way(opts):
+        # One saved long ago is said and not refused, or nothing else on this
+        # page could be saved until it was put right.
+        if any(str(saved[k] or "") != str(opts.get(k) or "") for k in keys):
+            p.blocked = why
+            return p
+        p.notes.insert(0, why)
+
     changes = 0
     for name in FIELDS:
         was, now = saved[name], opts[name]
-        if str(was) != str(now):
+        if str(was) != str(now) and {str(was), str(now)} != {"", "0"}:
             changes += 1
             p.rows.append(Row(what="setting", name=name, source=str(was),
                               target=str(now),
@@ -122,27 +164,20 @@ def plan(opts) -> Plan:
     # everything else on a narrow screen. It belongs here: a restriction set by
     # whoever started the app is a fact you go LOOKING for, not one you read
     # four hundred times.
-    from app import server as _srv
-    fenced = list(getattr(_srv, "ALLOWED_ROOTS", []) or [])
-    # A PC program with no ALLOWED_ROOTS is fenced to the boxes on this tab,
-    # as they are about to be saved (app.server.fence).
-    from core import desktop as _desk
-    by_setup = not fenced and _desk.as_program()
+    # With no ALLOWED_ROOTS it is the boxes on this tab, as they are about to
+    # be saved.
+    from app import fence as _fence
+    fenced = list(_fence.ALLOWED_ROOTS)
 
     p.stats = [
         ("Settings changed", f"{changes:,}"),
         ("Folders this copy may touch",
          "   ".join(fenced) if fenced else
-         "the folders above, and Also allowed" if by_setup else
-         "anywhere on this machine"),
+         "the folders above, and Also allowed"),
         ("Bracket grouping", "on" if opts["bracket_group"] else "off"),
         ("Previews", f"{edge}px at quality {quality}"),
         ("Settings file", saved.path),
     ]
-    if not fenced and not by_setup:
-        p.notes.append("No folder restriction is set, so every path on this "
-                       "machine is reachable. Set ALLOWED_ROOTS where the app "
-                       "is started to fence it in.")
     # Who this app writes as, said where it will be seen.
     #
     # The one fault in this app that reports itself as nothing at all: every
@@ -183,7 +218,11 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.details.append(plan.blocked)
         return result
     try:
-        saved = S.save({k: plan.opts[k] for k in FIELDS if k in plan.opts})
+        from app.tasks import demo
+        before = S.load()
+        saved = S.save(demo.leaving({k: plan.opts[k] for k in FIELDS
+                                     if k in plan.opts}))
+        F.moved_house({k: (before[k], saved[k]) for k in F.TREE_NAMES})
         result.done = len(plan.rows)
         result.stats = [("Settings saved", f"{result.done:,}"),
                         ("Written to", saved.path)]
@@ -206,7 +245,7 @@ register(Task(
     order=90,
     options=[
         Folder("library", "Library", default="", must_exist=False,
-               setting="library", group="Trees",
+               setting="library", group="Trees", required=True,
                help="The top folder of your photos. Every other tree mirrors "
                     "its shape. No tool changes it unless you point that "
                     "tool at it."),
@@ -226,12 +265,12 @@ register(Task(
                help="The top folder for videos, shaped like the library. "
                     "Videos are large and many tools skip them, so keeping "
                     "them apart helps. Blank until you want it."),
-        # Only drawn on a PC (app.server.PC_ONLY_OPTIONS): there the trees above
-        # are the fence, and a file the app needs from elsewhere - a GeoNames
+        # Not drawn where ALLOWED_ROOTS is set (app.server.SETUP_FENCE_OPTIONS):
+        # without it the trees above are the fence, and a file the app needs from elsewhere - a GeoNames
         # download, an export folder - has to be let in by name.
         Folders("also_allowed", "Also allowed", default="",
                 setting="also_allowed", group="Trees",
-                help="Extra folders this PC may reach. The app reaches only "
+                help="Extra folders this app may reach. The app reaches only "
                      "the trees above and these, so nothing else on the disk "
                      "can be opened or downloaded from another device. Add a "
                      "folder here to use files from it: a GeoNames download, "
@@ -358,6 +397,7 @@ register(Task(
                     "shoot folder for camera files only."),
         Option("filed_into", "Subfolder name", default="Developed", kind="text",
                setting="filed_into", group="Tablet workflow",
+               only_when="filed_where=subfolder",
                help="The name of the subfolder, default Developed. A name, "
                     "not a path: it is made inside whichever shoot each "
                     "export belongs to. The name is also added to the "
@@ -396,13 +436,15 @@ register(Task(
                     "value cannot change it. Choose Custom to use the boxes."),
         Number("preview_long_edge", "Custom longest side (pixels)", default=2048,
                minimum=320, maximum=8000, setting="preview_long_edge",
-               group="Previews", advanced=True,
+               group="Previews",
+               only_when="preview_profile=custom",
                help="The longest side of a custom preview, in pixels. 320 to "
                     "8000, default 2048. Only used when Preview size is "
                     "Custom."),
         Number("preview_quality", "Custom JPEG quality", default=85,
                minimum=40, maximum=98, setting="preview_quality",
-               group="Previews", advanced=True,
+               group="Previews",
+               only_when="preview_profile=custom",
                help="The JPEG quality of a custom preview. 40 to 98, default "
                     "85. Only used when Preview size is Custom."),
         Number("thumb_keep", "Thumbnails kept", default=60000,

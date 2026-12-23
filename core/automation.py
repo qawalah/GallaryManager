@@ -46,7 +46,7 @@ import time
 
 from . import exclude
 from .paths import skip_folder
-from .store import store_path
+from .store import store_path, write_text
 
 FILE = "automation.json"
 
@@ -83,8 +83,7 @@ def write(state: dict) -> bool:
     if not where:
         return False
     try:
-        with open(where, "w", encoding="utf-8") as fh:
-            json.dump(state, fh, indent=1, sort_keys=True)
+        write_text(where, json.dumps(state, indent=1, sort_keys=True))
         return True
     except OSError:
         return False
@@ -177,6 +176,20 @@ def fingerprint(root: str, deep: bool = True) -> Look:
     return Look(mark=f"{files}:{folders}:{total}:{clocks}",
                 files=files, folders=folders, newest=newest,
                 seconds=time.time() - began)
+
+
+def look_at(folders, deep: bool = True) -> Look:
+    """One look at everything a step watches: usually one tree, sometimes the
+    several folders typed into it. All of them have to be there."""
+    looks = [fingerprint(f, deep=deep) for f in folders] or [Look(there=False)]
+    if len(looks) == 1:
+        return looks[0]
+    there = all(one.there for one in looks)
+    return Look(mark="|".join(one.mark for one in looks) if there else "",
+                files=sum(one.files for one in looks),
+                folders=sum(one.folders for one in looks),
+                newest=max(one.newest for one in looks),
+                seconds=sum(one.seconds for one in looks), there=there)
 
 
 def changed(key: str, look: Look, state: dict | None = None) -> bool:

@@ -1,4 +1,4 @@
-# Photo Manager Android client
+# Gallery Manager Android client
 
 The Photo Manager app for a phone, in three modes: **View** (browse, rate,
 colour, tag, cull), **Tools** (everything the server can do, drawn from
@@ -11,7 +11,7 @@ contract and the decisions not to undo.
 ## Build and test (from this folder)
 
 ```
-./gradlew assembleDebug testDebugUnitTest lintDebug   # 67 tests, lint 0 errors
+./gradlew assembleDebug testDebugUnitTest lintDebug   # 82 tests, lint 0 errors
 ./gradlew assembleDebug -Pemulator                    # adds x86_64, for an emulator
 PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest   # adds ScreensTest
 ```

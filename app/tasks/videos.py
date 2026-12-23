@@ -42,8 +42,8 @@ from app.registry import (Choice, Flag, Folder, Number, Plan, Result, Row, Task,
                           register)
 from core import moves
 from core import shoots, survey as SV, video, walk
-from core.paths import (mirror_anchor, ensure_folder, mirror, relative_under,
-                        safe_target, tidy_empty_folders, roots_of, under)
+from core.paths import (companions, mirror_anchor, ensure_folder, mirror, relative_under,
+                        tidy_empty_folders, roots_of, under)
 from core.photo import VIDEO_COMPANION_EXTS, is_video, kind
 from core.store import store_path
 
@@ -93,7 +93,8 @@ def companions_of(path: str, everything) -> list[str]:
         base, ext = os.path.splitext(other)
         if base == stem and ext.lower() in VIDEO_COMPANION_EXTS:
             out.append(other)
-    return out
+    # And its sidecar, which is where its stars and tags are.
+    return out + [side for side in companions(path) if side not in out]
 
 
 def shoot_windows(library: str, progress=None):
@@ -161,7 +162,7 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = refuse
         return p
     by_time = bool(opts.get("by_time", True))
-    near_hours = float(opts.get("near_hours") or shoots.NEAR_HOURS)
+    near_hours = shoots.hours_of(opts.get("near_hours"))
     shape = str(opts.get("shape") or "year_month")
     shift = int(opts.get("shift_minutes") or 0)
 
@@ -306,6 +307,7 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = (f"{len(p.errors)} folder(s) could not be read, so this is not "
                      f"all the video there is. Moving half of it leaves the two "
                      f"trees describing different libraries.")
+    moves.number(p.rows)
     return p
 
 
@@ -327,8 +329,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
     touched: set = set()
     total = len(plan.rows)
+    shots = moves.Shots(plan.rows)
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if shots.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
         status = "OK"
@@ -344,15 +347,18 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 progress(at, total, f"{name} - {_gb(done)} of {_gb(size)}")
 
         try:
+            shots.check(row)
             if not os.path.isfile(src):
                 raise FileNotFoundError("it is no longer there")
-            moves.shift(result, src, dst, on_bytes=copying, cancelled=cancelled)
+            moves.shift(result, src, shots.to(row), on_bytes=copying,
+                        cancelled=cancelled if src == shots.first else None)
             touched.add(os.path.dirname(src))
             result.done += 1
         except moves.Interrupted:
             result.cancelled = True
             break
         except Exception as exc:                    # noqa: BLE001
+            shots.stayed(row)
             status = result.blame(row.name, exc)
         if progress:
             progress(i, total, row.name, status)
@@ -364,10 +370,11 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Files moved", f"{result.done:,}"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
-    if not result.details:
-        result.details.append(
-            "The library is photos now. The video tree beside it has the same "
-            "shape, so a shoot's videos are in the folder that matches it.")
+    result.close(
+        "Each video is in the folder of the video tree that matches its photos."
+        if plan.task != "videos" else
+        "The library is photos now. The video tree beside it has the same "
+        "shape, so a shoot's videos are in the folder that matches it.")
     return result
 
 
@@ -376,7 +383,7 @@ register(Task(
     line="Move videos out of the library into a video tree with the "
          "same shape.",
     verb="Move",
-    unit="clips",
+    unit="videos",
     undo="The videos move into the video tree at the same position.",
     reads=('library',),
     moves_to=('video',),
@@ -391,7 +398,7 @@ register(Task(
                     "library. Only videos move. Every photo stays where it "
                     "is."),
         Flag("mirror", "Trees from Setup", default=True,
-             help="On, the tree boxes below are ignored and the trees come "
+             help="On, the trees come "
                   "from Setup, so files land where every other tool puts "
                   "them. Off, the folders you type below are used for this "
                   "run only. Turning this off does not stop videos moving."),
@@ -409,6 +416,7 @@ register(Task(
                   "by default."),
         Number("near_hours", "Shoot window (hours)", default=12, minimum=0,
                maximum=240, group="Destination",
+               only_when="by_time=true",
                help="How many hours after a shoot ended a video still "
                     "belongs to it. 0 to 240, default 12. A video taken "
                     "during the shoot always belongs to it. Use the same "

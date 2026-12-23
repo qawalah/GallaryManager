@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from urllib.parse import unquote_plus
 
 from .photo import sane_coordinate
 
@@ -49,24 +50,59 @@ def _pair(lat, lon, how) -> Pin | None:
     return Pin(True, lat, lon, how)
 
 
+_N = r"([+-]?\d{1,3}(?:\.\d+)?)"
+_END = r"(?=$|[&#/?,\s])"
+
 # Each rule is (what it means, the pattern). Order matters: the more specific
 # reading of a link is tried before the more general one.
 RULES = [
     ("the place the link points at",
      re.compile(r"!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)")),
+    ("the end of the directions",
+     re.compile(r"/dir/(?:[^/?]*/)*?" + _N + r"\s*,\s*" + _N
+                + r"(?=/(?:@|data=)|/?$|/?\?)")),
     ("the point after ?q= or &query=",
-     re.compile(r"[?&](?:q|query|daddr|saddr|destination)=(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)")),
+     re.compile(r"[?&](?:q|query|daddr|saddr|destination)=(?:loc:)?" + _N
+                + r"\s*,\s*" + _N + r"(?=$|[&#/?,(\s])")),
+    ("the marker on the map",
+     re.compile(r"[?&]mlat=" + _N + r"&mlon=" + _N + _END)),
     ("the point after ?ll= or &center=",
-     re.compile(r"[?&](?:ll|center|sll|cp)=(-?\d+\.\d+)[,~]\s*(-?\d+\.\d+)")),
+     re.compile(r"[?&](?:ll|coordinate|center|sll|cp)=" + _N + r"\s*[,~]\s*" + _N
+                + _END)),
+    ("the point searched for",
+     re.compile(r"/search/" + _N + r"\s*,\s*" + _N + _END)),
     ("where the map was centred",
-     re.compile(r"/@(-?\d+\.\d+),(-?\d+\.\d+)")),
+     re.compile(r"/@" + _N + "," + _N + _END)),
     ("the OpenStreetMap position",
-     re.compile(r"#map=\d+(?:\.\d+)?/(-?\d+\.\d+)/(-?\d+\.\d+)")),
+     re.compile(r"#map=\d+(?:\.\d+)?/" + _N + "/" + _N + r"(?=$|[&/])")),
     ("a geo: link",
-     re.compile(r"^geo:(-?\d+\.\d+),(-?\d+\.\d+)", re.I)),
+     re.compile(r"^geo:" + _N + "," + _N, re.I)),
     ("two numbers, read as latitude and longitude",
-     re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*[,;]\s*(-?\d+(?:\.\d+)?)\s*$")),
+     re.compile(r"^\s*" + _N + r"\s*[,;]\s*" + _N + r"\s*$")),
+    ("two numbers, read as latitude and longitude",
+     re.compile(r"^\s*([+-]?\d{1,3}\.\d+)\s+([+-]?\d{1,3}\.\d+)\s*$")),
 ]
+
+# "24\u00b028'04.2\"N 39\u00b036'39.6\"E", and "24.467\u00b0 N, 39.611\u00b0 E".
+_HALF = (r"(\d{1,3}(?:\.\d+)?)\s*\u00b0\s*(?:(\d{1,2}(?:\.\d+)?)\s*['\u2032\u2019]\s*)?"
+         r"(?:(\d{1,2}(?:\.\d+)?)\s*(?:[\"\u2033\u201d]|'')\s*)?")
+_DEGREES = re.compile(rf"^\s*{_HALF}([NS])\s*[,;]?\s*{_HALF}([EW])\s*$", re.I)
+
+
+_LETTERED = re.compile(r"^([NS])\s*(\d{1,2}(?:\.\d+)?)\s*[,;]?\s*"
+                       r"([EW])\s*(\d{1,3}(?:\.\d+)?)$", re.I)
+_COMMAS = re.compile(r"^([+-]?\d{1,2}),(\d{2,})\s*[;\s]\s*([+-]?\d{1,3}),(\d{2,})$")
+
+
+def _in_degrees(text: str) -> Pin | None:
+    m = _DEGREES.match(text)
+    if not m:
+        return None
+    g = m.groups()
+    lat, lon = (float(d) + float(mi or 0) / 60 + float(s or 0) / 3600
+                for d, mi, s in (g[0:3], g[4:7]))
+    return _pair(-lat if g[3] in "Ss" else lat, -lon if g[7] in "Ww" else lon,
+                 "degrees, read as latitude and longitude")
 
 
 def looks_shortened(text: str) -> bool:
@@ -80,8 +116,32 @@ def read(text: str) -> Pin:
     if not text:
         return Pin(why="Nothing was pasted.")
 
+    # A copied link has its comma written as %2C as often as not.
+    text = unquote_plus(text) if "%" in text or "/" in text else text
+    plain = _in_degrees(text) or None
+    if plain:
+        return plain
+    bare = text.replace("\u00b0", " ") if "/" not in text else text
+    if "/" not in bare and ":" not in bare:
+        # (24.467, 39.611), N24.467 E39.611, and a comma where a dot belongs.
+        bare = bare.strip("()[] ")
+        m = _LETTERED.match(bare)
+        if m:
+            south, lat, west, lon = m.groups()
+            return _pair(("-" if south in "sS" else "") + lat,
+                         ("-" if west in "wW" else "") + lon,
+                         "latitude and longitude") or Pin(why="No such place.")
+        m = _COMMAS.match(bare)
+        if m:
+            bare = f"{m[1]}.{m[2]}, {m[3]}.{m[4]}"
+    if re.search(r"//[^/]*yandex\.", bare):
+        # Yandex writes longitude first.
+        m = re.search(r"[?&](?:ll|pt)=" + _N + r"\s*,\s*" + _N, bare)
+        if m:
+            return _pair(m.group(2), m.group(1), "the point on Yandex Maps") or \
+                Pin(why="No such place.")
     for how, pattern in RULES:
-        m = pattern.search(text)
+        m = pattern.search(bare)
         if m:
             pin = _pair(m.group(1), m.group(2), how)
             if pin:

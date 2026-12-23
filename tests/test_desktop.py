@@ -10,6 +10,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import struct
@@ -73,7 +74,7 @@ class TheTrayMenu(unittest.TestCase):
             self.assertNotEqual(menu[-1].get("enabled"), False)
 
     def test_quit_says_when_something_is_still_running(self):
-        self.assertEqual(DK.tray_menu({})[-1]["label"], "Quit Photo Manager")
+        self.assertEqual(DK.tray_menu({})[-1]["label"], "Quit Gallery Manager")
         self.assertIn("2 running", DK.tray_menu({"busy": 2})[-1]["label"])
 
     def test_the_quick_settings_show_how_things_are_now(self):
@@ -213,17 +214,29 @@ class TheShortcuts(unittest.TestCase):
 
     def test_removing_takes_only_its_own_shortcuts(self):
         gone = DK.remove_shortcuts_script()
-        self.assertEqual(gone.count("Remove-Item"), 3)
+        self.assertEqual(gone.count("Remove-Item"), 6)
+        self.assertEqual(gone.count("'Gallery Manager.lnk'"), 3)
         self.assertEqual(gone.count("'Photo Manager.lnk'"), 3)
         self.assertNotIn("-Recurse", gone)
         only = DK.remove_shortcuts_script(places=("Startup",))
-        self.assertEqual(only.count("Remove-Item"), 1)
+        self.assertEqual(only.count("Remove-Item"), 2)
         self.assertIn("'Startup'", only)
+
+    def test_the_old_name_is_replaced_not_left_beside_the_new_one(self):
+        """It was called Photo Manager until 4.0.2. Two shortcuts would start
+        it twice, and an old one still means it starts with Windows."""
+        made = DK.shortcuts_script(self.PYW, self.LAUNCHER, self.ICON,
+                                   places=("Startup",))
+        self.assertLess(made.index("$s.Save()"), made.index("Remove-Item"))
+        self.assertIn("'Photo Manager.lnk'", made)
+        env = {"APPDATA": r"C:\Users\Ali\AppData\Roaming"}
+        old = DK.startup_link(env, DK.OLD_NAME)
+        self.assertTrue(DK.starts_with_windows(env, exists=lambda p: p == old))
 
     def test_whether_it_starts_with_windows_is_whether_the_shortcut_is_there(self):
         env = {"APPDATA": r"C:\Users\Ali\AppData\Roaming"}
         link = DK.startup_link(env)
-        self.assertTrue(link.endswith("Photo Manager.lnk"))
+        self.assertTrue(link.endswith("Gallery Manager.lnk"))
         self.assertIn("Startup", link)
         self.assertTrue(DK.starts_with_windows(env, exists=lambda p: p == link))
         self.assertFalse(DK.starts_with_windows(env, exists=lambda p: False))
@@ -465,6 +478,19 @@ class TheDiskBehindAPC(unittest.TestCase):
         here = mock.Mock(_who=lambda: "127.0.0.1")
         self.assertTrue(SRV.Handler._at_this_machine(here))
 
+    def test_a_server_with_no_screen_takes_its_first_folder_from_anywhere(self):
+        """Nobody sits at a container. After the first choice, a password."""
+        may = SRV.Handler._may_choose_fence
+        phone = mock.Mock(_at_this_machine=lambda: False)
+        self.assertFalse(may(phone), "a PC has somebody sitting at it")
+        os.environ.pop(DK.FLAG, None)
+        self.assertTrue(may(phone))
+        self.S.save({"library": self.lib})
+        self.assertFalse(may(phone))
+        from app import registry as R
+        self.assertIn("set a password", SRV.check_paths(
+            R.get("setup"), {"library": self.other}))
+
     def test_any_other_task_answers_to_the_fence(self):
         from app import registry as R
         self.S.save({"library": self.lib})
@@ -472,7 +498,7 @@ class TheDiskBehindAPC(unittest.TestCase):
                                choosing=True)
         self.assertIn("Also allowed", said or "")
 
-    def test_the_also_allowed_box_is_drawn_on_a_pc_and_not_on_the_nas(self):
+    def test_the_also_allowed_box_is_drawn_where_setup_is_the_limit(self):
         def boxes():
             with urllib.request.urlopen(self.base + "/api/tasks", timeout=20) as r:
                 tasks = json.loads(r.read())["tasks"]
@@ -483,13 +509,21 @@ class TheDiskBehindAPC(unittest.TestCase):
         self.assertIn("also_allowed", flat)
         self.assertIn("also_allowed", grouped)
         os.environ.pop(DK.FLAG, None)
-        flat, grouped = boxes()
+        self.assertIn("also_allowed", boxes()[0], "not only on a PC")
+        SRV.ALLOWED_ROOTS[:] = [os.path.realpath(self.lib)]
+        try:
+            flat, grouped = boxes()
+        finally:
+            SRV.ALLOWED_ROOTS[:] = []
         self.assertNotIn("also_allowed", flat)
         self.assertNotIn("also_allowed", grouped)
 
-    def test_the_nas_has_no_fence_but_its_own(self):
+    def test_a_server_is_limited_to_setup_too_until_it_says_otherwise(self):
+        """It used to be the whole machine: File explorer moved a system file."""
         os.environ.pop(DK.FLAG, None)
-        self.assertEqual(SRV.fence(), [])
+        self.S.save({"library": self.lib})
+        self.assertEqual(SRV.fence(), [os.path.realpath(self.lib)])
+        self.assertEqual(self.code(os.path.join(self.other, "a.jpg")), 403)
         SRV.ALLOWED_ROOTS[:] = [os.path.realpath(self.other)]
         try:
             os.environ[DK.FLAG] = "1"
@@ -527,6 +561,22 @@ class TheAppIcon(unittest.TestCase):
     def test_it_is_made_by_the_tool_that_makes_the_other_icons(self):
         tool = _read(os.path.join(HERE, "tools", "make_icon.py"))
         self.assertIn("PhotoManager.ico", tool)
+
+    def test_devstore_builds_with_the_same_icon(self):
+        with open(self.PATH, "rb") as ours, \
+                open(os.path.join(HERE, "icon.ico"), "rb") as devstore:
+            self.assertEqual(ours.read(), devstore.read())
+
+    def test_the_phone_wears_the_same_colours(self):
+        """The Android icon is a drawing of its own, so nothing else would
+        notice one of the two being changed alone."""
+        tool = _read(os.path.join(HERE, "tools", "make_icon.py"))
+        res = os.path.join(HERE, "android", "app", "src", "main", "res")
+        phone = (_read(os.path.join(res, "drawable", "ic_launcher_foreground.xml"))
+                 + _read(os.path.join(res, "values", "colors.xml")))
+        for name in ("PAPER", "NIGHT", "GREEN", "ORANGE"):
+            rgb = re.search(rf"^{name} = \((\d+), (\d+), (\d+)\)", tool, re.M)
+            self.assertIn("#%02X%02X%02X" % tuple(map(int, rgb.groups())), phone)
 
     def test_git_keeps_it_byte_for_byte(self):
         attrs = _read(os.path.join(HERE, ".gitattributes"))
@@ -646,7 +696,7 @@ class TheWindowsFolder(unittest.TestCase):
 
     def test_updating_pillow_from_the_app_is_on_the_roadmap(self):
         roadmap = _read(os.path.join(HERE, "docs", "ROADMAP.md"))
-        self.assertIn("Update Pillow from inside Photo Manager", roadmap)
+        self.assertIn("Update Pillow from inside Gallery Manager", roadmap)
 
     def test_password_storage_and_https_are_on_the_roadmap(self):
         roadmap = _read(os.path.join(HERE, "docs", "ROADMAP.md"))

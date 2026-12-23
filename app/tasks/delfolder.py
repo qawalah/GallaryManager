@@ -20,7 +20,7 @@ from __future__ import annotations
 import os
 import shutil
 
-from app.registry import Flag, Folder, Plan, Result, Row, Task, register
+from app.registry import Flag, Folder, Folders, Plan, Result, Row, Task, register
 from core import moves
 from core import cleanup as C
 from core import settings as S
@@ -46,6 +46,8 @@ def refusal(folder: str) -> str:
         return "it is the top of the disk"
     if C.RECYCLE in here.split(os.sep):
         return "it is inside the Recycle Bin already"
+    if os.path.isdir(os.path.join(here, C.RECYCLE)):
+        return "it holds the share's Recycle Bin"
     saved = S.load()
     for key in TREES:
         root = str(saved[key] or "").strip()
@@ -58,7 +60,11 @@ def _folders(opts) -> list:
     from core.paths import same_place
     chosen = [f for f in Folder("folder", "").chosen(opts.get("folder")) if f]
     keys = tuple(k for k, flag in KEYS if opts.get(flag))
-    got = same_place(chosen, keys) if keys else chosen
+    # A name that is not there names nothing in the other trees either: a typing
+    # mistake in the library still listed the RAW folder for deletion.
+    there = [f for f in chosen if os.path.isdir(f)]
+    got = (same_place(there, keys) if keys else there) + [
+        f for f in chosen if f not in there]
     # One inside another goes with its parent - listing it twice would move it
     # and then fail to find it.
     got = sorted(set(os.path.abspath(g) for g in got), key=len)
@@ -67,6 +73,13 @@ def _folders(opts) -> list:
         if not any(under(g, o) for o in out):
             out.append(g)
     return out
+
+
+def _skipped(folder: str, opts) -> str:
+    """A folder on a Skip these folders list that this one is, or holds."""
+    from core import exclude
+    away = exclude.tidy(list(exclude.now()) + Folders.chosen(opts.get("skip_here")))
+    return C.holds_skipped(folder, away)
 
 
 def _count(folder: str) -> tuple:
@@ -98,6 +111,11 @@ def plan(opts) -> Plan:
         if why:
             p.errors.append(f"Not deleted - {folder}: {why}")
             continue
+        hit = _skipped(folder, opts)
+        if hit:
+            p.errors.append(f"Not deleted - {folder}: {hit} is on the Skip these "
+                            f"folders list")
+            continue
         bin_folder = C.recycle_root(folder)
         if not bin_folder:
             p.errors.append(
@@ -112,7 +130,8 @@ def plan(opts) -> Plan:
             what="folder", name=os.path.basename(folder), source=folder,
             target=to, size=size, detail=f"{files:,} files, {_size(size)}",
             cells=[f"{files:,}", _size(size)],
-            data={"from": folder, "to": to, "files": files}))
+            data={"from": folder, "to": to, "files": files,
+                  "mark": C.measure(folder).mark}))
     if not p.rows and not p.errors:
         p.blocked = "None of those folders is there."
     p.stats = [("Folders", f"{len(p.rows):,}"), ("Files in them", f"{total_files:,}"),
@@ -138,6 +157,12 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             why = refusal(src)
             if why:
                 raise PermissionError(f"refused: {why}")
+            hit = _skipped(src, plan.opts or {})
+            if hit:
+                raise PermissionError(f"{hit} is on the Skip these folders list")
+            if C.measure(src).mark != row.data["mark"]:
+                raise RuntimeError("other files are in it than when the list was "
+                                   "made. Check the list again")
             if C.RECYCLE not in row.data["to"].split(os.sep):
                 raise PermissionError("refused: not into a Recycle Bin")
             dst = moves.shift(result, src, row.data["to"])

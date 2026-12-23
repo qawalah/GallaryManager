@@ -56,7 +56,7 @@ enum class Where(val mode: Mode?) {
 }
 
 /** Which list the viewer is paging through. The viewer is not married to a folder. */
-enum class Source { PHOTOS, FOLDERS, FILES }
+enum class Source { PHOTOS, FOLDERS, FILES, SEARCH }
 
 /** The second pass over a library sees only what is still undecided. A drop-down, not chips. */
 enum class Show(val words: String, val ask: Map<String, String>) {
@@ -115,9 +115,13 @@ data class FolderView(
     val error: String = "",
 )
 
-data class Home(val board: Dashboard? = null, val loading: Boolean = false, val error: String = "")
+data class Home(val board: Dashboard? = null, val loading: Boolean = false, val error: String = "",
+                /** Photos in the server's Inbox, outside its library, and which folder that is. */
+                val waiting: Int = 0, val inbox: String = "", val library: String = "")
 
-data class Hit(val name: String, val path: String, val cells: List<String>)
+data class Hit(val name: String, val path: String, val cells: List<String>) {
+    fun asPic() = Pic(path = path, name = name, kind = com.photomanager.client.data.Backup.kindOf(name))
+}
 
 data class Job(val title: String, val note: String, val id: String, val running: Boolean)
 
@@ -313,6 +317,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         go(Where.FOLDERS)
     }
 
+    /** A folder of the library showing, from the result of a tool. */
+    fun seeFolder(path: String) { tools.close(); openInside(path); go(Where.FOLDERS) }
+
+    /** Sort into folders, on the photos waiting in the server's Inbox. */
+    fun sortInbox() = viewModelScope.launch {
+        tools.open("bydate", mapOf("folder" to _home.value.inbox, "into" to _home.value.library), from = Where.HOME).join()
+        go(Where.TOOLS)
+    }
+
     /** One of the tools, on the phone's inbox, straight to its list. */
     fun onInbox(tool: String, filled: Map<String, String>) = viewModelScope.launch {
         val s = PhoneLibrary.start(getApplication()) ?: run { openPhone(); return@launch }
@@ -473,7 +486,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val said = Link.whoIsAt(http, url)
                 if (said == null) { say("Nothing answered at $url."); return@launch }
                 if (said.str("app") != "photo-manager") {
-                    say("Something answered there, but it is not a Photo Manager.")
+                    say("Something answered there, but it is not a Gallery Manager.")
                     return@launch
                 }
                 val id = said.str("id")
@@ -560,6 +573,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _home.update { it.copy(loading = true, error = "") }
         try {
             _home.value = Home(Reading.dashboard(api.dashboard()))
+            // Older servers do not know the question.
+            val w = try { api.waiting() } catch (e: Exception) { return@launch }
+            _home.update { it.copy(waiting = w.int("photos"), inbox = w.str("folder"),
+                                      library = w.str("library")) }
         } catch (e: Exception) {
             _home.update { it.copy(loading = false, error = e.message ?: "Home did not load.") }
         }
@@ -790,7 +807,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Source.PHOTOS -> _grid.value.items
         Source.FOLDERS -> _inside.value.inside?.items.orEmpty()
         Source.FILES -> _folder.value.pictures.map { it.asPic() }
+        Source.SEARCH -> hitPics()
     }
+
+    /** What the last search found, as something to page through. */
+    fun hitPics(): List<Pic> = _hits.value.map { it.asPic() }
 
     /** Marks are fetched once the pager has come to rest, keyed by path - never "the current one". */
     fun loadMarks(path: String, force: Boolean = false) {
@@ -865,6 +886,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             f.copy(inside = i.copy(items = i.items.filterNot { it.path == path }))
         }
         _folder.update { f -> f.copy(files = f.files.filterNot { it.path == path }) }
+        _hits.update { h -> h.filterNot { it.path == path } }
         _marks.update { it - path }
     }
 
@@ -883,11 +905,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun undoMoves(moves: List<Pair<String, String>>) = viewModelScope.launch {
         val api = api() ?: return@launch
         try {
-            api.undo(moves)
+            val left = Reading.left(api.undo(moves))
             loadPhotos(true)
             if (_inside.value.inside != null) openInside(_inside.value.path)
             if (_folder.value.path.isNotEmpty()) openFolder(_folder.value.path)
-            say("Put back.")
+            say(if (left.isEmpty()) "Put back." else "${left.size} could not be put back. ${left.first()}")
         } catch (e: Exception) {
             say(e.message ?: "That could not be put back.")
         }
@@ -1014,12 +1036,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------- search
 
-    fun search(options: Map<String, String>) = viewModelScope.launch {
+    /** `here` is the folder to look in, or blank for the whole library. */
+    fun search(options: Map<String, String>, here: String = "") = viewModelScope.launch {
         val api = api() ?: return@launch
         _busy.value = true
         _hits.value = emptyList()
         try {
-            val here = _folder.value.path
             val got = api.search(options.filterValues { it.isNotBlank() },
                                  if (here.isNotBlank()) listOf(here) else emptyList())
             val blocked = got.str("blocked")
@@ -1038,8 +1060,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun valuesFor(dim: String): List<Pair<String, Int>> =
         try {
-            val here = _folder.value.path
-            api()?.values(dim, if (here.isNotBlank()) listOf(here) else emptyList()) ?: emptyList()
+            api()?.values(dim) ?: emptyList()
         } catch (e: Exception) {
             emptyList()
         }

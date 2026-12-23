@@ -83,9 +83,9 @@ class Api(
             Credentials.basic(server.username.ifBlank { "photos" }, server.password)
         else null
 
-    private fun call(request: Request): String {
+    private fun call(request: Request, with: OkHttpClient = client): String {
         val answer = try {
-            client.newCall(request).execute()
+            with.newCall(request).execute()
         } catch (e: IOException) {
             throw ApiError("Could not reach ${server.name}. Is it on, and are " +
                            "you on the same network?")
@@ -137,14 +137,16 @@ class Api(
         }
     }
 
-    private suspend fun postJson(path: String, body: String): JsonObject =
+    private val patient by lazy { client.newBuilder().readTimeout(20, TimeUnit.MINUTES).build() }
+
+    private suspend fun postJson(path: String, body: String, with: OkHttpClient = client): JsonObject =
         withContext(Dispatchers.IO) {
             val to = build(where(), path)
             val request = signed(
                 Request.Builder().url(to).post(
                     body.toRequestBody("application/json; charset=utf-8".toMediaType())),
                 to).build()
-            json.parseToJsonElement(call(request)) as? JsonObject ?: JsonObject(emptyMap())
+            json.parseToJsonElement(call(request, with)) as? JsonObject ?: JsonObject(emptyMap())
         }
 
     // ------------------------------------------------------------- what it is
@@ -224,6 +226,9 @@ class Api(
     suspend fun delete(path: String): JsonObject =
         postJson("/api/photo", """{"do":"delete","path":${q(path)}}""")
 
+    /** How many photos wait in the server's Inbox, outside its library. */
+    suspend fun waiting(): JsonObject = getJson("/api/waiting")
+
     /** Puts a delete back, using the moves the delete itself handed over. */
     suspend fun undo(moves: List<Pair<String, String>>): JsonObject {
         val list = moves.joinToString(",") { "[${q(it.first)},${q(it.second)}]" }
@@ -300,11 +305,19 @@ class Api(
     // --------------------------------------------------------- backing up
 
     /** Which of these are there already: place under [into] -> fingerprint. */
-    suspend fun uploadHave(into: String, files: List<LocalFile>): Map<String, String> {
+    /** What the server has of these: for each place asked about, fingerprint to where it is. */
+    suspend fun uploadHave(into: String, files: List<LocalFile>): Map<String, Map<String, String>> {
         val list = files.joinToString(",") { """{"rel":${q(it.rel)},"size":${it.size}}""" }
-        val got = postJson("/api/upload/have", """{"into":${q(into)},"files":[$list]}""")
-        return (got["have"] as? JsonObject).orEmpty()
-            .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }.toMap()
+        // The server reads every file of the same size through before it answers.
+        val got = postJson("/api/upload/have", """{"into":${q(into)},"files":[$list]}""", patient)
+        // Under the name asked for, and under a number it had to take instead.
+        val out = HashMap<String, HashMap<String, String>>()
+        (got["named"] as? JsonObject)?.forEach { (rel, copies) ->
+            (copies as? JsonObject)?.forEach { (sha, at) ->
+                (at as? JsonPrimitive)?.contentOrNull?.let { out.getOrPut(rel) { HashMap() }[sha] = it } } }
+        (got["have"] as? JsonObject)?.forEach { (rel, sha) ->
+            (sha as? JsonPrimitive)?.contentOrNull?.let { out.getOrPut(rel) { HashMap() }[it] = rel } }
+        return out
     }
 
     /**
@@ -318,7 +331,7 @@ class Api(
                        "replaces" to replaces.ifBlank { null })
         val body = f.file.asRequestBody("application/octet-stream".toMediaType())
         val request = signed(Request.Builder().url(to).post(body), to).build()
-        val said = try { call(request) } catch (e: ApiError) {
+        val said = try { call(request, patient) } catch (e: ApiError) {
             // A file that grew or went while it was read breaks the request the
             // same way a lost network does. It is the file that has to wait.
             if (e.code == 0 && (f.file.length() != f.size || f.file.lastModified() != f.modified))

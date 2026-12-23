@@ -267,7 +267,7 @@ class TheLibraryKnowsThemNow(_Tmp):
         st = os.stat(path)
         before = f"{st.st_size}:{st.st_mtime_ns}:{st.st_ino}"
         self.assertNotEqual(facts.signature(path), before)
-        other = self.write(_bytes(fx("plain.jpg")), "a.png")
+        other = self.write(_bytes(fx("plain.jpg")), "a.mp4")
         st = os.stat(other)
         self.assertEqual(facts.signature(other),
                          f"{st.st_size}:{st.st_mtime_ns}:{st.st_ino}",

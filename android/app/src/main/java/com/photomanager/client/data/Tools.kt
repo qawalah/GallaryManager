@@ -12,15 +12,20 @@ data class ToolOption(
     val help: String = "", val choices: List<Triple<String, String, String>> = emptyList(),
     val min: Double? = null, val max: Double? = null, val many: Boolean = false,
     val suffixes: List<String> = emptyList(), val needsOff: String = "", val onlyWhen: String = "",
+    val tree: Boolean = false,
     val variables: List<Pair<String, String>> = emptyList(),
 ) {
     val isOn get() = default == "true"
 
-    /** Shown only while another choice has a value it belongs to ("what=restore"). */
-    fun shown(values: Map<String, String>): Boolean {
-        if (onlyWhen.isBlank()) return true
-        return values[onlyWhen.substringBefore('=')] == onlyWhen.substringAfter('=')
-    }
+    /**
+     * Shown only while another choice has a value it belongs to ("what=restore",
+     * "which=stars|exact", or several with a comma, which must all be so). A
+     * tree that comes from the server's Setup has nothing to ask either.
+     */
+    fun shown(values: Map<String, String>): Boolean =
+        !(tree && default.isNotBlank() && values["mirror"] == "true") &&
+        onlyWhen.split(',').filter { it.isNotBlank() }.all { part ->
+            values[part.substringBefore('=')].orEmpty() in part.substringAfter('=').split('|') }
 
     fun locked(values: Map<String, String>) = needsOff.isNotBlank() && values[needsOff] == "true"
 }
@@ -30,7 +35,7 @@ data class ToolGroup(val name: String, val advanced: Boolean, val options: List<
 data class Tool(
     val name: String, val title: String, val line: String, val summary: String,
     val writes: Boolean, val settings: Boolean, val inline: Boolean, val editor: String,
-    val runLabel: String, val foldGroups: Boolean, val groups: List<ToolGroup>,
+    val runLabel: String, val foldGroups: Boolean, val openGroups: List<String>, val groups: List<ToolGroup>,
 ) {
     val options get() = groups.flatMap { it.options }
     fun defaults() = options.associate { it.name to it.default }
@@ -54,7 +59,11 @@ data class PlanView(
 )
 
 data class ToolResult(val done: Int, val failed: Int, val cancelled: Boolean,
-                      val stats: List<Pair<String, String>>, val details: List<String>)
+                      val stats: List<Pair<String, String>>, val details: List<String>,
+                      /** The run's number in History when it moved something, so it can be put back. */
+                      val undo: String = "",
+                      /** The folder in the library where the photos are now. */
+                      val photosIn: String = "")
 
 /**
  * The tools a server offers, read off its own description of them.
@@ -88,7 +97,7 @@ object Tools {
         name = o.str("name"), title = o.str("title"), line = o.str("line"),
         summary = o.str("summary"), writes = o.bool("writes"), settings = o.bool("settings"),
         inline = o.bool("inline"), editor = o.str("editor"), runLabel = o.str("run_label"),
-        foldGroups = o.bool("fold_groups"),
+        foldGroups = o.bool("fold_groups"), openGroups = o.words("open_groups"),
         groups = o.list("groups").map { g ->
             ToolGroup(g.str("name"), g.bool("advanced"), g.list("options").map(::option))
         },
@@ -100,7 +109,7 @@ object Tools {
         choices = o.list("choices").map { Triple(it.str("value"), it.str("label"), it.str("group")) },
         min = text(o["min"]).toDoubleOrNull(), max = text(o["max"]).toDoubleOrNull(),
         many = o.bool("many"), suffixes = o.words("suffixes"),
-        needsOff = o.str("needs_off"), onlyWhen = o.str("only_when"),
+        needsOff = o.str("needs_off"), onlyWhen = o.str("only_when"), tree = o.bool("tree"),
         variables = o.list("variables").map { it.str("name") to it.str("label") },
     )
 
@@ -141,7 +150,9 @@ object Tools {
     }
 
     fun result(r: JsonObject) = ToolResult(r.int("done"), r.int("failed"), r.bool("cancelled"),
-                                           pairs(r["stats"]), r.words("details"))
+                                           pairs(r["stats"]), r.words("details"),
+                                           if (r.int("moved") > 0 && r.int("no") > 0) r.int("no").toString() else "",
+                                           r.str("photos_in"))
 
     private fun one(unit: String, n: Int) =
         if (n == 1 && unit.endsWith("s") && !unit.endsWith("ss")) unit.dropLast(1) else unit

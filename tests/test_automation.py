@@ -212,6 +212,14 @@ class TheChain(Loop):
         self.assertFalse(second["develop"]["ran"])
         self.assertIn("nothing has changed", second["develop"]["said"])
 
+    def test_a_folder_a_phone_is_sending_to_waits_for_the_next_pass(self):
+        """A shot sorted between its photo and its RAW left the RAW behind."""
+        from unittest import mock
+        with mock.patch("core.receive.arriving", return_value=True):
+            got = self.pass_now()["develop"]
+        self.assertEqual((False, True), (got["ran"], "phone" in got["said"]))
+        self.assertTrue(self.pass_now()["develop"]["ran"], "and is not forgotten")
+
     def test_a_rating_on_the_tablet_reaches_the_develop_tree_in_one_pass(self):
         """Not in two. A rating and the copy it should have caused being one
         interval apart is how a workflow comes to feel like it lags behind

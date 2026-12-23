@@ -44,15 +44,26 @@ GOOGLE = "timeline.tsv"          # what `import-timeline` wrote
 PHOTOS = "timeline-photos.tsv"   # what this builds, kept beside it
 
 
-def _day(text: str):
+def _day(text: str, last: bool = False):
+    """The moment a typed date begins, or with `last` the moment it ends: "2024"
+    as the last date to include means all of 2024."""
     text = str(text or "").strip()
     if not text:
         return None
     for shape in ("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%Y-%m", "%Y"):
         try:
-            return dt.datetime.strptime(text, shape)
+            start = dt.datetime.strptime(text, shape)
         except ValueError:
             continue
+        if not last:
+            return start
+        if "%d" in shape:
+            after = start + dt.timedelta(days=1)
+        elif "%m" in shape:
+            after = (start + dt.timedelta(days=32)).replace(day=1)
+        else:
+            after = start.replace(year=min(start.year + 1, dt.MAXYEAR))
+        return after - dt.timedelta(seconds=1)
     return None
 
 
@@ -66,49 +77,49 @@ def _located(folders, progress=None) -> list:
     """
     from core import catalogue as _cat
     cat = _cat.shared()
-    want = [os.path.normcase(os.path.abspath(str(f))) for f in folders if f]
+    chosen = [str(f) for f in folders if f]
+    held = [f for f in chosen if cat.covers([f])] if chosen else []
+    want = [os.path.normcase(os.path.abspath(f)) for f in held]
     out = []
-    indexed = False
-    for _key, path in cat.rows():
-        e = cat.entry(path)
-        if e is None or e[12] is None:
-            continue
-        indexed = True
-        low = os.path.normcase(os.path.abspath(path))
-        if want and not any(low == w or low.startswith(w + os.sep) for w in want):
-            continue
-        out.append(path)
-    if indexed:
-        return out
-    # No index yet (a fresh install, or it is still building): walk instead, and
-    # let `fixes_from_photos` decide which of them carry anything.
-    files = []
-    for one in folders:
-        if one and os.path.isdir(one):
-            files.extend(walk.walk(one).files)
-    return files
+    if held or not chosen:
+        for _key, path in cat.rows():
+            e = cat.entry(path)
+            low = os.path.normcase(os.path.abspath(path))
+            if e is None or e[12] is None or (want and not any(
+                    low == w or low.startswith(w + os.sep) for w in want)):
+                continue
+            out.append(path)
+    # What the index never read is walked: a phone dump beside the library, or
+    # everything on a fresh install.
+    for one in chosen:
+        if one not in held and os.path.isdir(one):
+            out.extend(walk.walk(one).files)
+    return list(dict.fromkeys(out))
 
 
 def _gathered(opts, progress=None):
-    """(photo fixes, imported fixes, notes) - each from its own source."""
+    """(photo fixes, imported fixes, notes, photo fixes of every date)."""
     notes = []
     want_photos = bool(opts.get("use_photos", True))
     want_google = bool(opts.get("use_timeline", True))
     since = _day(opts.get("since"))
-    until = _day(opts.get("until"))
+    until = _day(opts.get("until"), last=True)
 
     photos: list = []
+    every: list = []
     if want_photos:
         folders = Folders.chosen(opts.get("folders"))
         paths = _located(folders)
-        photos = geo.fixes_from_photos(paths, progress=progress)
-        if since or until:
-            photos = [f for f in photos
-                      if (not since or f.local >= since)
-                      and (not until or f.local <= until)]
+        every = geo.fixes_from_photos(paths, progress=progress)
+        photos = [f for f in every
+                  if (not since or f.local >= since)
+                  and (not until or f.local <= until)]
         notes.append(f"{len(photos):,} position(s) read out of your photos"
                      + (f" in {len(folders)} folder(s)." if folders else "."))
-        if paths and not photos:
+        if every and not photos:
+            notes.append(f"{len(every):,} of your photos have a position, none "
+                         f"of them between those dates.")
+        elif paths and not photos:
             notes.append("None of those photos carries a position that could "
                          "be read - which is what Geotag is for.")
 
@@ -124,17 +135,28 @@ def _gathered(opts, progress=None):
             notes.append("No Timeline has been imported - 'Import timeline' reads "
                          "the export off your phone. This still works without one; "
                          "it is then your photos alone.")
-    return photos, google, notes
+    return photos, google, notes, every
 
 
 def plan(opts, progress=None) -> Plan:
     p = Plan(task="timeline", opts=dict(opts))
-    photos, google, notes = _gathered(opts, progress)
+    for key, label in (("since", "From date"), ("until", "To date")):
+        said = str(opts.get(key) or "").strip()
+        if said and _day(said) is None:
+            p.blocked = (f"{label}: {said!r} is not a date this can read. Write it "
+                         f"like 2024-12-31, 2024-12 or 2024.")
+            return p
+    since, until = _day(opts.get("since")), _day(opts.get("until"), last=True)
+    if since and until and since > until:
+        p.blocked = "From date is after To date, so nothing lies between them."
+        return p
+    photos, google, notes, every = _gathered(opts, progress)
     p.notes.extend(notes)
 
     gap = int(opts.get("gap") or timeline.TRACK_GAP_MINUTES)
     apart = int(opts.get("apart") or 0) if opts.get("dedupe", True) else 0
-    both = timeline.merge(photos, google, apart_seconds=apart)
+    both = timeline.merge(photos, google, apart_seconds=apart,
+                          repeats=not opts.get("dedupe", True))
     if not both:
         p.blocked = ("Nothing to combine: no photos with a position, and no "
                      "imported Timeline.")
@@ -158,7 +180,7 @@ def plan(opts, progress=None) -> Plan:
         if bool(opts.get("as_csv", True)):
             files.append((os.path.join(out, stem + ".csv"), "CSV",
                           f"{len(both):,} rows - the same facts, flat"))
-    keeping = bool(opts.get("keep_store", True)) and photos
+    keeping = bool(opts.get("keep_store", True)) and every
 
     for path, what, why in files:
         p.rows.append(Row(what="write", name=os.path.basename(path), source=path,
@@ -168,10 +190,11 @@ def plan(opts, progress=None) -> Plan:
     if keeping:
         p.rows.append(Row(
             what="store", name=PHOTOS, source=store_path(PHOTOS),
-            cells=["The photo timeline", f"{len(photos):,} position(s)",
-                   " to ".join(x for x in timeline.span(photos) if x)],
+            cells=["The photo timeline", f"{len(every):,} position(s)",
+                   " to ".join(x for x in timeline.span(every) if x)],
             detail="Kept beside the imported one, not merged into it - Geotag "
-                   "can then use both, in the order you choose.",
+                   "can then use both, in the order you choose. It holds "
+                   "every date, whatever dates are exported.",
             data={"format": "store"}))
 
     p.stats = [
@@ -199,8 +222,8 @@ def plan(opts, progress=None) -> Plan:
     overlap = len(photos) + len(google) - len(both)
     if overlap > 0:
         p.stats.append(("Repeats dropped", f"{overlap:,}"))
-        p.notes.append(f"{overlap:,} position(s) were in both records - the same "
-                       f"moment in the same place - and are in the export once. "
+        p.notes.append(f"{overlap:,} position(s) were in the record twice - the "
+                       f"same moment in the same place - and are in the export once. "
                        f"Anything counting crossings would otherwise count them "
                        f"twice.")
     if not out:
@@ -227,17 +250,18 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         result.details.append(plan.blocked)
         return result
     opts = plan.opts or {}
-    photos, google, _notes = _gathered(opts, progress)
+    photos, google, _notes, every = _gathered(opts, progress)
     gap = int(opts.get("gap") or timeline.TRACK_GAP_MINUTES)
     apart = int(opts.get("apart") or 0) if opts.get("dedupe", True) else 0
-    both = timeline.merge(photos, google, apart_seconds=apart)
+    both = timeline.merge(photos, google, apart_seconds=apart,
+                          repeats=not opts.get("dedupe", True))
 
     wrote = []
-    if bool(opts.get("keep_store", True)) and photos:
+    if bool(opts.get("keep_store", True)) and every:
         try:
-            timeline.write_store(store_path(PHOTOS), photos,
+            timeline.write_store(store_path(PHOTOS), every,
                                  source="your photos")
-            wrote.append((store_path(PHOTOS), len(photos)))
+            wrote.append((store_path(PHOTOS), len(every)))
             result.done += 1
         except OSError as exc:
             result.blame(store_path(PHOTOS), exc)

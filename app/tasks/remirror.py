@@ -24,10 +24,10 @@ import shutil
 from app.registry import Choice, Flag, Folder, Plan, Result, Row, Task, register
 from core import moves
 from core import walk
-from core.pairs import build_index, pair_trees
-from core.photo import kind
+from core.pairs import SAME_SHOT_SECONDS, build_index, pair_trees
+from core.photo import kind, read_capture
 from core.paths import (CULLED, companions, ensure_folder, relative_under,
-                        safe_target, tidy_empty_folders, roots_of, under)
+                        tidy_empty_folders, roots_of, under)
 
 # The two words this tab used without ever saying what they meant. They are
 # different problems and the fix for each is different, so they are now spelt
@@ -63,8 +63,16 @@ def _names_everywhere(library: str) -> dict:
         for name in names:
             if kind(name) not in ("jpeg", "image"):
                 continue
-            out.setdefault(os.path.splitext(name)[0].lower(), os.path.join(here, name))
+            stem = os.path.splitext(name)[0].lower()
+            path = os.path.join(here, name)
+            # One that was culled says nothing when another of its name was not.
+            if stem not in out or (in_culled(out[stem]) and not in_culled(path)):
+                out[stem] = path
     return out
+
+
+def in_culled(path: str) -> bool:
+    return CULLED.lower() in path.lower().replace("\\", "/").split("/")
 
 
 def plan(opts) -> Plan:
@@ -76,6 +84,10 @@ def plan(opts) -> Plan:
             return p
     if os.path.realpath(library) == os.path.realpath(raw_root):
         p.blocked = "The library and the RAW tree are the same folder."
+        return p
+    if under(raw_root, library) or under(library, raw_root):
+        p.blocked = ("The RAW tree is inside the library, or the other way round. "
+                     "They have to be separate trees for one to mirror the other.")
         return p
 
     lib_walk = walk.walk(library)
@@ -114,12 +126,38 @@ def plan(opts) -> Plan:
                        + ". The whole library was still searched, so a RAW whose "
                          "photo moved elsewhere is still found.")
 
-    moved = already = orphaned = ambiguous = hidden = 0
+    # A name alone is not enough to move one file. A whole folder of them can be:
+    # a shoot whose clock was corrected, where every pair is out by the same
+    # amount, or one from a camera whose RAW files give no time at all. Two shoots
+    # that only share their numbers are out by a different amount each.
+    whole: dict = {}
+    per_folder: dict = {}
+    for m in matches:
+        here = os.path.dirname(m.raw)
+        per_folder[here] = per_folder.get(here, 0) + 1
+        if m.jpeg and not m.confident:
+            key = (here, os.path.dirname(m.jpeg))
+            one, two = read_capture(m.raw).taken, jpegs.captures[m.jpeg].taken
+            whole.setdefault(key, []).append(
+                (one - two).total_seconds() if one and two else None)
+
+    def together(m):
+        out = whole[(os.path.dirname(m.raw), os.path.dirname(m.jpeg))]
+        known = [gap for gap in out if gap is not None]
+        return (len(out) >= 3 and len(out) >= 0.8 * per_folder[os.path.dirname(m.raw)]
+                and (not known or max(known) - min(known) <= SAME_SHOT_SECONDS))
+
+    moved = already = orphaned = ambiguous = hidden = unsure = 0
     elsewhere = None                 # names in the folders a walk skips, read once
     for m in matches:
+        if m.jpeg and not m.confident and not together(m):
+            unsure += 1
+            p.skipped.append((m.raw, f"left alone - it may belong to {m.jpeg}, but "
+                                     f"that is {m.how}"))
+            continue
         if m.jpeg:
             rel = relative_under(os.path.dirname(m.jpeg), library)
-            target = safe_target(os.path.join(raw_root, rel, os.path.basename(m.raw)))
+            target = os.path.join(raw_root, rel, os.path.basename(m.raw))
             if os.path.realpath(os.path.dirname(target)) == os.path.realpath(os.path.dirname(m.raw)):
                 already += 1
                 continue
@@ -132,7 +170,7 @@ def plan(opts) -> Plan:
                        + f"{os.path.basename(m.jpeg)}  ({m.how})",
                 data={"action": "move", "from": m.raw, "to": target}))
             for side in companions(m.raw):
-                side_target = safe_target(os.path.join(raw_root, rel, os.path.basename(side)))
+                side_target = os.path.join(raw_root, rel, os.path.basename(side))
                 p.rows.append(Row(
                     what="move", name=os.path.basename(side), source=side,
                     target=side_target,
@@ -160,16 +198,23 @@ def plan(opts) -> Plan:
         else:
             why = "no photo of that name anywhere in the library - a RAW-only shot, "\
                   "or its photo was deleted"
+        if found and not in_culled(found):
+            p.skipped.append((m.raw, why))       # its photo is still a keeper
+            continue
+        if choice == "aside" and os.path.normcase(m.raw) in from_library:
+            p.skipped.append((m.raw, "a RAW-only shot in the library. It is the "
+                                     "only copy, so it stays"))
+            continue
         if choice == "aside":
             rel = relative_under(os.path.dirname(m.raw), raw_root)
-            target = safe_target(os.path.join(raw_root, CULLED, rel, os.path.basename(m.raw)))
+            target = os.path.join(raw_root, CULLED, rel, os.path.basename(m.raw))
             p.rows.append(Row(
                 what="moved aside", name=os.path.basename(m.raw), source=m.raw, target=target,
                 detail=why, approximate=True,
                 data={"action": "aside", "from": m.raw, "to": target}))
             for side in companions(m.raw):
-                side_target = safe_target(
-                    os.path.join(raw_root, CULLED, rel, os.path.basename(side)))
+                side_target = os.path.join(raw_root, CULLED, rel,
+                                           os.path.basename(side))
                 p.rows.append(Row(
                     what="moved aside", name=os.path.basename(side), source=side,
                     target=side_target, approximate=True,
@@ -187,6 +232,7 @@ def plan(opts) -> Plan:
         ("No photo found for them", f"{orphaned:,}"),
         ("...of those, photo is in a skipped folder", f"{hidden:,}"),
         ("Two photos match - left alone", f"{ambiguous:,}"),
+        ("Matched by name alone - left alone", f"{unsure:,}"),
         ("Folders unreadable", f"{len(lib_walk.errors) + len(raw_walk.errors):,}"),
     ]
     p.notes.append("The library is never changed. Only the RAW tree is reshaped to match it.")
@@ -211,6 +257,7 @@ def plan(opts) -> Plan:
         p.blocked = (f"{len(p.errors)} folder(s) could not be read. A RAW might look "
                      f"orphaned only because its JPEG is in one of them, so nothing "
                      f"will be moved until that is fixed.")
+    moves.number(p.rows)
     return p
 
 
@@ -222,20 +269,23 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         return result
 
     touched: set[str] = set()
+    shots = moves.Shots(plan.rows)
     for i, row in enumerate(plan.rows, 1):
-        if cancelled and cancelled():
+        if shots.starts(row) and cancelled and cancelled():
             result.cancelled = True
             break
         src, dst = row.data["from"], row.data["to"]
         status = "OK"
         try:
+            shots.check(row)
             if not os.path.exists(src):
                 raise FileNotFoundError("it is no longer there")
             # re-checked inside: an earlier move may have taken the name
-            dst = moves.shift(result, src, dst)
+            dst = moves.shift(result, src, shots.to(row))
             touched.add(os.path.dirname(src))
             result.done += 1
         except Exception as exc:            # noqa: BLE001 - one bad file must not stop the rest
+            shots.stayed(row)
             status = result.blame(src, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)
@@ -245,8 +295,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("RAWs moved", f"{result.done:,}"),
                     ("Failed", f"{result.failed:,}"),
                     ("Empty folders tidied", f"{removed:,}")]
-    if not result.details:
-        result.details.append("Every RAW is now beside where its JPEG lives.")
+    result.close("Every RAW is now beside where its JPEG lives.")
     return result
 
 
@@ -258,6 +307,7 @@ register(Task(
     undo="Only the position changes - nothing leaves the RAW tree.",
     reads=('library', 'raw'),
     moves_to=('raw',),
+    within=True,
     title="Re-mirror RAWs",
     summary="Moves RAW files within the RAW tree so it matches the library's "
             "current shape.",
@@ -272,7 +322,7 @@ register(Task(
                     "against it, so a photo moved to another shoot is still "
                     "found. To work on one shoot, use Only these folders."),
         Flag("mirror", "Trees from Setup", default=True,
-             help="On, the tree boxes below are ignored and the trees come "
+             help="On, the trees come "
                   "from Setup, so files land where every other tool puts "
                   "them. Off, the folders you type below are used for this "
                   "run only. Turning this off does not stop RAW files or "

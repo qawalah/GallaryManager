@@ -10,7 +10,7 @@ So this is the feature that ends them, and it is the only one that can lose a
 photograph. Four things follow from that, and they are the whole design:
 
 **It only ever removes what this app put there.** A folder is a candidate
-because its NAME is one of ours - `_Culled`, `_Duplicates`, `_NoLocation` - not
+because its NAME is one of ours - `_Culled`, `_Duplicates`, `_NoLocation`, `_BeforeRetime` - not
 because of what is in it, and never because it looks unimportant. A folder you
 made and called `old stuff` is not this feature's business at any setting.
 
@@ -36,11 +36,13 @@ without a single file being at risk.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import time
 from dataclasses import dataclass
 
-from .paths import CULLED, DUPLICATES, LEFTOVERS, NO_LOCATION
+from . import exclude
+from .paths import BEFORE_RETIME, CULLED, DUPLICATES, LEFTOVERS, NO_LOCATION, under
 
 # The piles, by the name this app gives them. Keyed by the option that offers
 # each one, so the task and this module cannot drift apart over a spelling.
@@ -48,6 +50,7 @@ PILES = {
     "culled": CULLED,
     "duplicates": DUPLICATES,
     "nolocation": NO_LOCATION,
+    "beforeretime": BEFORE_RETIME,
 }
 
 RECYCLE = "#recycle"
@@ -60,11 +63,44 @@ NOT_WALKED = {"#recycle", "@recycle", "@eadir"}
 
 
 def _walk(root: str):
-    """os.walk from the top, never into the Recycle Bin or DSM's index."""
+    """os.walk from the top, never into the Recycle Bin, DSM's index, or a
+    folder on a Skip these folders list."""
+    away = exclude.now()
+    if away and exclude.blocks(root, away):
+        exclude.met(exclude.blocks(root, away), 0)
+        return
     for here, dirs, files in os.walk(root, onerror=lambda e: None):
         seen = list(dirs)
         dirs[:] = [d for d in dirs if d.strip().lower() not in NOT_WALKED]
+        if away:
+            keep = []
+            for d in dirs:
+                hit = exclude.blocks(os.path.join(here, d), away)
+                if hit:
+                    exclude.met(hit, _files_under(os.path.join(here, d)))
+                else:
+                    keep.append(d)
+            dirs[:] = keep
         yield here, seen, dirs, files
+
+
+def _files_under(folder: str) -> int:
+    return sum(len(names) for _h, _d, names in
+               os.walk(folder, onerror=lambda e: None))
+
+
+def holds_skipped(folder: str, away=None) -> str:
+    """A skipped folder that is this one, around it, or somewhere inside it.
+
+    Inside counts too: a pile goes whole, and would take the skipped folder
+    along with it.
+    """
+    away = exclude.now() if away is None else away
+    hit = exclude.blocks(folder, away)
+    if hit:
+        return hit
+    return next((one for one in away
+                 if under(one, folder) and os.path.isdir(one)), "")
 
 
 def is_litter(folder: str, entries=None) -> bool:
@@ -95,29 +131,37 @@ class Pile:
     bytes: int = 0
     oldest: float = 0.0
     newest: float = 0.0
+    added: float = 0.0        # when something was last put in it
     folders: int = 0
     unreadable: int = 0
+    mark: str = ""            # what is in it, by name, size and date
 
     @property
     def age_days(self) -> float:
         """How long since anything was PUT here - not since it was made.
 
-        The newest file is the right clock. A `_Culled` folder made a year ago
-        and added to this morning is this morning's pile, and deleting it
-        because the folder is old is exactly the mistake worth avoiding.
+        The folders are the clock, not the files. A file keeps its own date when
+        it is moved, so a photo from 2020 culled a minute ago is still dated
+        2020; the folder it landed in is dated now. The newest file counts too,
+        for one edited where it lies.
         """
-        if not self.newest:
+        if not self.added:
             return 0.0
-        return max(0.0, (time.time() - self.newest) / 86400.0)
+        return max(0.0, (time.time() - self.added) / 86400.0)
 
 
 def measure(folder: str) -> Pile:
     """Everything under this folder, counted, sized and dated. Nothing opened."""
     pile = Pile(path=folder)
+    seen = []
     # Everything, @eaDir included: the whole folder goes, so the whole of it
     # is what it costs.
     for here, dirs, names in os.walk(folder, onerror=lambda e: None):
         pile.folders += len(dirs)
+        try:
+            pile.added = max(pile.added, os.stat(here).st_mtime)
+        except OSError:
+            pass
         for name in names:
             try:
                 st = os.stat(os.path.join(here, name))
@@ -126,13 +170,18 @@ def measure(folder: str) -> Pile:
                 continue
             pile.files += 1
             pile.bytes += st.st_size
+            seen.append(f"{os.path.relpath(os.path.join(here, name), folder)}|"
+                        f"{st.st_size}|{st.st_mtime_ns}")
             pile.oldest = (st.st_mtime if not pile.oldest
                            else min(pile.oldest, st.st_mtime))
             pile.newest = max(pile.newest, st.st_mtime)
+            pile.added = max(pile.added, st.st_mtime)
+    pile.mark = hashlib.sha256("\n".join(sorted(seen)).encode(
+        "utf-8", "surrogateescape")).hexdigest()[:16]
     return pile
 
 
-def piles_under(root: str, wanted) -> list:
+def piles_under(root: str, wanted, links=None) -> list:
     """Every pile of the wanted kinds inside this tree, measured.
 
     The top-most one only: a `_Culled` folder inside a `_Duplicates` folder is
@@ -150,12 +199,31 @@ def piles_under(root: str, wanted) -> list:
             if kind is None:
                 keep.append(name)
                 continue
+            if os.path.islink(os.path.join(here, name)):
+                # A link to a pile somewhere else. Not ours to empty from here.
+                if links is not None:
+                    links.append(os.path.join(here, name))
+                continue
+            hit = holds_skipped(os.path.join(here, name))
+            if hit:
+                exclude.met(hit, _files_under(hit))
+                continue
             pile = measure(os.path.join(here, name))
             pile.kind = kind
             out.append(pile)
             # not into it: everything below is part of THIS pile
         dirs[:] = keep
     return out
+
+
+def holds_other(pile: str, wanted) -> str:
+    """A pile of a kind that was NOT asked for, inside this one, or ""."""
+    names = {name.lower() for key, name in PILES.items() if key not in (wanted or [])}
+    for here, dirs, _files in os.walk(pile, onerror=lambda e: None):
+        for name in dirs:
+            if name.strip().lower() in names and _files_under(os.path.join(here, name)):
+                return os.path.relpath(os.path.join(here, name), pile)
+    return ""
 
 
 def leftovers_under(root: str) -> list:
@@ -243,6 +311,12 @@ def recycle_target(path: str, bin_folder: str) -> str:
     flat = here.strip(os.sep).replace(os.sep, " - ")
     # A path can be longer than any filesystem allows a name to be; the tail is
     # the part that says which folder this was.
-    if len(flat) > 150:
-        flat = "..." + flat[-150:]
+    # Counted in BYTES, which is what the disk counts: a letter of Arabic is two,
+    # and 150 of them did not fit.
+    raw = flat.encode("utf-8", "surrogateescape")
+    if len(raw) > 180:
+        tail = raw[-180:]
+        while tail and (tail[0] & 0xC0) == 0x80:
+            tail = tail[1:]                # not from the middle of a letter
+        flat = "..." + tail.decode("utf-8", "surrogateescape")
     return os.path.join(bin_folder, f"{stamp} {flat}")

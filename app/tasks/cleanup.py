@@ -34,11 +34,13 @@ from app.registry import Flag, Folder, Number, Plan, Result, Row, Task, register
 from core import moves
 from core import cleanup as C
 from core.paths import ensure_folder, safe_target, under
+from core.renames import tree_at
 
 WHAT = [
     ("culled", "Culled photos (_Culled)"),
     ("duplicates", "Duplicate copies (_Duplicates)"),
     ("nolocation", "Originals (_NoLocation)"),
+    ("beforeretime", "Originals (_BeforeRetime)"),
 ]
 
 
@@ -60,7 +62,7 @@ def _roots(opts) -> list:
     """The trees to clean, without repeats and without one inside another."""
     from core.paths import without_nested
     picked = []
-    for key in ("folder", "raw", "previews", "develop"):
+    for key in ("folder", "raw", "previews", "develop", "video", "inbox"):
         for one in str(opts.get(key) or "").splitlines():
             one = one.strip()
             if one and os.path.isdir(one) and one not in picked:
@@ -70,6 +72,13 @@ def _roots(opts) -> list:
 
 def plan(opts, progress=None) -> Plan:
     p = Plan(task="cleanup")
+    asked = [f.strip() for f in str(opts.get("folder") or "").splitlines()
+             if f.strip()]
+    gone = [f for f in asked if not os.path.isdir(f)]
+    if gone:
+        # Going on without it would empty the piles of every other tree.
+        p.blocked = f"There is no folder at {gone[0]}. Nothing was looked for."
+        return p
     roots = _roots(opts)
     if not roots:
         p.blocked = "Nothing to clean - give it a folder that is actually there."
@@ -119,7 +128,8 @@ def plan(opts, progress=None) -> Plan:
     for root in roots:
         if progress:
             progress(len(p.rows), len(p.rows) + 1, root, "OK")
-        for pile in C.piles_under(root, wanted):
+        links: list = []
+        for pile in C.piles_under(root, wanted, links):
             if pile.files == 0 and pile.folders == 0:
                 where = _target(pile.path, root, bins)
                 p.rows.append(Row(
@@ -128,7 +138,14 @@ def plan(opts, progress=None) -> Plan:
                     detail="an empty folder this app made and never filled, "
                            + _going(where),
                     cells=["nothing in it", "", ""],
-                    data={"path": pile.path, "to": where, "tree": True}))
+                    data={"path": pile.path, "to": where, "tree": True,
+                          "files": 0, "mark": pile.mark}))
+                continue
+            other = C.holds_other(pile.path, wanted)
+            if other:
+                p.skipped.append((pile.path,
+                                  f"it holds {other}, a pile whose box is off. "
+                                  f"Turn that box on to empty both."))
                 continue
             if days and pile.age_days < days:
                 young += 1
@@ -145,17 +162,22 @@ def plan(opts, progress=None) -> Plan:
                 what=pile.kind, name=os.path.basename(pile.path),
                 source=pile.path, target=where, size=pile.bytes,
                 detail=f"{pile.files:,} file(s), {_size(pile.bytes)}, last added "
-                       f"to {_when(pile.newest)}, {_going(where)}",
+                       f"to {_when(pile.added)}, {_going(where)}",
                 cells=[f"{pile.files:,} file(s)", _size(pile.bytes),
                        f"{_when(pile.oldest)} to {_when(pile.newest)}"],
                 data={"path": pile.path, "to": where, "tree": True,
-                      "files": pile.files}))
+                      "files": pile.files, "mark": pile.mark}))
             if pile.unreadable:
                 p.errors.append(f"{pile.unreadable} file(s) in {pile.path} could "
                                 f"not be read, so its size is a guess")
 
+        for one in links:
+            p.skipped.append((one, "a link to a folder somewhere else - left alone"))
+        listed = {r.source for r in p.rows}
         if bool(opts.get("leftovers")):
             for folder in C.leftovers_under(root):
+                if any(under(folder, one) for one in listed):
+                    continue                      # it goes with its pile
                 where = _target(folder, root, bins)
                 p.rows.append(Row(
                     what="litter", name=os.path.basename(folder), source=folder,
@@ -167,6 +189,10 @@ def plan(opts, progress=None) -> Plan:
 
         if bool(opts.get("empty")):
             for folder in C.empty_under(root):
+                if any(under(folder, one) for one in listed):
+                    continue                      # it goes with its pile
+                if tree_at(folder):
+                    continue                      # an Inbox with nothing in it yet
                 p.rows.append(Row(
                     what="empty folder", name=os.path.basename(folder),
                     source=folder, target="",
@@ -217,11 +243,15 @@ def plan(opts, progress=None) -> Plan:
                        "These are deleted outright, not moved aside. "
                        "This is the only tool in the app that does that, and "
                        "there is no undo for it.")
+    others = [r for r in roots if not any(under(r, a) for a in asked)]
+    if asked and others:
+        p.notes.append("Piles in these are listed too: " + ", ".join(others)
+                       + ". Empty their boxes to leave them out.")
     if not confirmed:
         p.notes.insert(0,
                        "Nothing will happen: this is a list, and the button is "
-                       "not there. Read it, then tick 'Yes - actually remove "
-                       "these' and look again. Everything else in this app puts "
+                       "not there. Read it, then tick Confirm deletion "
+                       "and look again. Everything else in this app puts "
                        "things aside, which is why this one asks twice.")
     if not wanted and not opts.get("leftovers") and not opts.get("empty"):
         p.notes.append("Nothing is ticked, so nothing was looked for.")
@@ -229,8 +259,8 @@ def plan(opts, progress=None) -> Plan:
         p.notes.append("There is nothing to clean up in there - no piles, or "
                        "none old enough to count.")
     p.notes.append(
-        "Only folders this app made are ever listed: _Culled, _Duplicates and "
-        "_NoLocation, by name. A folder you made and called 'old' is not this "
+        "Only folders this app made are ever listed: _Culled, _Duplicates, "
+        "_NoLocation and _BeforeRetime, by name. A folder you made and called 'old' is not this "
         "tool's business at any setting.")
     p.notes.append(
         "Age is measured from the last thing PUT in a pile, not from when the "
@@ -285,11 +315,12 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         # Belt and braces. The page withholds the button, the API could still be
         # asked; and of everything in this app, this is the one to check twice.
         result.details.append(
-            "Nothing was removed: 'Yes - actually remove these' was not ticked.")
+            "Nothing was removed: Confirm deletion was not ticked.")
         result.failed = 0
         return result
 
-    freed = files = 0
+    freed = binned = files = 0
+    ways = set()
     for i, row in enumerate(plan.rows, 1):
         if cancelled and cancelled():
             result.cancelled = True
@@ -300,6 +331,8 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             _refuse_unless_ours(where)
             if not os.path.isdir(where):
                 raise FileNotFoundError("it is no longer there")
+            _refuse_if_skipped(where, plan.opts or {})
+            _refuse_if_changed(where, row)
             into = row.data.get("to") or ""
             if into:
                 into = moves.shift(result, where, into)
@@ -307,24 +340,57 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 os.rmdir(where)           # refuses if anything arrived since
             else:
                 shutil.rmtree(where)
+            if _holds_something(row):
+                ways.add("recycled" if into else "deleted")
             files += int(row.data.get("files") or 0)
-            freed += row.size
+            if into:
+                binned += row.size
+            else:
+                freed += row.size
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
             status = result.blame(where, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)
 
+    result.action = "mixed" if len(ways) > 1 else "".join(ways)
     result.reclaimed, result.reclaim_kind = freed, "freed"
     result.stats = [("Folders removed", f"{result.done:,}"),
                     ("Files in them", f"{files:,}"),
                     ("Space freed", _size(freed)),
+                    ("In the Recycle Bin, still taking space", _size(binned)),
                     ("Failed", f"{result.failed:,}")]
     if not result.failed and not result.cancelled:
         result.details.append(
-            f"{_size(freed)} back. Nothing outside the piles this app made was "
+            (f"{_size(freed)} back. " if freed or not binned else
+             "The space comes back when DSM empties the Recycle Bin. ")
+            + f"Nothing outside the piles this app made was "
             f"touched." if result.done else "There was nothing to remove.")
     return result
+
+
+def _refuse_if_skipped(folder: str, opts: dict) -> None:
+    from core import exclude
+    from app.registry import Folders
+    away = exclude.tidy(list(exclude.now())
+                        + Folders.chosen(opts.get("skip_here")))
+    hit = C.holds_skipped(folder, away)
+    if hit:
+        raise PermissionError(f"{hit} is on the Skip these folders list")
+
+
+def _refuse_if_changed(folder: str, row) -> None:
+    """The list is what was agreed to. A pile that has grown since is another."""
+    if "files" not in row.data:
+        return
+    now = C.measure(folder)
+    if now.files != int(row.data["files"] or 0):
+        raise RuntimeError(
+            f"it held {int(row.data['files'] or 0):,} file(s) when the list was "
+            f"made and holds {now.files:,} now. Check the list again")
+    if row.data.get("mark") and now.mark != row.data["mark"]:
+        raise RuntimeError("other files are in it than when the list was made. "
+                           "Check the list again")
 
 
 def _refuse_unless_ours(folder: str) -> None:
@@ -365,10 +431,10 @@ register(Task(
     undo="On a share with a Recycle Bin they can be restored from File "
          "Station. Without one, this is the one thing in the app that "
          "really loses photos.",
-    reads=('library', 'raw', 'previews', 'develop'),
+    reads=('library', 'raw', 'previews', 'develop', 'video'),
     title="Clean up",
-    summary="Deletes the _Culled, _Duplicates and _NoLocation piles. The "
-            "only tool that really deletes.",
+    summary="Deletes the piles other tools made, such as _Culled and "
+            "_Duplicates. The only tool that really deletes.",
     icon="trash",
     order=60,
     options=[
@@ -389,6 +455,10 @@ register(Task(
                   "place by hand make when Keep originals is on. Off by "
                   "default: these are untouched originals, kept in case a "
                   "location was wrong."),
+        Flag("beforeretime", WHAT[3][1], default=False, group="Piles",
+             help="Deletes the _BeforeRetime folders that Fix the clock makes "
+                  "when Keep originals is on. Off by default: these are the "
+                  "photos as they were, kept in case the new time was wrong."),
         Flag("leftovers", "Thumbnail-only folders",
              default=False, group="Piles",
              help="Deletes folders that hold only system files such as "
@@ -432,6 +502,16 @@ register(Task(
                advanced=True,
                help="The top of the develop tree, so its piles are cleaned "
                     "too. Blank leaves it alone."),
+        Folder("video", "Video tree", tree=True, default="",
+               must_exist=False, setting="video", group="Other trees",
+               advanced=True,
+               help="The top of the video tree, so its piles are cleaned "
+                    "too. Blank leaves it alone."),
+        Folder("inbox", "Inbox", tree=True, default="",
+               must_exist=False, setting="inbox", group="Other trees",
+               advanced=True,
+               help="The Inbox, so the piles made while culling in it are "
+                    "cleaned too. Blank leaves it alone."),
     ],
     plan=plan,
     apply=apply,

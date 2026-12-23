@@ -27,7 +27,7 @@ fun rememberPhotoAccess(refused: (String) -> Unit, then: () -> Unit): () -> Unit
     val no by rememberUpdatedState(refused)
     val screen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (Storage.allowed(context)) go()
-        else no("Photo Manager still may not see the photos on this phone.")
+        else no("Gallery Manager still may not see the photos on this phone.")
     }
     val dialog = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         when {
@@ -35,7 +35,7 @@ fun rememberPhotoAccess(refused: (String) -> Unit, then: () -> Unit): () -> Unit
             !Storage.whole(context) || Build.VERSION.SDK_INT < 30 -> {
                 // Android stops showing a dialog that was refused twice. The
                 // app's own page in Settings is then the only way.
-                no("Allow photos and videos for Photo Manager, then come back.")
+                no("Allow photos and videos for Gallery Manager, then come back.")
                 screen.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                      Uri.parse("package:${context.packageName}")))
             }

@@ -1152,6 +1152,8 @@ body.viewing{overflow:hidden}
   border-radius:var(--r-card);padding:6px;box-shadow:0 14px 40px rgba(0,0,0,.5);z-index:5;
   animation:pm-rise .16s ease both}
 .vtop .vpop{bottom:auto;top:52px}
+/* On a phone it opens at the bottom, where the stars were lying over it. */
+.vtop:has(.vpop:not([hidden])){z-index:6}
 .vpop.vright{left:auto;right:0;transform:none}
 .vpop[hidden]{display:none}
 .vopt{display:flex;align-items:center;gap:10px;width:100%;margin:0;min-height:44px;padding:0 12px;
@@ -1249,7 +1251,8 @@ body.viewing{overflow:hidden}
   padding:0 12px;font-size:16px}
 .vpath{padding:6px 12px;word-break:break-all;font-family:ui-monospace,monospace;font-size:12px}
 .vkeys{padding:4px 12px 8px}
-.pagetoast{position:fixed;z-index:95;color:#f4f5f7;
+/* Both classes: .vtoast alone, further down, put it back under the viewer. */
+.vtoast.pagetoast{position:fixed;z-index:95;color:#f4f5f7;
   top:calc(env(safe-area-inset-top) + 64px)}
 .vtoast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 72px);transform:translateX(-50%);
   z-index:6;background:#2a2d33;border:1px solid rgba(255,255,255,.14);border-radius:var(--r-card);
@@ -1444,7 +1447,10 @@ fieldset.t-purple{border-top-color:var(--label-purple)}
   /* Rows as cards. `stack` is put on the table by the code that knows how many
      columns there are, so a two-column table stays a table. */
   table.stack{display:block}
-  table.stack thead{display:none}
+  table.stack tr.heads{border:0;padding:0 2px}
+  table.stack tr.heads::before{content:attr(data-h);color:var(--dim);font-size:12px;
+    padding-right:14px}
+  table.stack tr.heads th{display:inline-block;border:0;padding:6px 14px 6px 0}
   table.stack tbody{display:block}
   table.stack tr{display:block;border:1px solid var(--line);border-radius:var(--r-ctl);
     padding:8px 10px;margin:0 0 8px}
@@ -1456,7 +1462,10 @@ fieldset.t-purple{border-top-color:var(--label-purple)}
     font-size:12px;text-transform:uppercase;letter-spacing:.3px;
     padding-top:2px}
   table.stack td:first-child{font-weight:650;font-size:14px}
-  table.stack td:first-child::before{content:none}
+  table.stack td:first-child::before,table.stack tr.ghead td::before{content:none}
+  /* The buttons over the tree take a line of their own: the table used to be
+     squeezed into the 91px beside them. */
+  .twists{float:none;display:flex;flex-wrap:wrap;margin-top:8px}
   .scroll{overflow-x:visible}
 
   /* The picker, full screen. The veil's own padding is what was keeping it
@@ -1668,7 +1677,7 @@ fieldset.t-purple{border-top-color:var(--label-purple)}
 .gart .gl2{fill:none;stroke:var(--line);stroke-width:8}
 .gart .gg{fill:none;stroke:var(--good);stroke-width:8;stroke-linecap:round}
 .gart text{font:600 9.5px system-ui,sans-serif;fill:var(--dim)}
-.gart text.i{fill:var(--ink)} .gart text.on{fill:#fff;font-size:12px}
+.gart text.i{fill:var(--ink)} .gart text.on{fill:var(--on-accent);font-size:12px}
 #gspot{position:fixed;z-index:61;border-radius:var(--r-ctl);pointer-events:none;
   border:2px solid var(--accent);
   box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 30%,transparent),

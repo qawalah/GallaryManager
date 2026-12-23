@@ -1,7 +1,9 @@
 
 /* the map, when it is one you can go and look around */
 #pmmap.dragging{cursor:grabbing}
-#placemap .pmmap{cursor:grab}
+/* The map's own drag and pinch, not the page's: the browser took the finger
+   back after a few pixels. The page still scrolls from beside and below it. */
+#placemap .pmmap{cursor:grab;touch-action:none}
 .pmpin{position:absolute;transform:translate(-50%,-50%);margin:0;
   min-width:30px;height:30px;padding:0 9px;border-radius:999px;
   background:var(--accent);color:var(--on-accent);border:2px solid #fff;font-size:12px;

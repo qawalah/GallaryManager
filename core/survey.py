@@ -27,7 +27,7 @@ import zlib
 from dataclasses import dataclass, field, asdict
 
 from . import exif as E
-from . import heif
+from . import exclude, heif
 from .paths import CULLED, mirror, relative_under, skip_folder
 from .photo import is_picture, kind
 
@@ -315,8 +315,7 @@ def _count_and_size(folder: str, wanted) -> tuple:
     return n, size
 
 
-def look_at(folder: str, library: str, raw_root: str, previews_root: str,
-            video_root: str = "") -> FolderState:
+def look_at(folder: str, library: str) -> FolderState:
     """One folder, read from disk. The expensive part, and the cached one."""
     rel = relative_under(folder, library)
     state = FolderState(path=folder, name=os.path.basename(folder) or folder,
@@ -355,6 +354,19 @@ def look_at(folder: str, library: str, raw_root: str, previews_root: str,
                                  if state.first_taken else when)
             state.last_taken = max(state.last_taken, when)
 
+    return state
+
+
+def look_apart(state: FolderState, library: str, raw_root: str,
+               previews_root: str, video_root: str = "") -> FolderState:
+    """What the other trees hold for this folder. Counted every time, never
+    kept: the folder in the library does not change when its previews are made,
+    and which trees are counted is different on every screen that asks."""
+    folder, rel = state.path, state.rel
+    state.raws_apart = state.raw_bytes = 0
+    state.videos_apart = state.video_bytes = 0
+    state.previews = state.preview_bytes = 0
+    state.culled = state.culled_bytes = 0
     if raw_root:
         state.raws_apart, state.raw_bytes = _count_and_size(
             mirror(folder, library, raw_root), ("raw",))
@@ -365,8 +377,12 @@ def look_at(folder: str, library: str, raw_root: str, previews_root: str,
         state.previews, state.preview_bytes = _count_and_size(
             mirror(folder, library, previews_root), ("jpeg", "image"))
     if rel:
-        state.culled, state.culled_bytes = _count_and_size(
-            os.path.join(library, CULLED, rel), ("jpeg", "image", "raw"))
+        # In every tree: a cull that moved RAW files only said 0 here.
+        for root in dict.fromkeys(r for r in (library, raw_root) if r):
+            files, size = _count_and_size(
+                os.path.join(root, CULLED, rel), ("jpeg", "image", "raw"))
+            state.culled += files
+            state.culled_bytes += size
     return state
 
 
@@ -508,6 +524,7 @@ def survey(library: str, raw_root: str = "", previews_root: str = "",
     cache = cache if cache is not None else Cache()
 
     folders = []
+    away = exclude.now()
     for here, dirs, _names in os.walk(
             library, onerror=lambda e: out.errors.append(
                 f"{getattr(e, 'filename', library)}: {e.strerror or e}")):
@@ -516,6 +533,13 @@ def survey(library: str, raw_root: str = "", previews_root: str = "",
             if skip_folder(d):
                 continue
             if left_out(os.path.join(here, d)):
+                out.left_out += 1
+                continue
+            hit = exclude.blocks(os.path.join(here, d), away) if away else ""
+            if hit:
+                # Setup's skip list, as every other tool counts it.
+                exclude.met(hit, sum(len(names) for _h, _d, names in
+                                     os.walk(os.path.join(here, d))))
                 out.left_out += 1
                 continue
             keep.append(d)
@@ -528,12 +552,12 @@ def survey(library: str, raw_root: str = "", previews_root: str = "",
         sig = signature(here)
         state = None if rescan else cache.get(here, sig)
         if state is None:
-            state = look_at(here, library, raw_root, previews_root,
-                            video_root)
+            state = look_at(here, library)
             cache.put(here, sig, state)
             out.read += 1
         else:
             out.reused += 1
+        look_apart(state, library, raw_root, previews_root, video_root)
         state.children = children
         out.folders[here] = state
 

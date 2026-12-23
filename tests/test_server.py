@@ -121,7 +121,7 @@ class ThePageLoads(Served):
     def test_the_html_is_served(self):
         with urllib.request.urlopen(self.base) as f:
             body = f.read().decode()
-        self.assertIn("Photo Manager", body)
+        self.assertIn("Gallery Manager", body)
 
     def test_every_task_is_offered_with_a_form(self):
         info = self.get("api/tasks")
@@ -278,9 +278,10 @@ class SeeingThePhoto(Served):
 
     def test_something_that_is_not_a_picture_is_refused(self):
         """Otherwise this is a way to read any file on the NAS."""
-        other = os.path.join(self.dir, "notes.txt")
+        other = os.path.join(self.lib, "notes.txt")
         with open(other, "w", encoding="utf-8") as fh:
             fh.write("private")
+        S.ALLOWED_ROOTS[:] = [os.path.realpath(self.lib)]
         self.assertEqual(self.fetch(other)[0], 415)
 
     def test_and_so_is_a_photo_outside_the_allowed_folders(self):
@@ -289,7 +290,11 @@ class SeeingThePhoto(Served):
         self.assertEqual(self.fetch(photo)[0], 403)
 
     def test_a_file_that_is_not_there_is_a_404_not_a_traceback(self):
-        self.assertEqual(self.fetch("/no/such/photo.jpg")[0], 404)
+        self.assertEqual(self.fetch(os.path.join(self.lib, "none.jpg"))[0], 404)
+        # Outside the folders, there or not, the answer is the same: a 404 for
+        # one and a 403 for the other would say what is on the disk.
+        self.assertEqual(self.fetch("/no/such/photo.jpg")[0], 403)
+        self.assertEqual(self.fetch("/etc/hostname")[0], 403)
 
 
 class AskingForAPassword(Served):

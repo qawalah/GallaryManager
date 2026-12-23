@@ -31,7 +31,7 @@ def walk(root: str, skip_names: set[str] | None = None,
          include_junk: bool = False, include_ours: bool = False) -> Walk:
     """Every file under `root`.
 
-    The folders this app made - _Culled, _NoLocation, _Duplicates - are skipped
+    The folders this app made - _Culled, _NoLocation, _Duplicates, _BeforeRetime - are skipped
     unless asked for. They hold copies of things already in the tree, and walking
     them means a photo put aside last week gets examined again, re-mirrored, or
     backed up a second time. Pass include_ours=True to look inside them on purpose.

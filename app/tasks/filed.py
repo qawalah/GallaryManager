@@ -28,15 +28,16 @@ takes it off the tablet on the next send.
 from __future__ import annotations
 
 import os
-import shutil
 
 from app.registry import (Choice, Flag, Folder, Option, Plan, Result, Row,
                           Task, register)
 from core import facts, meter
 from core import cleanup, moves, perms
-from core import ledger, walk
+from core import ledger, renames, walk
+from core import settings as S
 from core.pairs import build_index, find_partner, identity
-from core.paths import anchor_for, ensure_folder, safe_target, under
+from core.paths import (already_at, anchor_for, companions, ensure_folder,
+                        numbered, safe_target, under)
 from core.photo import kind, read_capture
 
 WHERE = [
@@ -45,8 +46,8 @@ WHERE = [
 ]
 
 
-def _same_file(a: str, b: str) -> bool:
-    """Is what is already filed there this very export, arriving again?
+def _same_file(a: str, b: str) -> str:
+    """Which filed copy, if any, is this very export? Is what is already filed there this very export, arriving again?
 
     The export folder is a ONE-WAY sync from the tablet, and one-way means the
     tablet keeps its copy: moving the file out of the inbox here can have it
@@ -54,16 +55,14 @@ def _same_file(a: str, b: str) -> bool:
     land beside the first as "photo (1).jpg". A week of that is a shoot folder
     full of numbered copies of one photograph.
 
-    Name and size, not content: an export that came back byte-identical is the
-    sync doing its job, and an export you deliberately made again after more
-    editing is a different number of bytes and SHOULD land. Hashing every pair
-    would be minutes of reading to separate those two, and the answer would be
-    the same one.
+    The same bytes, not only the same size. The copy in the export folder is
+    removed on this answer, and where the share has no Recycle Bin that is for
+    good. Only files of equal size are read, so it costs little.
+
+    Every numbered version is asked: a second export filed as x_1.jpg came back
+    with the next sync and was filed again as x_2, x_3 and so on.
     """
-    try:
-        return os.path.getsize(a) == os.path.getsize(b)
-    except OSError:
-        return False
+    return already_at(a, b)
 
 
 def plan(opts, progress=None) -> Plan:
@@ -72,11 +71,17 @@ def plan(opts, progress=None) -> Plan:
     library = (opts.get("folder") or "").strip()
     where = str(opts.get("where") or "subfolder")
     into = (opts.get("subfolder") or "Developed").strip() or "Developed"
-    tidy = bool(opts.get("tidy_resync", True))
+    keep = bool(opts.get("keep_exports", False))
+    # Kept means kept: the next run must not clear what this one was told to leave.
+    tidy = bool(opts.get("tidy_resync", True)) and not keep
 
     if not inbox or not os.path.isdir(inbox):
         p.blocked = (f"There is no folder at {inbox!r}. This is the folder "
                      f"Lightroom exports into on the tablet, synced back to the NAS.")
+        return p
+    why = renames.trouble(into) if where == "subfolder" else ""
+    if why:
+        p.blocked = f"The subfolder name {into!r} cannot be used: {why}."
         return p
     if not library or not os.path.isdir(library):
         p.blocked = f"There is no library at {library!r}"
@@ -85,6 +90,12 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = ("The exports folder is inside the library, so every export "
                      "would be read as an original photo and matched against "
                      "itself. Keep it outside.")
+        return p
+
+    if under(library, inbox):
+        p.blocked = ("The library is inside the exports folder, so every original "
+                     "in it would be filed as if it were an export. Choose the "
+                     "folder that holds only the exports.")
         return p
 
     exports = walk.walk(inbox)
@@ -109,8 +120,9 @@ def plan(opts, progress=None) -> Plan:
                             progress=(lambda i, n, x: progress(i, n, x, "OK"))
                             if progress else None)
 
-    filed = lost = ambiguous = again = 0
+    filed = lost = ambiguous = again = unsure = 0
     marks = []
+    spoken: set = set()                # names given out already in this run
     for path in sorted(exports.files):
         if kind(path) not in ("jpeg", "image"):
             continue
@@ -129,13 +141,20 @@ def plan(opts, progress=None) -> Plan:
                                   "left where it is"))
             continue
 
+        if not m.confident:
+            unsure += 1
+            p.skipped.append((path, f"it may come from {m.jpeg}, but that is {m.how}. "
+                                    f"Left where it is"))
+            continue
+
         home = os.path.dirname(m.jpeg)
         if where == "subfolder":
             home = os.path.join(home, into)
         target = os.path.join(home, os.path.basename(path))
 
         # Already filed, and here again because the sync put it back.
-        if os.path.isfile(target) and _same_file(path, target):
+        have = _same_file(path, target)
+        if have:
             again += 1
             if tidy:
                 p.rows.append(Row(
@@ -147,15 +166,21 @@ def plan(opts, progress=None) -> Plan:
                     data={"from": path, "to": "", "drop": True}))
             else:
                 p.skipped.append((path,
-                                  f"already filed in {os.path.dirname(target)}, "
-                                  f"same size - the tablet's sync put this copy "
-                                  f"back. Left where it is."))
+                                  f"already filed in {os.path.dirname(target)}. "
+                                  f"This copy is the same file, and is left where "
+                                  f"it is."))
             continue
         # A DIFFERENT file of the same name already filed there: you exported
         # this photograph again after more editing. Both are kept - the newer
         # one lands numbered - but the plan has to say so, or it shows a name
         # and writes another one.
-        second = os.path.isfile(target)
+        second = os.path.isfile(target) or os.path.normcase(target) in spoken
+        stem, ext = os.path.splitext(target)
+        n = 0
+        while os.path.exists(target) or os.path.normcase(target) in spoken:
+            n += 1
+            target = numbered(stem, n, ext)
+        spoken.add(os.path.normcase(target))
         filed += 1
         marks.append({"key": ledger.key(identity(cap, path)),
                       "name": os.path.basename(path),
@@ -174,6 +199,16 @@ def plan(opts, progress=None) -> Plan:
                       "replaced" if second else ""),
             data={"from": path, "to": target,
                   "mark": marks[-1] if marks else None}))
+        # What the editor wrote about it, which stayed in the Inbox for good.
+        for side in companions(path):
+            to = (target if side.startswith(path) else os.path.splitext(target)[0]) \
+                + os.path.splitext(side)[1]
+            if not os.path.exists(to) and os.path.normcase(to) not in spoken:
+                spoken.add(os.path.normcase(to))
+                p.rows.append(Row(
+                    what="sidecar", name=os.path.basename(side), source=side,
+                    target=to, detail=f"goes with {os.path.basename(target)}",
+                    data={"from": side, "to": to, "with": path}))
 
     # Only the rows that file something count as "File". The others take a copy
     # the sync brought back out of the export folder, and calling those filed
@@ -187,16 +222,21 @@ def plan(opts, progress=None) -> Plan:
     facts_for.save()
     p.stats = [
         ("Files opened", facts_for.said()),
-        ("Exports found", f"{filed + lost + ambiguous + again:,}"),
+        ("Exports found", f"{filed + lost + ambiguous + again + unsure:,}"),
         ("To file", f"{filed:,}"),
         ("Back again from the sync", f"{again:,}"),
         ("No original found", f"{lost:,}"),
         ("Ambiguous - left alone", f"{ambiguous:,}"),
+        ("Matched by name alone - left alone", f"{unsure:,}"),
         ("Already recorded as developed", f"{len(ledger.read()):,}"),
     ]
     p.notes.append("Each export is matched to its original by capture time, camera "
                    "and name - it has no path of its own to go by, and Lightroom "
                    "writes them all into one folder.")
+    if where == "subfolder" and into.lower() not in S.load().ignored():
+        p.data["skip_name"] = into
+        p.notes.append(f"{into} is added to the folders the app never scans, in "
+                       f"Setup. Exports read as photos would be listed twice.")
     if where == "subfolder":
         p.notes.append(f"They go into a '{into}' subfolder of the shoot. An export "
                        f"has the same name, time and camera as the original JPEG, so "
@@ -237,6 +277,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
     keep = bool(plan.opts.get("keep_exports", False))
     marks = []
+    stayed: set = set()
     for i, row in enumerate(plan.rows, 1):
         if cancelled and cancelled():
             result.cancelled = True
@@ -244,6 +285,8 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         status = "OK"
         try:
             src, dst = row.data["from"], row.data["to"]
+            if row.data.get("with") in stayed:
+                raise RuntimeError("its photo stayed, so it stays with it")
             if not os.path.isfile(src):
                 raise FileNotFoundError("it is no longer there")
             if row.data.get("drop"):
@@ -264,9 +307,10 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 continue
             if keep:
                 ensure_folder(os.path.dirname(dst))
-                dst = safe_target(dst)
-                shutil.copy2(src, dst)
-                meter.copied(row.size)
+                dst = already_at(src, dst) or safe_target(dst)
+                if not os.path.exists(dst):
+                    moves.copy_whole(src, dst)
+                    meter.copied(row.size)
             else:
                 # Written down as it is made, so History can put it back.
                 dst = moves.shift(result, src, dst)
@@ -280,9 +324,10 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             else:
                 perms.like_parent(dst)
             if row.data.get("mark"):
-                marks.append(row.data["mark"])
+                marks.append(dict(row.data["mark"], filed=dst))
             result.done += 1
         except Exception as exc:                    # noqa: BLE001
+            stayed.add(row.source)
             status = result.blame(row.name, exc)
         if progress:
             progress(i, len(plan.rows), row.name, status)
@@ -290,13 +335,17 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     # Only what actually landed is recorded. Marking a photo developed when its
     # export failed to move would take it off the tablet with the work not done.
     written = ledger.add(marks)
-    result.stats = [("Filed", f"{result.done:,}"),
+    name = plan.data.get("skip_name")
+    if name and marks:
+        S.save({"ignore": ", ".join(
+            [x for x in [str(S.load()["ignore"] or "").strip().strip(",")] if x]
+            + [name])})
+    result.stats = [("Filed", f"{len(marks):,}"),
                     ("Recorded as developed", f"{written:,}"),
                     ("Failed", f"{result.failed:,}")]
-    if not result.details:
-        result.details.append(
-            "Each one is beside the photo it came from, and recorded as developed - "
-            "so the next 'Send to develop' takes it off the tablet.")
+    result.close(
+        "Each one is beside the photo it came from, and recorded as developed - "
+        "so the next 'Send to develop' takes it off the tablet.")
     return result
 
 
@@ -339,6 +388,7 @@ register(Task(
         # refused the whole task.
         Option("subfolder", "Subfolder name", default="Developed", kind="text",
                setting="filed_into",
+               only_when="where=subfolder",
                help="The name of the subfolder, default Developed. A name, "
                     "not a path: it is made inside whichever shoot each "
                     "export belongs to. The name is also added to the "

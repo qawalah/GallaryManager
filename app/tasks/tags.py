@@ -3,7 +3,7 @@
 A star says how good a frame is. A colour says what you want DONE with it. A
 TAG is the one of the three that other programs can search: Synology Photos
 looks for it, Explorer shows it in its Tags column, Lightroom and darktable both
-read it, and none of them can search "the ones I marked green in Photo Manager".
+read it, and none of them can search "the ones I marked green in Gallery Manager".
 
 So tagging is the bridge out of this app, and there are three ways a photograph
 ends up needing one, all of them here rather than scattered:
@@ -42,6 +42,8 @@ from app.registry import (Choice, Flag, Folder, Number, Option, Plan, Result,
                           Row, Task, register)
 from core import facts, tagwrite, walk
 from core import labels as L
+from core import tags as tagread
+from core.exifwrite import rejected
 from core.photo import kind
 
 WHICH = [
@@ -66,20 +68,6 @@ def _colour_choices():
     for d in L.defined():
         out.append((d.colour, d.title() + ("" if d.defined
                                            else " - not defined yet")))
-    return out
-
-
-def _words(text) -> list:
-    """The tags typed into the box, in the order they were typed.
-
-    Commas or new lines, because both are what people actually type, and a
-    trailing comma is not an empty tag.
-    """
-    out = []
-    for word in str(text or "").replace("\n", ",").split(","):
-        word = word.strip()
-        if word and word.lower() not in {o.lower() for o in out}:
-            out.append(word)
     return out
 
 
@@ -113,6 +101,8 @@ def _wanted(path, opts, facts_for, meanings) -> tuple:
         stars = facts_for.stars(path)
         want = int(opts.get("stars") or 0)
         if which == "unrated":
+            if not stars and rejected(path):
+                return False, "rejected"
             return (not stars), (f"rated {stars}" if stars else "")
         if which == "exact":
             return stars == want, f"rated {stars or 'not at all'}"
@@ -170,11 +160,16 @@ def plan(opts, progress=None) -> Plan:
         p.blocked = f"There is no folder at {missing[0]!r}"
         return p
 
-    typed = _words(opts.get("words"))
+    typed = tagread.wanted_list(opts.get("words"))
     from_colour = bool(opts.get("from_colour"))
     if not typed and not from_colour:
         p.blocked = ("Nothing would be written. Type some tags, or tick 'Add "
                      "the colour's tags' to use what each colour means.")
+        return p
+
+    if str(opts.get("which") or "") == "lens" and \
+            not str(opts.get("lens") or "").strip():
+        p.blocked = "Type part of the lens name in the Lens box."
         return p
 
     files = []
@@ -191,12 +186,13 @@ def plan(opts, progress=None) -> Plan:
     meanings = {d.colour: d for d in L.defined()}
 
     p.columns = ["Photograph", "Already has", "To add", "Why it matched"]
-    passed = complete = 0
+    passed = complete = videos = 0
     total = len(files)
     for i, path in enumerate(sorted(files), 1):
         if progress:
             progress(i, total, os.path.basename(path))
         if kind(path) not in ("jpeg", "image", "raw"):
+            videos += kind(path) == "video"
             continue
         yes, why_not = _wanted(path, opts, facts_for, meanings)
         if not yes:
@@ -245,6 +241,9 @@ def plan(opts, progress=None) -> Plan:
         ("Did not match the rule", f"{passed:,}"),
         ("Folders unreadable", f"{len(p.errors):,}"),
     ]
+    if videos:
+        p.notes.append(f"{videos:,} video(s) passed over. A video is tagged in "
+                       f"the viewer.")
     p.notes.append(
         "Tags are ADDED to whatever the photo already carries. Nothing is "
         "replaced, nothing is removed, and a word already there in any casing "
@@ -278,6 +277,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
         status = "OK"
         path, add = row.data["path"], row.data["tags"]
         try:
+            if not os.path.isfile(path):
+                # Its sidecar would be waiting for the next photo of that name.
+                raise FileNotFoundError("it is no longer there")
             got = tagwrite.add(path, add, in_file=in_file, in_sidecar=True)
             if not got["sidecar"] and not got["xmp"] and not got["windows"]:
                 raise RuntimeError("; ".join(got["errors"])
@@ -304,19 +306,19 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                     ("  inside the photo", f"{photos:,}"),
                     ("Failed", f"{result.failed:,}")]
     if result.done and not result.failed:
-        result.details.append(
-            "Written in both places: the sidecar, which every editor reads and "
-            "which is all a RAW can carry, and inside the JPEG, where Synology "
-            "Photos and Explorer look for tags.")
+        result.details.append(L.where_it_went(sidecars, photos))
     return result
 
 
 register(Task(
     name="tags",
     fold_groups=True,
+    open_groups=("Rule",),
     line="Put tags on a whole folder, or on whatever matches a rule.",
     verb="Tag",
-    unit="photographs",
+    unit="photos",
+    undo="The tags are written into the files, and there is no undo. This list "
+         "says what each file says now.",
     reads=("library", "raw", "previews"),
     title="Tag photos",
     parent="ratings",
@@ -341,19 +343,23 @@ register(Task(
                     "you rate and label more of them."),
         Number("stars", "Stars", default=4, minimum=1, maximum=5,
                group="Rule",
+               only_when="which=stars|exact",
                help="The rating the two rating rules compare with. 1 to 5, "
                     "default 4. Ignored by the other rules."),
         Choice("colour", "Colour label", default="", choices=_colour_choices,
                group="Rule",
+               only_when="which=colour",
                help="The colour label for the 'Carrying one colour label' "
                     "rule. Ignored by the other rules."),
         Option("lens", "Lens name contains", default="", group="Rule",
+               only_when="which=lens",
                help="Text the lens name must contain, for the 'Shot on a "
                     "lens' rule. Part of the name is enough: 25/F1.7 finds "
                     "LUMIX G 25/F1.7. The Storage tab lists the exact lens "
                     "names your cameras write."),
         Choice("focal", "Focal range", default="Normal (36-70mm)",
                choices=_focal_choices, group="Rule",
+               only_when="which=focal",
                help="The focal length range for the 'In a focal range' rule, "
                     "default Normal (36-70mm). The full-frame equivalent is "
                     "used where the camera records it, so 25mm on a GH4 "

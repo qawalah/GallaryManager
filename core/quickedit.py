@@ -25,9 +25,10 @@ from . import labels as L
 from . import settings as S
 from . import tags as tagread
 from . import tagwrite
-from .exifwrite import rating_of, set_rating, write_rating_sidecar
+from .exifwrite import rating_of, rejected, set_rating, write_rating_sidecar
 from .paths import companions, ensure_folder, under
 from .photo import kind
+from .replace import one_at_a_time
 from .sidecar import beside
 from .store import store_path
 
@@ -101,12 +102,16 @@ def _forget(paths) -> None:
         r.save()
     except Exception:                                  # noqa: BLE001
         pass
+    # And the library's index, or Photos goes on showing the old stars.
+    from . import catalogue
+    catalogue.changed(paths)
 
 
 def state(path: str) -> dict:
     path = _check(path)
     return {"path": path,
             "stars": int(rating_of(path) or 0),
+            "rejected": rejected(path),
             "colour": L.colour_of(path) or "",
             "tags": tagread.tags_of(path)}
 
@@ -163,6 +168,7 @@ def shot(path: str) -> dict:
     return out
 
 
+@one_at_a_time
 def _each(path: str, write) -> dict:
     """Write to every copy; the one on screen must work, the others try."""
     path = _check(path)
@@ -183,7 +189,10 @@ def _each(path: str, write) -> dict:
 
 
 def set_stars(path: str, stars) -> dict:
-    stars = int(stars)
+    try:
+        stars = int(stars)
+    except (TypeError, ValueError):
+        raise Refused("stars are 0 to 5") from None
     if not 0 <= stars <= 5:
         raise Refused("stars are 0 to 5")
 
@@ -191,14 +200,7 @@ def set_stars(path: str, stars) -> dict:
         try:
             set_rating(one, stars)
         except ValueError:
-            # A JPEG with no EXIF block at all (a messenger app stripped it)
-            # has nowhere inside to hold stars - the sidecar still can.
-            write_rating_sidecar(one, stars)
-            return
-        # A JPEG is rated inside the file - but a sidecar beside it that also
-        # carries a rating would still win when it is read back.
-        if kind(one) == "jpeg" and beside(one):
-            write_rating_sidecar(one, stars)
+            write_rating_sidecar(one, stars)     # the photo refused; this can hold it
     return _each(path, write)
 
 
@@ -216,15 +218,17 @@ def set_colour(path: str, colour: str) -> dict:
 
 
 def add_tag(path: str, word: str) -> dict:
-    word = str(word or "").strip()
-    if not word:
+    # Commas separate tags here as they do in Tag photos.
+    words = tagread.wanted_list(word)
+    if not words:
         raise Refused("a tag needs a word")
     def write(one):
-        got = tagwrite.add(one, [word])
+        got = tagwrite.add(one, words)
         if not (got["sidecar"] or got["xmp"] or got["windows"]):
             raise RuntimeError("; ".join(got["errors"]) or "nothing written")
     out = _each(path, write)
-    remember(word)
+    for word in reversed(words):
+        remember(word)
     return out
 
 
@@ -244,6 +248,7 @@ def remove_tag(path: str, word: str) -> dict:
     return out
 
 
+@one_at_a_time
 def unlocate(path: str) -> dict:
     """Take the location off this shot - out of every copy of it.
 
@@ -279,7 +284,9 @@ def unlocate(path: str) -> dict:
     out["copies"] = len(done)
     out["failed"] = failed
     out["taken"] = taken
-    out["located"] = False
+    # A HEIC's own position is inside the file, which this app does not rewrite.
+    from .places import coordinates_of
+    out["located"] = bool(coordinates_of(path))
     return out
 
 
@@ -307,12 +314,11 @@ def about(path: str) -> dict:
     except Exception:                                  # noqa: BLE001
         out["taken"] = out["camera"] = out["lens"] = ""
     try:
-        from .photo import read_gps
-        where = read_gps(path)
-        out["located"] = bool(where and where.has_gps)
-        if out["located"]:
-            out["lat"] = round(float(where.lat), 6)
-            out["lon"] = round(float(where.lon), 6)
+        from .places import coordinates_of
+        where = coordinates_of(path)
+        out["located"] = bool(where)
+        if where:
+            out["lat"], out["lon"] = (round(float(v), 6) for v in where)
     except Exception:                                  # noqa: BLE001
         out["located"] = False
     beside_it = []
@@ -331,6 +337,7 @@ def about(path: str) -> dict:
     return out
 
 
+@one_at_a_time
 def delete(path: str) -> dict:
     """Every copy and its sidecars into the Recycle Bin. Returns the moves.
 
@@ -358,8 +365,9 @@ def delete(path: str) -> dict:
     from . import moves as M
     book = _Book()
     try:
-        for f, bin_folder in going:
-            M.shift(book, f, C.recycle_target(f, bin_folder))
+        with M.leaving(f for f, _bin in going):
+            for f, bin_folder in going:
+                M.shift(book, f, C.recycle_target(f, bin_folder))
     except OSError as exc:
         _gone(book.moves)
         raise Partly(f"{os.path.basename(f)} could not be moved to the Recycle "
@@ -390,20 +398,14 @@ def _gone(moves) -> None:
 
 def undo(moves) -> dict:
     """Put deleted files back - only out of a Recycle Bin, only where empty."""
-    back = 0
-    for pair in moves or []:
-        try:
-            src_was, now = str(pair[0]), str(pair[1])
-        except (TypeError, IndexError):
-            continue
-        if C.RECYCLE not in now.split(os.sep) or not os.path.isfile(now):
-            continue
-        if os.path.exists(src_was):
-            continue
-        ensure_folder(os.path.dirname(src_was))
-        shutil.move(now, src_was)
-        back += 1
-    return {"restored": back}
+    from . import moves as M
+    asked = [m for m in moves or [] if isinstance(m, (list, tuple)) and len(m) == 2
+             and C.RECYCLE in str(m[1]).split(os.sep) and os.path.isfile(str(m[1]))]
+    book = _Book()
+    out = M.put_back(asked, result=book)
+    _forget([back for _now, back in book.moves])
+    return {"restored": out["done"], "moves": book.moves,
+            "left": [f"{os.path.basename(t)}: {why}" for t, why in out["refused"]]}
 
 
 # ------------------------------------------------------------ recent tags
@@ -429,10 +431,11 @@ def remember(word: str) -> None:
         pass
 
 
-def vocabulary(extra=()) -> list:
-    """Tags to offer: recent ones first, then the colours' words, then these."""
+def vocabulary(extra=(), used=()) -> list:
+    """Tags to offer: recent ones first, then the library's own as `used` has
+    them (most used first), then the colours' words, then these."""
     out = []
-    words = list(recent())
+    words = list(recent()) + list(used)
     for d in L.defined():
         words += [d.name] + list(d.keywords)
     words += list(extra)

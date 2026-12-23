@@ -5,8 +5,9 @@ in `app/version.py`, and the page header shows it.
 
 ## 4.1.0 - 2026-12-22
 
-For the Android app 2.0.0, which can now back up to a server and carries this
-same server inside it for the photos on the phone. Nothing on the page changed.
+What stopped a first-time user, a server the phone can back up to (Android app
+2.0.0), and a second sweep of every link between two features: 145 more
+findings, 144 of them fixed.
 
 ### Added
 
@@ -17,6 +18,319 @@ same server inside it for the photos on the phone. Nothing on the page changed.
   which of a list are there already. Only photos, RAWs, videos and the small
   files cameras put beside them are taken, only into the folders the page may
   use, and only from somebody signed in. `/api/client` lists it as `upload`.
+- **Get started builds the sample in one press**, in a folder of its own, and
+  shows it.
+- **Home and Photos say how many photos wait in the Inbox.**
+- **Put it back** and **See the photos** on the result of a run that moved files.
+- **Ready-made flows** on the Flows page: sort the Inbox, look for duplicates,
+  make previews, the developing loop. Each is added switched off. A step's boxes
+  have their help and a Browse button.
+- A filtered grid says "Showing 16 of 316 photos", with Show everything.
+- Places offers town names. Without them a place is named after its folder.
+- The guide has a page of the words used in the app.
+
+### Changed
+
+- **A shot moves as one.** Photo, RAW, sidecar, preview and finished edits go
+  together, stop together, and come back together. One number for all of them
+  where a name is taken.
+- **A list that has gone stale is refused, row by row.** A photo rated, renamed
+  or replaced since Check the list stays where it is.
+- **Forms ask only what your answers use.** Fix the clock shows the shift boxes
+  for a fixed amount and the real time for a photo, Tag photos the one box its
+  rule reads. The trees that come from Setup are named under the folder rather
+  than asked for. Turn off Trees from Setup to type others. The steps of a flow
+  do the same, and always show what was set on them.
+- **Search from Photos keeps the folder**, and has Photos and videos, which is
+  what Photos and the charts count. What it has no box for is named.
+- **See the photos** shows the photos of that run when they went to several folders.
+- Back answers an open question with no. Reload page keeps your place.
+- Pages of tools that write into files say there is no undo.
+- **Sort into folders opens on the Inbox** when photos wait there, with the
+  library as the destination. The folder you last used still comes first. The
+  plan says where the new folders are built.
+- **Cull by rating asks its two questions in the open**, in words: which RAW
+  files to move, and which photos. The defaults are the same.
+- After Check the list, the page moves to the answer, and the button to apply it
+  is above the list.
+- History lists its runs when it opens.
+- **Photos with no date come last**, under "No date", rather than as this month's.
+- The charts on Home are folded under Library details.
+- The viewer's tag list starts with the tags your library uses most.
+- On a phone: one row for the selection bar and one for search, the date under
+  the photo's number, Setup folded to its trees, larger touch areas, and Flows in
+  the header only while one is on. What left a bar is in its More menu.
+
+### Fixed
+
+- **A phone's backup never replaces another photo of the same name.** Stars and
+  tags given on both sides are joined.
+- Photos rated out of a filter no longer make the viewer skip the next ones.
+- Undo from the viewer, the grid and File explorer brings the whole shot back,
+  and says what it had to leave and why.
+- Removing the sample no longer clears a library chosen after it.
+- Flows and Skip everywhere follow a folder that is renamed, and the trees
+  follow Setup.
+- Geotag finds the positions Location timeline kept, and Fix the clock corrects
+  previews too.
+- Separate RAWs says copy when it copies, and names the sidecar a photo keeps.
+- A folder left out of Photos says so when you stand in it.
+- Places counts a photo once. Everything below has one heading for each folder.
+- Save flows says "Saved." The word was wiped as it was written.
+- A long path in a box shows its end.
+
+## 4.0.6 - 2026-12-22
+
+Every medium and low bug of the December audit: 133 findings.
+
+### Changed
+
+- **Back and Forward work everywhere.** A filter, a folder and a jump are steps
+  of their own, Forward goes forward, and Back closes an open photo or the folder
+  picker first. A reload keeps your place and the way back.
+- **The viewer walks the whole library**, not only the photos loaded so far.
+- After a jump to a month, **Newer photos** loads what is above it. Select all on
+  a month takes the whole month.
+- **Tag** is on the selection bar. The map can be dragged and pinched by touch.
+- The buttons of the folder picker can be used from the keyboard.
+- Counts read as words: "1 file", "12 copies".
+- The sample library has a bracket inside the library, so Thin brackets has
+  something to show.
+- A backup also holds the Wording edits, Hijri month starts and window setting.
+
+### Fixed
+
+Photos, albums and places:
+
+- Keep as an album keeps what the open Filters panel says, and Enter no longer
+  asks for the name twice.
+- A card on Albums, People and Places counts what it opens.
+- Geotag opened from a photo gets its folder. A selection is still there after
+  Back. A new screen opens at its top.
+- The folder table on Home has the full width of a phone.
+
+Files:
+
+- Sort into folders takes a window of 0 hours as none, moves `a.JPG.xmp` with its
+  photo, and refuses a pattern that begins in a pile.
+- Power rename can swap two names. Undo puts back folders inside folders.
+- File explorer: a move onto the same folder changes nothing, the library itself
+  cannot be renamed or deleted, and names the app would hide are refused.
+- Separate RAWs with Copy, and File developed with Keep exports, make one copy
+  however often they run. Undo of File developed unmarks the photo.
+- A stopped or failed run no longer says everything was done.
+
+Review and Maintain:
+
+- Cull leaves a photo you rated after the list was made. A bracket is kept or
+  culled whole.
+- Find duplicates moves an exact copy that has a re-saved version beside it, says
+  when only the copy is rated, and leaves empty files alone.
+- Clean up counts nothing as freed until it leaves the Recycle Bin.
+- Library, Storage and Compare count the same photos as Search.
+- Put a run back says when it is partial, and shows From and To the right way.
+
+Metadata:
+
+- Sidecars in UTF-16, Latin-1 or with single quotes survive an edit.
+- Fix the clock keeps the order of a burst, and moves the XMP dates too.
+- Pin reads more kinds of map link. Import timeline survives one odd entry.
+- A photo rejected in Lightroom says so in the viewer.
+
+Server, flows and settings:
+
+- A flow keeps its interval over a restart, two tabs cannot save over each other,
+  and pairs such as Cull and Thin brackets are no longer called a loop.
+- A run cut off by a restart is in History.
+- File explorer and the viewer wait for a run that is writing in the same folder.
+- One wrong value in a settings file no longer stops the app.
+- Sign out everywhere needs you to be signed in. A password changed on the
+  command line counts at once.
+
+## 4.0.5 - 2026-12-22
+
+Every remaining high bug of the December audit.
+
+### Changed
+
+- **The search box in Photos finds words anywhere**: file name, folders, camera,
+  lens, tags and place. "canon cape town" works. Search has the same, as Words.
+- **Renaming a photo renames its RAW, preview and sidecars**, and a folder takes
+  the same folder in the other trees. File explorer, the viewer and Power rename
+  all do it, and Undo puts every one back.
+- Clean up can empty `_BeforeRetime`, the originals Fix the clock keeps. Off by
+  default.
+- Emptying Exposure's or Find blurry's tag box makes a report, as the help said.
+
+### Fixed
+
+Files:
+
+- **A JPEG and a RAW side by side share one sidecar.** Moving, culling or deleting
+  one took it from the other. The one that stays now keeps it.
+- **A RAW is no longer moved on its file name alone.** Cull, Thin brackets, Find
+  blurry, Re-mirror and File developed list it instead. A RAW that two photos
+  share stays while one of them does.
+- Videos and previews moved to their place bring their sidecar.
+- Sort into folders brings the preview of a photo ending in `.JPG`, and puts the
+  RAWs of an Inbox outside the library where the photo went.
+- A move refused half way leaves no copy behind.
+- File developed refuses an exports folder that holds the library.
+
+Metadata:
+
+- **Removing the location removes it everywhere**, from the photo's own XMP too.
+  Geotag and Pin see a location held only there, or in the sidecar.
+- Removing the last tag, or adding a tag of one character, wrote a garbage tag.
+- An empty or unusual sidecar is written or refused, never "saved" for nothing. A
+  full disk no longer cuts one short.
+- Two edits to one photo at the same moment both count.
+- Apply label leaves the colour a RAW or preview has, unless Replace is on.
+- Copy ratings works on a photo whose sidecar already holds a rating.
+
+Time and place:
+
+- **Fix the clock, stopped half way, can be finished.** Running it again moved the
+  first photos twice. Its kept originals are never written over.
+- Geotag places photos taken during a long stay, and across the 180th meridian.
+  Import your timeline again for the long stays.
+- An iPhone Timeline export can be imported. An old Takeout is called by its name.
+- A HEIC whose clock was fixed is placed by the new time.
+
+Everywhere else:
+
+- **Undo can be seen and pressed** over an open photo and on a scrolled page.
+- **An emptied box on Setup or Colour meanings stays empty.**
+- **Automation shows in the list of runs**, can be stopped, and waits its turn. It
+  ran where nothing else could see it.
+- Automation runs only the flow it showed you, as it was then.
+- A damaged password file locks the app instead of opening it.
+- "Taken on or before 2022" means all of 2022.
+- Library and Storage count the RAWs, previews and videos as they are now.
+- History says when a pile was deleted for good.
+
+## 4.0.4 - 2026-12-22
+
+What one screen does now shows on the others.
+
+### Fixed
+
+- **A star, colour, tag, rename, delete or Undo shows in Photos at once**, on
+  the photo, in the side panel, in filters, albums and counts. It took up to six
+  minutes, and a photo then moved kept its old stars for good.
+- Photos catches up after any run without being left and reopened. It keeps
+  your scroll position and your selection.
+- **A person, a place or a filter shows the whole library**, not the last folder
+  Photos stood in. A folder on Home opens that folder, with all below it.
+- Search in one folder, then Show in Photos, stays in that folder.
+- Filters and the search box now work inside an album. The Filters panel keeps
+  what it has no box for, such as a place, and shows it as a chip.
+- Editing an album made from a place keeps the place. Search a folder instead
+  takes the album and the search text with it.
+- A kept search or album of unrated photos is no longer kept as every photo.
+- **A selection in several folders** sent to a tool that takes one says which
+  one it has, and offers the others.
+- **Typing in Tags no longer rates or deletes the photo.** On a phone, the menu
+  in the viewer no longer sits under the stars.
+- Home's Latest opens the photo you pressed.
+- Back to a tool finds its form and its list as you left them.
+- **A flow with Sort into folders or Tag photos now runs.** A step with folders
+  of its own watches those. A step with none says where to choose one.
+
+## 4.0.3 - 2026-12-22
+
+No more ways to lose something, a sample library worth learning on, and a limit
+on which folders the app may touch.
+
+### Changed
+
+- **The sample library is big enough to learn on, and its photos are of
+  things.** About 400 photos over seven years of trips, each one a drawing you
+  can name (a lighthouse, a camel, a birthday cake) with tags, stars, colour
+  labels, places and three people. It was 32 coloured gradients. The old size
+  is still there: Sample size, Small.
+
+### Fixed
+
+- **Removing the sample library deleted everything in its folder**, your own
+  photos included, while saying nothing of yours was in it. It now deletes only
+  the files the sample made and lists what it leaves. It is also only built in
+  a new or empty folder.
+- The sample shows up once it is built: Point Setup at it starts on. It has a
+  Recycle Bin of its own, so deleting can be practised too.
+- Building the sample a second time with Point Setup at it on no longer
+  forgets where your own folders were.
+
+Ways to lose something, found by the audit in `docs/AUDIT.md`:
+
+- **Clean up** deleted photos culled a minute ago when an age was set, because it
+  read each photo's own date. It also went into skipped folders, and deleted
+  files that arrived after the list was made.
+- **Send to develop** deleted anything in the develop tree it did not expect:
+  finished edits, notes, the last copy of a photo. It now removes only an
+  unchanged copy it sent, whose original is still there.
+- **Make previews** wiped ratings made on a preview when it was remade.
+- **Sort into folders and File explorer** could give one photo's rating and RAW
+  file to another photo of the same name. A shot now takes one number.
+- **Find duplicates** put a real photo aside and kept a link to it.
+- **New .xmp files could not be read by other programs.** Ratings, colours,
+  places and dates are now where Lightroom and others look. A value with & or
+  quotes in it reads back as typed.
+- **The command line** read `--recycle Y` as no and `--older_than 30d` as no
+  limit. A value or word it cannot read now stops it, and `setup --apply` saves.
+- **Settings** saved twice at the same moment could be lost whole. A damaged
+  settings or flows file is now kept and mentioned, not replaced in silence.
+- The **Also allowed** box on Setup was never saved.
+
+### Added
+
+- **Repair sidecars**, under Maintain: repairs .xmp files made before this
+  release, so other programs can read them. Run it once.
+
+### Changed: which folders the app may touch
+
+- Without `ALLOWED_ROOTS`, every copy is now limited to the folders in Setup and
+  Also allowed, not only on a PC. The command line and flows obey the same limit.
+  A scheduled command that uses another folder needs it added once:
+  `setup --also_allowed <folder> --apply`. `ALLOWED_ROOTS=/` allows everything.
+
+## 4.0.2 - 2026-12-22
+
+### Changed
+
+- **The app is called Gallery Manager.** It was Photo Manager. The name
+  changes on the page, the sign-in screen, the tray and the shortcuts, as it
+  does in the Android app (1.3.1). Settings, folders and addresses stay where
+  they are. A shortcut with the old name is replaced when a new one is made.
+
+## 4.0.1 - 2026-12-22
+
+First-time setup, on Windows and on the NAS, and a new icon.
+
+### Added
+
+- **Get started**, the screen a new install opens on: choose the photo folder
+  (required), set a password (recommended), connect a phone (optional), and a
+  list of what can wait. It suggests a folder that looks like a photo library.
+- Setup marks **Library** as required and says that nothing else is.
+
+### Changed
+
+- **A new app icon**: one photo drawn up between two folders.
+- **Checklist** calls a part that was never set up "Optional", not "Worth a
+  look", so what is left as a warning is one.
+- **The NAS compose file has one line to edit**, down from two that had to
+  match, and one port number, down from two. A path that does not exist now
+  stops the project and is named.
+- **Install.bat** finds Python when it is not on the PATH, and says so when the
+  Python it finds is too old.
+
+### Fixed
+
+- **The phone app can find the NAS.** "Find on this network" never reached a
+  container with a mapped port; the compose file now uses the NAS's own network.
+  An installed NAS needs the new compose file for this.
+- A container no longer introduces itself to a phone by its Docker id.
 
 ## 4.0.0 - 2026-10-21
 

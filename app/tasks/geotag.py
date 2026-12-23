@@ -29,6 +29,7 @@ from core import geo, timeline, walk
 from core.exifwrite import write_gps, write_gps_sidecar
 from core.paths import NO_LOCATION, ensure_folder
 from core.photo import is_picture, kind, read_gps
+from core.places import coordinates_of
 from core.store import store_path
 
 ORPHAN_PAD_MINUTES = 60
@@ -129,22 +130,28 @@ def plan(opts) -> Plan:
     seen, pictures, already, no_time = [], 0, 0, 0
     lo = hi = None
     for path in found.files:
-        if not is_picture(path):
+        # A RAW as well: its position goes into the .xmp beside it.
+        if not is_picture(path) and kind(path) != "raw":
             continue
         pictures += 1
         g = read_gps(path)
-        if g.has_gps and not opts["replace"]:
+        # In the photo, its XMP or its sidecar: all three count as having one.
+        held = coordinates_of(path, g)
+        if held and not opts["replace"]:
             already += 1
             p.skipped.append((path, "already has a location"))
             continue
-        if g.has_gps and kind(path) != "jpeg":
+        if g.has_gps and (kind(path) != "jpeg" or opts.get("sidecar_only")):
             # A phone's HEIC carries its own position, and only a JPEG is
             # rewritten here. A sidecar beside it would be read second, after
             # the position in the file, so replacing it that way would only look
             # as if it had worked.
             already += 1
             p.skipped.append((path, "its own location is inside the file, "
-                                    "which this app does not rewrite"))
+                                    "which this app does not rewrite"
+                              if kind(path) != "jpeg" else
+                              "its own location is inside the photo, and Sidecars "
+                              "only would leave that one to be read"))
             continue
         if not g.taken:
             no_time += 1
@@ -156,9 +163,11 @@ def plan(opts) -> Plan:
 
     main, fallback = _references(opts, lo, hi, p.notes)
     order = str(opts.get("order") or "timeline")
-    first_name, second_name = (("the Timeline", "the photo folder")
+    mine = "the photo folder" if str(opts.get("phone") or "").strip() \
+        else "your photos"
+    first_name, second_name = (("the Timeline", mine)
                                if order.startswith("timeline")
-                               else ("the photo folder", "the Timeline"))
+                               else (mine, "the Timeline"))
     if main is None and fallback is None:
         p.blocked = ("Nothing to match against. Import a Google Timeline, or point "
                      "the photo-folder box at a folder of photos that already "
@@ -257,6 +266,10 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
             # gets the sidecar every other program reads for it.
             if sidecar_only or kind(path) != "jpeg":
                 write_gps_sidecar(path, lat, lon)
+                back = coordinates_of(path)
+                if not back or geo.distance_m(*back, lat, lon) > 5:
+                    raise ValueError("another position inside the file is still "
+                                     "the one that is read")
                 sidecars += 1
             else:
                 backup = ""
@@ -281,10 +294,14 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
     result.stats = [("Locations written into photos", f"{written:,}"),
                     ("Sidecars written", f"{sidecars:,}"),
                     ("Failed", f"{result.failed:,}")]
-    if not result.details:
+    if written and not sidecars and not result.failed and not result.cancelled:
         result.details.append(
             "Every location was written and read back from the file afterwards. "
             "The pixel data in each one was verified unchanged before it was replaced.")
+    elif written or sidecars:
+        result.details.append(
+            f"{written:,} written into photos and read back afterwards, "
+            f"{sidecars:,} into a .xmp beside the file.")
     return result
 
 
@@ -294,7 +311,7 @@ register(Task(
     line="Work out where each photo was taken, from the record of where you "
          "were that day.",
     verb="Geotag",
-    unit="photographs",
+    unit="photos",
     undo=UNDO,
     reads=('library',),
     title="Geotag",

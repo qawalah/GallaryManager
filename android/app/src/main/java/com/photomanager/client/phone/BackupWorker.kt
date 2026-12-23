@@ -54,21 +54,36 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val what = What.entries.firstOrNull { it.name == inputData.getString("what") } ?: What.PHONE
         val byHand = inputData.getBoolean("by_hand", false)
         val r = turn.withLock {
+            stop = false                 // a Stop pressed for the one before is not for this one
             _sending.value = _sending.value.copy(what = what, progress = BackupProgress(),
                                                  said = _sending.value.said - what)
             var words = "Stopped."
             try {
-                val got = send(what, byHand)
+                val got = try { send(what, byHand) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { BackupResult(0, 0, emptyList(), e.message ?: "It did not run.") }
                 words = say(got)
+                remember(what, words, trouble = !got.offline && !stop && (got.failed.isNotEmpty() || got.stopped.isNotBlank()),
+                         tell = !byHand)
                 got
             } finally {
                 _sending.value = _sending.value.copy(what = null, said = _sending.value.said + (what to words))
             }
         }
         // By hand, a server out of reach is said now. By itself, it is ordinary
-        // - the phone is out - and the next hour will do.
+        // - the phone is out - and the next hour will do. The first few minutes
+        // are tried closer together, for a camera that has just gone quiet.
         return if (r.offline && !byHand && what == What.INBOX && runAttemptCount < 5) Result.retry()
                else Result.success()
+    }
+
+    /** Kept for the page, and said out loud once if nobody was there to see it fail. */
+    private suspend fun remember(what: What, words: String, trouble: Boolean, tell: Boolean) {
+        val store = TransferStore(applicationContext)
+        val was = store.now().last[what.name]
+        store.change { it.copy(last = it.last + (what.name to LastSent(words, System.currentTimeMillis(), trouble))) }
+        if (trouble && tell && !(was?.trouble == true && was.words == words))
+            Notices.trouble(applicationContext, "${what.words} needs a look", words)
     }
 
     private fun say(r: BackupResult): String {
@@ -83,12 +98,12 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     private suspend fun send(what: What, byHand: Boolean): BackupResult = withContext(Dispatchers.IO) {
         val app = applicationContext
         fun no(why: String) = BackupResult(0, 0, emptyList(), why)
-        if (!Storage.allowed(app)) return@withContext no("Photo Manager may not see the photos on this phone.")
+        if (!Storage.allowed(app)) return@withContext no("Gallery Manager may not see the photos on this phone.")
         val set = TransferStore(app).now()
         val target = Servers(app).all.first().firstOrNull { it.id == set.server && !it.local }
         val into = if (what == What.PHONE) set.backupInto else set.inboxInto
         if (target == null || into.isBlank()) return@withContext no("Choose where to send them first.")
-        val files = Backup.due(files(what, set), ledger(app), place(set, what))
+        val files = Backup.due(files(app, what, set), ledger(app), place(set, what))
         if (files.isEmpty()) return@withContext BackupResult(0, 0, emptyList())
 
         val http = Api.http()
@@ -108,7 +123,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 told = System.currentTimeMillis()
                 try { setForeground(info("Sending to ${target.name}", p.done, p.total)) } catch (e: Exception) { }
             }
-        }.also { stop = false }
+        }
     }
 
     override suspend fun getForegroundInfo() = info("Sending photos", 0, 0)
@@ -138,11 +153,11 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         fun folders(set: TransferSettings): List<File> =
             set.folders.map(::File).ifEmpty { listOf(Storage.camera) }.filter { it.isDirectory }
 
-        fun files(what: What, set: TransferSettings): List<LocalFile> =
+        fun files(context: Context, what: What, set: TransferSettings): List<LocalFile> =
             if (what == What.INBOX)
-                if (Storage.inbox.isDirectory) Backup.scan(listOf(Storage.inbox), Storage.inbox) else emptyList()
+                if (Storage.inbox.isDirectory) Backup.scan(listOf(Storage.inbox), listOf(Storage.inbox)) else emptyList()
             // The camera's photos have a folder of their own on the server.
-            else Backup.scan(folders(set), Storage.main)
+            else Backup.scan(folders(set), Storage.roots(context))
                 .filterNot { it.file.startsWith(Storage.inbox) }
 
         fun stop() { if (_sending.value.what != null) stop = true }
@@ -164,14 +179,20 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
         fun schedule(context: Context, set: TransferSettings) {
             val w = WorkManager.getInstance(context)
-            if (!set.auto) { w.cancelUniqueWork("backup"); return }
-            w.enqueueUniquePeriodicWork("backup", ExistingPeriodicWorkPolicy.UPDATE,
-                PeriodicWorkRequestBuilder<BackupWorker>(1, TimeUnit.HOURS)
-                    .setInputData(workDataOf("what" to What.PHONE.name))
-                    .setConstraints(Constraints.Builder()
-                        .setRequiredNetworkType(if (set.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
-                        .setRequiresCharging(set.chargingOnly).build())
-                    .build())
+            fun hourly(name: String, what: What, on: Boolean, wifi: Boolean, charging: Boolean) {
+                if (!on) { w.cancelUniqueWork(name); return }
+                w.enqueueUniquePeriodicWork(name, ExistingPeriodicWorkPolicy.UPDATE,
+                    PeriodicWorkRequestBuilder<BackupWorker>(1, TimeUnit.HOURS)
+                        .setInputData(workDataOf("what" to what.name))
+                        .setConstraints(Constraints.Builder()
+                            .setRequiredNetworkType(if (wifi) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                            .setRequiresCharging(charging).build())
+                        .build())
+            }
+            hourly("backup", What.PHONE, set.auto, set.wifiOnly, set.chargingOnly)
+            // Asked again every hour too: a day out on a hotel's Wi-Fi used up
+            // the few tries there were, and the photos never left the phone.
+            hourly("inbox", What.INBOX, set.sendInbox, wifi = true, charging = false)
         }
     }
 }

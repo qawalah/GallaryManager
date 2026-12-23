@@ -17,7 +17,7 @@ taskkill /f /pid %PMPID% >nul 2>nul
 if errorlevel 1 (
   echo Nothing was running under process %PMPID%.
 ) else (
-  echo Photo Manager stopped ^(process %PMPID%^).
+  echo Gallery Manager stopped ^(process %PMPID%^).
 )
 del "%PIDFILE%" >nul 2>nul
 pause

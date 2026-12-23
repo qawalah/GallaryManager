@@ -96,6 +96,9 @@ class Group:
     # choice are two different questions and answering only the first is how a
     # list of four hundred moves becomes a list you have to take on trust.
     because: str = ""
+    # In a judged set, the copies that are nonetheless byte for byte another
+    # file of it: {the copy's path: the file it is identical to}.
+    same: dict = field(default_factory=dict)
 
     @property
     def size(self) -> int:
@@ -120,7 +123,8 @@ class Found:
 
     @property
     def certain(self) -> int:
-        return sum(1 for g in self.groups if g.certain)
+        """Sets holding an identical copy, whatever else is in them."""
+        return sum(1 for g in self.groups if g.certain or g.same)
 
     @property
     def probable(self) -> int:
@@ -213,7 +217,7 @@ RULES = {
     "priority": "The one in a listed folder",
 }
 
-PUT_ASIDE = ("_culled", "_duplicates", "_nolocation")
+PUT_ASIDE = ("_culled", "_duplicates", "_nolocation", "_beforeretime")
 
 
 def depth_of(path: str) -> int:
@@ -236,6 +240,16 @@ def rank_in(path: str, prefer) -> int:
     return len(prefer or [])
 
 
+def waiting(path: str) -> bool:
+    """In the Inbox, when that is a folder of its own inside the library."""
+    from . import settings
+    from .paths import under
+    saved = settings.load()
+    inbox, library = (str(saved[k] or "").strip() for k in ("inbox", "library"))
+    return bool(inbox and library and not under(library, inbox)
+                and under(path, inbox))
+
+
 def _score(c: Copy, rule: str = "smart", prefer=None) -> tuple:
     """Lower sorts first, and first is kept. Every part of this is on purpose.
 
@@ -255,7 +269,9 @@ def _score(c: Copy, rule: str = "smart", prefer=None) -> tuple:
     """
     lowered = c.path.lower()
     put_aside = 1 if any(bit in lowered for bit in PUT_ASIDE) else 0
-    first = (put_aside, rank_in(c.path, prefer))
+    # Then a photo still waiting in the Inbox, which would otherwise be kept
+    # while the filed one went.
+    first = (put_aside, rank_in(c.path, prefer), 1 if waiting(c.path) else 0)
     if rule == "shallowest":
         rest = (depth_of(c.path), c.mtime)
     elif rule == "deepest":
@@ -291,6 +307,8 @@ def kept_because(keep: Copy, others, rule: str = "smart", prefer=None) -> str:
     aside = [c for c in others if any(b in c.path.lower() for b in PUT_ASIDE)]
     if aside and not any(b in keep.path.lower() for b in PUT_ASIDE):
         return "the other copy is already moved aside"
+    if not waiting(keep.path) and any(waiting(c.path) for c in others):
+        return "the other copy is still in the Inbox"
     if rule in ("smart", "priority") and keep.marked is False \
             and any(c.marked for c in others):
         return "the others are named like copies"
@@ -376,12 +394,34 @@ def find(paths, *, include_resaved: bool = True, rule: str = "smart",
     out = Found()
 
     files = []
+    seen: dict = {}                    # one file, however many names it has
     for path in paths:
         if kind(path) not in ("jpeg", "image", "raw"):
             continue
+        # A link is another name for a photo, not a copy of it. Kept, it would
+        # send the photo itself to the pile and be left pointing at nothing.
+        if os.path.islink(path):
+            out.skipped.append((path, "a link to a photo, not a copy of one"))
+            continue
+        try:
+            st = os.stat(path)
+        except OSError:
+            st = None
+        if st is not None and st.st_ino and st.st_nlink > 1:
+            first = seen.setdefault((st.st_dev, st.st_ino), path)
+            if first != path:
+                out.skipped.append(
+                    (path, f"the same file as {first} under a second name, so "
+                           f"moving it would free nothing"))
+                continue
         c = describe(path, read_exif=False)
         if c is None:
             out.unreadable.append(path)
+            continue
+        if not c.size:
+            # Two empty files are the same bytes, and neither is a photo.
+            out.skipped.append((path, "empty - 0 bytes, so it is damaged, not a "
+                                      "copy of anything"))
             continue
         files.append(c)
     out.examined = len(files)
@@ -414,6 +454,7 @@ def find(paths, *, include_resaved: bool = True, rule: str = "smart",
         by_size.setdefault((c.kind, c.size), []).append(i)
 
     candidates = [g for g in by_size.values() if len(g) > 1]
+    identical: list = []
     done, total = 0, sum(len(g) for g in candidates)
     for group in candidates:
         by_ends: dict = {}
@@ -438,6 +479,8 @@ def find(paths, *, include_resaved: bool = True, rule: str = "smart",
                 except OSError:
                     out.unreadable.append(files[i].path)
             for same in whole.values():
+                if len(same) > 1:
+                    identical.append(same)
                 for other in same[1:]:
                     join(same[0], other, True)
 
@@ -465,6 +508,10 @@ def find(paths, *, include_resaved: bool = True, rule: str = "smart",
     for i in range(len(files)):
         grouped.setdefault(root(i), []).append(i)
 
+    by_home: dict = {}
+    for same in identical:
+        by_home.setdefault(root(same[0]), []).append(same)
+
     for where, members in grouped.items():
         if len(members) < 2:
             continue
@@ -480,6 +527,11 @@ def find(paths, *, include_resaved: bool = True, rule: str = "smart",
                    + (f" on {camera}" if camera else "")
                    + ", different file")
         out.groups.append(_make_group(copies, certain, why, rule, prefer))
+        if not certain:
+            for same in by_home.get(where, ()):
+                twins = sorted((files[i] for i in same),
+                               key=lambda c: _score(c, rule, prefer))
+                out.groups[-1].same.update({c.path: twins[0] for c in twins[1:]})
 
     out.groups.sort(key=lambda g: (-g.wasted, g.keep.path.lower()))
     return out

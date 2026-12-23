@@ -32,3 +32,7 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   photo; and "Send now" waited in silence on a network without internet. (2026-12-22) → DevStore
 - **`NetworkType.CONNECTED` means "reaches the internet"**, not "on a network". Never put it on something a person
   pressed, or on a LAN-only job. (2026-12-22) → DevStore
+- **A name is free again once its file is cleared from the phone.** The backup's record kept it, so the camera's next
+  DSC_0001 was sent as an edit of the old one. Clearing writes that down too. (2026-12-22)
+- **Send a shot's files together and under the name the first one was given.** The server numbers a taken name, and a
+  RAW sent on its own took the number of nobody. (2026-12-22)

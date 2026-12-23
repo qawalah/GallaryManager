@@ -76,5 +76,6 @@ object Storage {
             MediaScannerConnection.scanFile(context, files.map { it.path }.toTypedArray(), null, null)
     }
 
-    val bin: File get() = File(main, "#recycle")
+    /** One on each storage: a deleted photo stays on the one it was on. */
+    fun bins(context: Context): List<File> = roots(context).map { File(it, "#recycle") }
 }

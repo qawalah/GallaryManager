@@ -424,7 +424,7 @@ register(Task(
                     "finished in File Station."),
         Flag("mirror", "Trees from Setup", default=True,
              group="Trees compared",
-             help="On, the tree boxes below are ignored and the trees come "
+             help="On, the trees come "
                   "from Setup. Off, the folders you type below are compared "
                   "against the library for this view only."),
         Folder("raw", "RAW tree", tree=True, default="", must_exist=False, setting="raw",

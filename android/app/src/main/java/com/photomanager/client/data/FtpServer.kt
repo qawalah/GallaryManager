@@ -47,18 +47,22 @@ class FtpServer(
     private val password: String,
     private val events: Events,
     private val idleMillis: Int = 5 * 60_000,
+    private val slowest: Long = 15_000,
 ) {
     interface Events {
         fun connected(who: String) {}
         fun left(who: String) {}
         fun receiving(name: String, bytes: Long) {}
         fun received(file: File) {}
+        /** One that had arrived already, under the name the camera meant for it. */
+        fun renamed(from: File, to: File) {}
         fun failed(name: String, why: String) {}
     }
 
     private var door: ServerSocket? = null
     private val open: MutableSet<Socket> = Collections.newSetFromMap(ConcurrentHashMap())
     private val placing = Any()
+    private val guesses = java.util.concurrent.atomic.AtomicInteger()
 
     val port: Int get() = door?.localPort ?: 0
 
@@ -112,7 +116,7 @@ class FtpServer(
             c.tcpNoDelay = true
             val who = c.inetAddress.hostAddress.orEmpty()
             val lines = BufferedReader(InputStreamReader(c.getInputStream(), Charsets.UTF_8))
-            say("220 Photo Manager")
+            say("220 Gallery Manager")
             try {
                 while (true) {
                     val line = lines.readLine() ?: return
@@ -135,11 +139,13 @@ class FtpServer(
                 "USER" -> { named = rest; say("331 Password please") }
                 "PASS" -> {
                     if (same(named, user) and same(rest, password)) {
+                        guesses.set(0)
                         signedIn = true; say("230 Signed in"); events.connected(who)
                     } else {
                         // Slowly, and not many times: the password is short
                         // because it is typed on a camera with four buttons.
-                        Thread.sleep(1000)
+                        // Slower each time, whichever connection it comes from.
+                        Thread.sleep((1000L * guesses.incrementAndGet()).coerceAtMost(slowest))
                         say("530 That is not the user name and password")
                         if (++wrong >= 3) return false
                     }
@@ -218,7 +224,7 @@ class FtpServer(
                         to.parentFile?.mkdirs()
                         free(to).takeIf { from.renameTo(it) }
                     }
-                    if (done != null) { mine -= from!!; mine += done; say("250 Renamed"); events.received(done) }
+                    if (done != null) { mine -= from!!; mine += done; say("250 Renamed"); events.renamed(from, done) }
                     else say("553 It could not be renamed")
                 }
                 "RETR" -> say("550 Nothing can be read from here")

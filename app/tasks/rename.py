@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import os
 
-from app.registry import Flag, Folder, Number, Plan, Result, Task, register
+from app.registry import Flag, Folder, Folders, Number, Plan, Result, Task, register
 from core import renames
 
 
@@ -38,13 +38,16 @@ def plan(opts) -> Plan:
     if not folder or not os.path.isdir(folder):
         p.blocked = "Pick a folder whose folders you want to rename."
         return p
-    depth = int(opts.get("depth") or 1)
+    depth = int(1 if opts.get("depth") is None else opts["depth"])
+    start = int(opts.get("start") or 0)
     try:
-        got = renames.listing(folder, depth)
+        got = renames.listing(folder, depth, start=start,
+                              skip=Folders.chosen(opts.get("skip_here")))
     except renames.Refused as exc:
         p.blocked = str(exc)
         return p
-    deep = "the whole way down" if depth == 0 else f"{depth} level(s) down"
+    deep = ("the whole way down" if depth == 0 else f"{depth} level(s) down") + (
+        f", starting {start} below" if start else "")
     p.stats = [("Folder", got["folder"]),
                ("Folders in the table", f"{len(got['rows']):,}"),
                ("Levels to list", deep)]

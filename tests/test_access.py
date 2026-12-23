@@ -60,6 +60,19 @@ class ThePassword(Store):
         self.assertFalse(access.correct("a good long On"))
         self.assertFalse(access.correct(""))
 
+    def test_the_right_one_is_worked_out_once(self):
+        """The phone sends it with every thumbnail."""
+        from unittest import mock
+        access.set_password("open")
+        self.assertTrue(access.correct("open"))
+        with mock.patch.object(access.hashlib, "pbkdf2_hmac",
+                               side_effect=AssertionError("again")):
+            self.assertTrue(access.correct("open"))
+        self.assertFalse(access.correct("Open"))
+        access.set_password("other")
+        self.assertFalse(access.correct("open"))
+        self.assertTrue(access.correct("other"))
+
     def test_what_is_stored_is_not_the_password(self):
         """The file can be copied off the NAS - by a backup, by anybody who can
         read the config folder. What it must not contain is the thing somebody
@@ -197,10 +210,11 @@ class TheDoorItself(Store):
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode("utf-8", "replace"), e.headers
 
-    def post(self, path, body):
+    def post(self, path, body, cookie=""):
         req = urllib.request.Request(
             self.base + path, data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json"}, method="POST")
+            headers={"Content-Type": "application/json",
+                     **({"Cookie": cookie} if cookie else {})}, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=10) as r:
                 return r.status, json.loads(r.read() or b"{}"), r.headers
@@ -210,7 +224,7 @@ class TheDoorItself(Store):
     def test_with_no_password_everything_is_open(self):
         code, body, _h = self.get("/")
         self.assertEqual(code, 200)
-        self.assertIn("Photo Manager", body)
+        self.assertIn("Gallery Manager", body)
         self.assertEqual(self.get("/api/health")[0], 200)
 
     def test_with_one_set_the_page_becomes_the_login_page(self):
@@ -287,8 +301,15 @@ class TheDoorItself(Store):
         access.set_password("a good long one")
         _c, _b, headers = self.post("/api/login", {"password": "a good long one"})
         ticket = (headers.get("Set-Cookie") or "").split(";")[0]
-        self.post("/api/logout", {"everywhere": True})
+        self.post("/api/logout", {"everywhere": True}, cookie=ticket)
         self.assertEqual(self.get("/api/health", cookie=ticket)[0], 401)
+
+    def test_and_only_somebody_signed_in_can_ask_for_it(self):
+        access.set_password("a good long one")
+        _c, _b, headers = self.post("/api/login", {"password": "a good long one"})
+        ticket = (headers.get("Set-Cookie") or "").split(";")[0]
+        self.post("/api/logout", {"everywhere": True})
+        self.assertEqual(self.get("/api/health", cookie=ticket)[0], 200)
 
     def test_the_gate_says_whether_there_is_one_without_letting_you_in(self):
         access.set_password("a good long one")

@@ -37,7 +37,7 @@ import zipfile
 
 from . import countries, iptc, jpegseg
 from . import sidecar as sc
-from .photo import read_gps, sane_coordinate
+from .photo import kind, read_gps, sane_coordinate
 
 STORE_HEADER = "#photo-manager place index v2"
 # v1 held no population, so it cannot answer "only towns over 50,000". A v1 store
@@ -130,8 +130,7 @@ def written_place(path: str) -> Place:
     side = sc.beside(path)
     if side:
         try:
-            with open(side, "r", encoding="utf-8", errors="replace") as fh:
-                found = from_xmp(fh.read())
+            found = from_xmp(sc.text_of(side))
             if found:
                 found.how = "written in the sidecar"
                 return found
@@ -262,6 +261,13 @@ def import_dump(source: str, store: str, progress=None, names_file: str = "",
     rows.sort(key=lambda r: r[1])
     extra = read_country_names(names_file) if names_file else {}
     regions = read_region_names(regions_file)
+    for given, read, what in ((names_file, extra, "countryInfo.txt"),
+                              (regions_file, regions, "admin1CodesASCII.txt")):
+        if given and not read:
+            # Taken in silence, any text file at all counted as imported.
+            raise ValueError(f"nothing could be read out of "
+                             f"{os.path.basename(given)} - is it {what} from "
+                             f"geonames.org?")
 
     os.makedirs(os.path.dirname(store) or ".", exist_ok=True)
     tmp = store + ".part"
@@ -480,6 +486,9 @@ def coordinates_of(path: str, loc=None):
     if loc.has_gps and sane_coordinate(loc.lat, loc.lon):
         return loc.lat, loc.lon
     got = sc.read(path)
+    if "exif:GPSLatitude" not in got and kind(path) == "jpeg":
+        # Last, the photo's own XMP packet: Lightroom's map writes it there.
+        got = sc.values_in(jpegseg.xmp_packet(path))
     lat = _dms(got.get("exif:GPSLatitude"))
     lon = _dms(got.get("exif:GPSLongitude"))
     if lat is None or lon is None or not sane_coordinate(lat, lon):

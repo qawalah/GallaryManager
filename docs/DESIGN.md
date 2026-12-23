@@ -1,4 +1,4 @@
-# Photo Manager - NAS edition: design notes
+# Gallery Manager - NAS edition: design notes
 
 This was the project README, written by the app's original author. It is kept
 as the record of why things are the way they are. For how the code is laid out
@@ -90,6 +90,13 @@ worse app wearing a better coat.
 **One viewer, not two.** The detail view is the viewer this app already had -
 stars, colours, tags, histogram, shot details, swipe, delete - with a panel
 beside it carrying what the index knows and what is on the disk next to it.
+
+**Back and Forward are two lists and a number.** `TRAIL` is where Back goes,
+`AHEAD` where Forward goes, and each history entry carries the number of its step,
+so an answer from the browser says which way it went. A photo or the folder picker
+open over a screen gets an entry of its own. Closed with its own button, that entry
+stays, and the next move takes its place: `history.back()` answers late, after
+whatever the same press did next.
 
 ### Why a registry
 
@@ -241,10 +248,19 @@ decide whether it is broken.
 
 Every other tab in here moves somebody's real photographs, which makes this a bad
 app to learn by trying. **Setup, Sample library** builds one of its own
-(`core/demo.py`): forty-odd files with real EXIF written by Pillow - capture
-times across two years, two cameras and three lenses, ISO, aperture, shutter,
-focal length, stars, positions - plus the faults a real library has, because a
-feature with nothing to find teaches nothing:
+(`core/demo.py`): about four hundred photos over seven years of trips, with real EXIF written by
+Pillow - capture times, cameras and lenses, ISO, aperture, shutter, focal
+length, stars, tags, colour labels, positions - plus the faults a real library
+has, because a feature with nothing to find teaches nothing.
+
+Every picture is of something with a name: a lighthouse, a camel, a bicycle, or
+one of three drawn people whose names are their tags (`core/demoart.py`). They
+were coloured gradients once, and nobody could look at a filtered grid of those
+and say whether the filter was right. Drawn rather than bundled, so there is no
+licence to carry and no real person's face in it.
+
+**Small** (Sample size) is the hand-written table it began as, 32 photos. Full
+holds all of it, adds the trips, and has more of each fault. In both:
 
     an unsorted heap, three shoots and two years deep
     negatives beside their JPEGs, and in a mirrored RAW tree - some, not all
@@ -259,7 +275,7 @@ shortcut: this app cannot read EXIF out of a real RW2 either, so a sample
 negative behaves exactly like a real one - matched to its JPEG by name and
 position, never by what is inside it - while still drawing a thumbnail.
 
-"Point Setup at it" borrows the tree boxes and writes down where yours were;
+"Show the sample" borrows the tree boxes and writes down where yours were;
 removing the sample puts them back. It never overwrites a file, so building twice
 costs nothing, and it will only DELETE a folder carrying the marker it wrote
 itself - pointed at your library, Remove does nothing and says why.
@@ -888,9 +904,47 @@ first two. The audit (O10) asked for `fixed` to be folded into `/api/client` and
 the project folder on the PC, so nobody could say no client calls it: `gate`
 stays until the contract is found and checked.
 
+On the NAS that shout only arrives when the container is on the host's network
+(`network_mode: host` in `docker-compose.yml`). Publishing 8845/udp is not
+enough: Docker forwards a packet sent to the NAS's own address but not one sent
+to the broadcast address, which is the only kind the phone can send before it
+knows the address. Tried both ways, 2026-12. So `app/start.py` says "findable"
+only when the port listened on is the port people open, which is what a copy on
+the host's network looks like.
+
+## Get started
+
+A new install opens on one screen (`app/start.py`,
+`app/web/library/js/24-get-started.js`), not on the Checklist or Setup. It asks
+for the library, which is **required**, then offers a password (recommended) and
+the phone (optional), and names what can wait. Each answer saves by itself,
+through the Setup and Password tasks, so there is one set of rules. It is not
+kept as the screen to come back to: once there is a library the app opens where
+you left it, and Setup links back here.
+
+Setup says that only Library is required and marks it (`Option.required`). It
+stays unfolded at a desk, because it is read through rather than filled in once.
+On a phone all but the trees start folded. In the Checklist a part never set up that
+nothing is waiting for is "Optional" rather than "Worth a look".
+
+**The sample is one press** and a yes, in a new folder named on the button's own
+line (`start.sample_folder`). It is the Sample library tool that runs, so its
+History entry and its Remove are the usual ones.
+
+**A form may open on something other than its defaults.** Sort into folders opens
+on the Inbox when photos wait there (`Task.opens_with`). Only the page's form
+does: a flow and the command line keep the defaults they had, because a saved
+flow that starts moving other files after an update is the worst surprise this
+app could give. Choose another folder and the destination goes back to blank.
+
+A phone app can tell a server that is not set up yet from an empty library:
+`GET /api/client`, once signed in, has no `library` entry in `trees`.
+
 ## Running it on the NAS
 
-**See `nas/README.md`.** In short: nothing is built and nothing is published.
+**See `nas/README.md`.** A new install uses the released image and
+`docker-compose.yml` at the top of the repository. What follows is the other
+way, from a copied code folder: nothing is built and nothing is published.
 The image is stock `python:3.12-slim`, the app is a mounted folder, and Pillow
 installs itself once into the config volume. So updating is *copy the files, hit
 Restart* - no rebuild, no image, no wizard.
@@ -906,18 +960,25 @@ if it cannot write there, rather than failing on the first save.
 
 `ALLOWED_ROOTS` (paths separated by `:`) is a hard boundary when set - a task
 refuses a folder outside it, and symlinks cannot sneak by because every path is
-resolved first. Unset on the NAS means no restriction: the container's mounts
-are the real boundary there. Unset on a PC it used to mean the same, and a PC
-has no mounts - the whole disk, a browser profile, this app's own ticket
-secret, was a download away for anything on the Wi-Fi. So a PC program with no
-`ALLOWED_ROOTS` is fenced to the folders chosen in Setup and those listed under
-Also allowed (`app.server.fence`), and before any are chosen to nothing at all.
+resolved first. Unset, the boundary is the folders chosen in Setup and those
+listed under Also allowed (`app/fence.py`), and before any are chosen, nothing
+at all. It used to mean the whole machine outside a PC, on the grounds that a
+container's mounts are the real boundary; the December 2026 audit then had File
+explorer move `/etc/hostname`. Somebody who wants the whole machine writes
+`ALLOWED_ROOTS=/`.
+
+The page, the command line and each step of a flow ask the same question. Only
+the page used to, so a scheduled command or a flow went wherever it was pointed.
+A command that needs another folder is let in once: `setup --also_allowed
+<folder> --apply`.
+
 Two consequences, both deliberate. Setup's folder boxes and the sample library
 answer to `ALLOWED_ROOTS` alone, or the library could never move anywhere new;
-but only from the PC itself or once a password is on, or anything on the
+but only from the machine itself or once a password is on, or anything on the
 Wi-Fi could point the library at `C:\` and then download through the fence it
-had just moved. And the Also allowed box is drawn only on a PC, where it means
-something.
+had just moved. A server nobody sits at takes its very first choice from any
+device, or it could never be set up. And the Also allowed box is drawn only
+where `ALLOWED_ROOTS` is not set, because only there does it mean something.
 
 Every box is checked the way its task reads it: a `Folders` box split on
 commas as well as lines, a `FilePath` box like a folder. A check that split a
@@ -1069,7 +1130,16 @@ can have. The cost is reading every JPEG, so each folder's answer is cached
 against a fingerprint of its own files and re-read only when those change.
 
 **A sidecar travels with its file.** An .xmp left behind does not lose a rating
-loudly; the file simply reads as unrated from then on.
+loudly; the file simply reads as unrated from then on. A JPEG and a RAW side by
+side share one, so when only one of them goes the sidecar is copied, not moved.
+`moves.leaving` says what a run is about to take, and `moves.shift` asks it, so no
+tool has to remember the rule.
+
+**A name alone does not move a file.** Camera counters start again every ten
+thousand frames, so a 2019 photo and a 2023 RAW can both be P1130088. A match with
+nothing but the name behind it counts only when the two sit at the same place in
+their trees. Otherwise it is listed under Left alone. Re-mirror has one exception, a
+whole folder out by one constant amount: that is a corrected clock.
 
 **A clock correction moves the RAWs too.** Pairing is built on capture time, so
 retiming the JPEGs of a shoot and leaving the RAWs behind breaks every pair in
@@ -1148,3 +1218,56 @@ Kept here because they were real, and each one looked like working code:
 
 The https address a phone needs for the shell and the notice is in
 `nas/README.md` under **On a phone**.
+
+## What the December 2026 audit changed about losing things
+
+Ten ways to lose photos, edits or settings, and the rule each one left behind.
+The tests are in `tests/test_data_loss.py`; the ids are in `docs/AUDIT.md`.
+
+- **A shot is numbered as one** (`paths.number_together`). Numbering each file
+  alone gave one photo's sidecar to another photo with the same name.
+- **A copy is taken back only while it is still that copy** (`core/sent.py`).
+  Being inside the develop tree proves nothing: people work in there.
+- **A pile's age is its folders' date, not its files'.** A moved file keeps its
+  own date, so a photo from 2020 culled a minute ago looked six years old.
+- **Clean up deletes what the list counted.** A pile that has grown since, or
+  holds a skipped folder, is refused.
+- **A link is not a copy.** Find duplicates leaves links and second names of one
+  file alone.
+- **A value that means nothing is refused**, never read as off or as nought.
+- **A new sidecar is parsed by a test with an XML parser.** This app reads XMP
+  by looking for `name="value"`, which hid for months that nothing else could.
+  Older ones are repaired on their next write, or all at once by Repair sidecars.
+- **A remade preview keeps the rating made on the old one**, and one marked
+  differently from a newer photo is left for a person to settle.
+- **A shot is one step of a run** (`moves.Shots`). Stop and failure happen between
+  shots, never inside one, and undo brings back what was written beside it since.
+- **What was true when the list was made is checked before each move.** The kept
+  copy has to be there, and the file has to be the one that was listed.
+- **An upload is compared before it replaces** (`core/receive.py`). A name says
+  nothing: cameras start again at DSC_0001, and the phone may have cleared the first.
+- **A setting that holds a path follows the folder**: Skip everywhere, flow steps
+  and the trees, whether it was renamed here or changed in Setup.
+- **Settings are saved under a lock** (`store.locked`), and a file that cannot
+  be read is kept under another name, never written over.
+
+## Boxes that wait for an answer
+
+`Option.only_when` names the answers that make a box mean something, and the page,
+the flow editor and the phone hide it otherwise. A form of thirteen boxes of which
+five are ignored reads as thirteen decisions. Hiding is not removing: the box
+comes back with the answer, a flow step always shows what was set on it, and the
+command line takes every option always. `register` refuses a condition on an
+option that does not exist, and a test fails one that can never come true.
+
+A tree box is hidden while Trees from Setup is on, because the run ignores it. If
+Setup has no such tree the box stays, since that is then the only place to say it.
+
+## What a screen hands over
+
+Going to Photos always says all of where: filter, album, view and folder
+(`goScreen`). Leaving one out kept the last one, which is how an album opened
+inside a folder. An album that is gone is an error, never the whole library.
+`run:<number>` is an album too: the photos one run moved, read from History.
+Rated photos leave a filtered answer, so the next page is asked for from that much
+earlier (`gridNext`), and what is already on screen is dropped.

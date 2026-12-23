@@ -443,7 +443,7 @@ ART = {
 # renamed last month is worse than no guide.
 GUIDE = [
     {"title": "Welcome", "art": "welcome",
-     "body": ["Photo Manager looks after your photo library, wherever it is "
+     "body": ["Gallery Manager looks after your photo library, wherever it is "
               "kept. It sorts, geotags, makes previews for a tablet, carries "
               "ratings and sends the best ones to be edited.",
               "Nothing happens until you say so. Every tool shows you exactly "
@@ -460,8 +460,8 @@ GUIDE = [
      "body": ["Sample library, under Settings, builds one of its own: real "
               "dates and cameras, RAWs, duplicates, a bracketed set, a clock "
               "two hours fast.",
-              "Point Setup at it and every tool works on that instead of "
-              "your photos. Remove it and your own folders come back."],
+              "While it is shown, every tool works on that instead of your "
+              "photos. Remove it and your own folders come back."],
      "open": "demo"},
     {"title": "RAW, preview, sidecar", "art": "plan",
      "body": ["A RAW file is the camera's own file beside the JPEG: bigger, "
@@ -475,6 +475,13 @@ GUIDE = [
               "by a database.",
               "The index is this app's own list of what is in your library, "
               "so a screen opens without reading every file first."],
+     "open": ""},
+    {"title": "Words used here", "art": "plan",
+     "body": ["A tree is a top folder and everything in it. A pile is where "
+              "this app moves things aside. To cull is to move low-rated "
+              "photos to one.",
+              "A bracket is one scene taken at several exposures. Companion "
+              "files go with a photo: its RAW file, preview and sidecar."],
      "open": ""},
     {"title": "Look first, then apply", "art": "plan", "spot": "#go",
      "body": ["Check the list reads and decides, and writes nothing. Apply "
@@ -559,7 +566,7 @@ GUIDE = [
               "you see how much space came back.",
               "Clean up empties those piles when you are sure. Delete folder "
               "sends a shoot, with its RAWs and previews, to the Recycle Bin."],
-     "open": "cull", "covers": ["cleanup", "delfolder"]},
+     "open": "cull", "covers": ["cleanup", "delfolder", "mend_xmp"]},
     {"title": "Automation", "art": "automation",
      "body": ["A flow is a chain of tools that runs by itself when the "
               "folder it watches changes.",
@@ -569,6 +576,7 @@ GUIDE = [
      "body": ["The trees, the folders to skip everywhere, what each colour "
               "means, and the password. On a Synology, Reindex refreshes its own "
               "photo index and Permissions checks the share.",
+              "Get started, at the top of Setup, is the short version. "
               "Checklist says what is missing. Backup keeps the app's own "
               "state, but never the password."],
      "open": "setup", "covers": ["checklist", "backup"]},

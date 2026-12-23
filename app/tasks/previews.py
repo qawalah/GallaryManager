@@ -30,7 +30,9 @@ import os
 from app.grouping import sets_for
 from app.registry import (Choice, Flag, Folder, Number, Option, Plan, Result,
                           Row, Task, register)
+from core import exifwrite as ew
 from core import facts, heif
+from core import labels as L
 from core import settings as _S
 from core import perms
 from core import tags, tagwrite, walk
@@ -186,6 +188,26 @@ def _wrong_size(target: str, source: str, edge: int) -> bool:
     return made != min(edge, original)
 
 
+def _marks_on(preview: str, source: str, newer: bool) -> tuple:
+    """(stars, label, why it must not be remade) for a preview being replaced.
+
+    A rating made on a preview lives inside it until Rating & tags copies it
+    back, so remaking the preview used to be how it was lost. It goes onto the
+    new one. When the photo was changed later AND says something else, which of
+    the two is right is not this tool's to say.
+    """
+    stars = ew.read_rating(preview) or 0
+    label = L.written_label_inside(preview)
+    if not newer:
+        return stars, label, ""
+    theirs, said = ew.rating_of(source) or 0, L.written_label(source)
+    if (stars and theirs and stars != theirs) or (label and said and label != said):
+        return stars, label, (
+            "the photo is newer than its preview, and the two are marked "
+            "differently. Run Rating & tags first, then remake it")
+    return stars, label, ""
+
+
 def chosen_size(opts) -> tuple[int, int]:
     """Long edge and quality: this run's override, else whatever Setup says."""
     profile = str(opts.get("profile") or "").strip().lower()
@@ -237,7 +259,8 @@ def plan(opts) -> Plan:
     rebuild = bool(opts["rebuild"])
     edge, quality = chosen_size(opts)
 
-    photos = current = skipped_frames = wrong_size = 0
+    photos = current = skipped_frames = wrong_size = kept = 0
+    taken_by: dict = {}              # each preview, and the photo it is of
     for path in sorted(found.files):
         if not is_picture(path):
             continue
@@ -254,7 +277,15 @@ def plan(opts) -> Plan:
             p.skipped.append((path, heif.WITHOUT))
             continue
         target = preview_target(path, library, previews)
+        first = taken_by.setdefault(os.path.normcase(target), path)
+        if first != path:
+            # a.JPG and a.png: every run made the one over the other.
+            p.skipped.append((path, f"its preview would have the same name as the "
+                                    f"one of {os.path.basename(first)}. Rename one "
+                                    f"of the two to get both"))
+            continue
         why = ""
+        stars, label = 0, ""
         if os.path.exists(target):
             if rebuild:
                 why = "you asked for a rebuild"
@@ -266,6 +297,14 @@ def plan(opts) -> Plan:
             else:
                 current += 1
                 continue
+            try:
+                stars, label, clash = _marks_on(target, path, _stale(path, target))
+            except Exception as exc:                 # noqa: BLE001
+                clash = f"the rating on the old preview could not be read: {exc}"
+            if clash:
+                p.skipped.append((target, clash))
+                continue
+            kept += bool(stars or label)
         was = 0
         try:
             was = os.path.getsize(path)
@@ -296,7 +335,8 @@ def plan(opts) -> Plan:
                    + (f"   tags: {', '.join(carry)}" if carry else ""),
             cells=[_mb(was), _mb(will_be), f"{edge}px q{quality}",
                    ", ".join(carry), why],
-            data={"from": path, "to": target, "tags": carry}))
+            data={"from": path, "to": target, "tags": carry,
+                  "stars": stars, "label": label}))
 
     p.columns = ["File", "Was", "Will be", "Size", "Tags", "Replacing", "Where"]
     facts_for.save()
@@ -336,9 +376,33 @@ def plan(opts) -> Plan:
             f"{wrong_size} preview(s) were made at a different size and will be "
             f"remade. Changing the size used to do nothing at all and say nothing "
             f"either, which looked exactly like the tool being broken.")
+    if kept:
+        p.notes.append(f"{kept} preview(s) to be remade carry a rating or a colour. "
+                       f"The new preview gets the same one.")
     if _pillow()[0] is None:
         p.blocked = INSTALL
     return p
+
+
+def _mark(tmp: str, dst: str, row) -> None:
+    """Put the old preview's stars and colour on the new one, before it takes the
+    old one's place: if this fails, the old preview is still there."""
+    stars, label = row.data.get("stars") or 0, row.data.get("label") or ""
+    if os.path.exists(dst):
+        # It may have been rated after the list was made.
+        stars = ew.read_rating(dst) or stars
+        label = L.written_label_inside(dst) or label
+    inside = {}
+    if stars:
+        inside["xmp:Rating"] = str(stars)
+        try:
+            ew.write_rating(tmp, stars)
+        except ValueError:
+            pass                 # no EXIF to put it in; the XMP below holds it
+    if label:
+        inside["xmp:Label"] = label
+    if inside:
+        L.write_in_packet(tmp, inside)
 
 
 def apply(plan: Plan, progress=None, cancelled=None) -> Result:
@@ -373,6 +437,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 ensure_folder(os.path.dirname(dst))
                 upright.save(tmp, "JPEG", quality=quality, optimize=True,
                              **({"exif": exif} if exif else {}))
+            _mark(tmp, dst, row)
             # Who the preview belongs to, before it is replaced - `os.replace`
             # puts a file this app wrote there, owned by this app, and a
             # previews tree that has quietly become root's is one the tablet
@@ -408,10 +473,9 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 
     result.stats = [("Previews made", f"{result.done:,}"),
                     ("Failed", f"{result.failed:,}")]
-    if not result.details:
-        result.details.append(
-            "Every preview carries its original's capture time and camera, so the "
-            "ratings you make on them will find their way home.")
+    result.close(
+        "Every preview carries its original's capture time and camera, so the "
+        "ratings you make on them will find their way home.")
     return result
 
 
@@ -437,7 +501,7 @@ register(Task(
                help="The folder to make previews of, a shoot or the whole "
                     "library."),
         Flag("mirror", "Trees from Setup", default=True,
-             help="On, the tree boxes below are ignored and the trees come "
+             help="On, the trees come "
                   "from Setup, so files land where every other tool puts "
                   "them. Off, the folders you type below are used for this "
                   "run only. Turning this off does not stop RAW files or "
@@ -453,12 +517,14 @@ register(Task(
                     "one run only. A preview already made at a different "
                     "size is remade."),
         Number("long_edge", "Custom longest side (pixels)", default=2048,
-               minimum=320, maximum=8000, group="Size and quality", advanced=True,
+               minimum=320, maximum=8000, group="Size and quality",
+               only_when="profile=custom",
                help="The longest side of a custom preview, in pixels. 320 to "
                     "8000, default 2048. Only used when Preview size is "
                     "Custom."),
         Number("quality", "Custom JPEG quality", default=85, minimum=40, maximum=98,
-               group="Size and quality", advanced=True,
+               group="Size and quality",
+               only_when="profile=custom",
                help="The JPEG quality of a custom preview. 40 to 98, default "
                     "85. Only used when Preview size is Custom."),
 

@@ -1,0 +1,53 @@
+
+/* The first hour: the Inbox card, the "showing some" line, ready-made flows,
+   and a phone's smaller bars. The script half is js/26-first-use.js. */
+.waiting{margin-bottom:28px}
+.showline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;
+  font-size:var(--t-sm);color:var(--dim)}
+.showline[hidden]{display:none}
+.showline .fchip{color:var(--ink)}
+.homemore{margin-top:28px}
+.recipe{display:flex;align-items:center;gap:16px;justify-content:space-between;
+  padding:12px 0;border-top:1px solid var(--line)}
+.recipe:first-of-type{margin-top:12px}
+.recipe button{flex:0 0 auto;margin:0}
+#picked .smallonly,.vsmall,#vday{display:none}
+
+@media (max-width:860px), (pointer:coarse){
+  /* Close, the count and the day, Delete and More. What the other three show
+     is in More, with its name. */
+  #vshotb,#vhistb,#vfullb{display:none}
+  .vsmall{display:block}
+  #vday{display:block}
+  .vtop #vdel{margin-left:14px}
+}
+
+@media (max-width:860px){
+  /* One row: the count, Rate, Tag, Delete, More and Done. */
+  #picked .bigonly{display:none}
+  #picked .smallonly{display:inline-flex}
+  #picked{flex-wrap:nowrap;gap:6px}
+  #picked b{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #picked .spacer,#picked .pillbtn[data-act="Rate"] svg,
+  #picked .pillbtn[data-act="Tag"] svg,#picked [data-act="More"] .pl{display:none}
+  #picked .pillbtn,#picked .fchip{flex:0 0 auto;padding:7px 9px}
+  #autobar.idle{display:none}
+  /* Search and the three controls on one line, as icons with their names kept
+     for a screen reader. */
+  .phead .vtools{flex-wrap:nowrap}
+  .vtools input[type=search]{flex:1 1 60px;min-width:0}
+  .vtools .seg span,.vtools .fchip .cw{display:none}
+  .recipe{flex-wrap:wrap}
+}
+
+@media (hover:none){
+  .railhelp .deskkeys{display:none}
+}
+
+@media (pointer:coarse){
+  /* The look stays, the area a finger may land on grows to 44. */
+  .info,.monthrow button,.seg button,.fchip,.lookacc button{position:relative}
+  .info::after,.lookacc button::after{content:"";position:absolute;inset:-12px -6px}
+  .pmzoom button{width:44px;height:44px}
+  .monthrow button::after,.seg button::after,.fchip::after{content:"";position:absolute;inset:-8px 0}
+}

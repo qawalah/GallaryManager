@@ -49,6 +49,14 @@ ACTIONS = {
     ("files", "delete"): ("Deleted", "files"),
     ("files", "move"): ("Moved", "files"),
     ("files", "copy"): ("Copied", "files"),
+    ("files", "undo"): ("Put back", "files"),
+    # These count every file: the photo, its sidecar, its preview and its RAW.
+    ("cull", ""): ("Moved aside", "files"),
+    ("thin", ""): ("Moved aside", "files"),
+    ("duplicates", ""): ("Moved aside", "files"),
+    ("blur", ""): ("Moved aside", "files"),
+    ("blur", "tagged"): ("Tagged", "photos"),
+    ("demo", "remove"): ("Removed", "files"),
     ("files", "rename"): ("Renamed", "files"),
     ("files", "folder"): ("Made", "folders"),
     ("files", ""): ("Changed", "files"),
@@ -59,7 +67,9 @@ ACTIONS = {
 # that would be the opposite lie from the one being fixed.
 AFTER = {
     ("files", "delete"): "into the recycle folder, where they can be fetched back",
-    ("cleanup", ""): "into the recycle folder",
+    ("cleanup", "recycled"): "into the recycle folder",
+    ("cleanup", "deleted"): "for good",
+    ("cleanup", "mixed"): "- some into the recycle folder, the rest for good",
     ("cull", ""): "into the set-aside folder",
     ("blur", ""): "into the set-aside folder",
     ("duplicates", ""): "into the set-aside folder",
@@ -108,7 +118,13 @@ def said_plainly(run) -> str:
         verb = in_the_past(task.verb if task and task.verb else "Changed")
         unit = (task.unit if task and task.unit else "files")
     said = f"{verb} {done:,} {unit if done != 1 else unit.rstrip('s')}"
-    where = AFTER.get((name, act)) or AFTER.get((name, ""), "")
+    if name == "cleanup" and not act and run.get("moves"):
+        act = "recycled"               # a run from before it was written down
+    if name == "blur" and not act and not run.get("moves"):
+        act = "tagged"
+        said = f"Tagged {done:,} photo{'' if done == 1 else 's'}"
+    where = ("" if act == "tagged"
+             else AFTER.get((name, act)) or AFTER.get((name, ""), ""))
     if where and done:
         said += f" {where}"
     if run.get("failed"):
@@ -144,6 +160,20 @@ def _which() -> list:
     return out
 
 
+LOOK = 40
+
+
+def _can_go_back(run) -> bool:
+    """Is anything this run moved still where it put it?
+
+    A run already put back, or whose pile has been emptied, kept its button and
+    then offered nothing. A few files spread over the run are enough to tell.
+    """
+    made = [m for m in run.get("moves") or [] if len(m) == 2]
+    step = max(1, len(made) // LOOK)
+    return any(os.path.lexists(str(m[1])) for m in made[::step] + made[-1:])
+
+
 def plan(opts) -> Plan:
     from app import registry as R
     p = Plan(task="history")
@@ -164,8 +194,8 @@ def plan(opts) -> Plan:
         known = R.get(name)
         title = known.title if known else name
         no = int(run.get("no") or 0)
-        if run.get("moves"):
-            movers += 1
+        back = _can_go_back(run)
+        movers += back
         said = "; ".join(str(d).replace("\n", " ") for d in (run.get("details") or []))
         p.rows.append(Row(
             what=name,
@@ -189,7 +219,7 @@ def plan(opts) -> Plan:
             # type themselves. The exact moment still identifies a run and the
             # feature still takes it, but it is not a thing to hand a person.
             act=({"label": "Put it back", "task": "undo", "option": "no",
-                  "value": str(no)} if run.get("moves") and no else {})))
+                  "value": str(no)} if back and no else {})))
 
     # The table adds "Where" and the column of buttons itself - a task names
     # the middle ones only.

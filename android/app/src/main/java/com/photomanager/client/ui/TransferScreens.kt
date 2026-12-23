@@ -15,6 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -107,7 +110,7 @@ private fun waiting(c: Counted?, where: String): String = when {
 }
 
 @Composable
-private fun Sure(title: String, text: String, yes: String, onDismiss: () -> Unit, onYes: () -> Unit) =
+internal fun Sure(title: String, text: String, yes: String, onDismiss: () -> Unit, onYes: () -> Unit) =
     AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(text) },
         confirmButton = { TextButton(onClick = { onDismiss(); onYes() }) { Text(yes, color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
@@ -126,6 +129,23 @@ private fun OnOff(label: String, on: Boolean, note: String = "", set: (Boolean) 
         Gap(12.dp)
         Switch(checked = on, onCheckedChange = null)
     }
+
+/** Choices made once: one line says what they are set to, and a press opens them. */
+@Composable
+private fun Folded(title: String, now: String, content: @Composable () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                if (!open) Line(now)
+            }
+            Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, if (open) "Fold" else "Unfold")
+        }
+        if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                         verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+    }
+}
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) = Card(Modifier.fillMaxWidth()) {
@@ -204,7 +224,12 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             }
         }
 
-        Section("As photos arrive") {
+        Folded("As photos arrive", listOfNotNull(
+            "add locations".takeIf { set.geotag },
+            "tag the blurry ones".takeIf { set.onBlurry == Blurry.TAG },
+            "move the blurry ones aside".takeIf { set.onBlurry == Blurry.ASIDE },
+            "send to the server".takeIf { set.sendInbox },
+        ).joinToString(", ").ifBlank { "nothing, they wait in the inbox" }.replaceFirstChar { it.uppercase() }) {
             OnOff("Write down where this phone is", set.track,
                   "While receiving, for a camera that does not know. Applies from the next start.") { v -> t.change { it.copy(track = v) } }
             OnOff("Add locations", set.geotag) { v -> t.change { it.copy(geotag = v) } }
@@ -278,10 +303,18 @@ private fun Destination(model: AppViewModel, set: TransferSettings, what: What) 
     val sending by t.sending.collectAsStateWithLifecycle()
     val counts by t.counts.collectAsStateWithLifecycle()
     val servers = known.filterNot { it.local }
+    // One server is not a choice.
+    LaunchedEffect(servers.size, set.server) {
+        if (set.server.isBlank() && servers.size == 1) t.choose(servers.first(), quietly = true)
+    }
     val target = servers.firstOrNull { it.id == set.server }
     val into = if (what == What.PHONE) set.backupInto else set.inboxInto
     var picking by remember { mutableStateOf(false) }
-    val go = rememberPhotoAccess({ model.say(it) }) { t.send(what) }
+    var paying by remember { mutableStateOf(false) }
+    val go = rememberPhotoAccess({ model.say(it) }) { if (t.metered()) paying = true else t.send(what) }
+    val waits = counts[what]
+    if (paying) Sure("Send on mobile data?", "This phone is not on Wi-Fi. ${size(waits?.waitingBytes ?: 0)} would go over a connection that may cost money.",
+                     "Send", { paying = false }) { t.send(what) }
 
     if (servers.isEmpty()) {
         Line("No server yet. Add the NAS or the PC first.")
@@ -307,8 +340,11 @@ private fun Destination(model: AppViewModel, set: TransferSettings, what: What) 
                 val n = counts[what]?.waiting ?: 0
                 Text(if (n > 0) "Send $n now" else "Send now")
             }
-            sending.said[what]?.let { Line(it) }
-            LaunchedEffect(sending.said[what]) { t.recount() }
+            set.last[what.name]?.let {
+                val at = android.text.format.DateUtils.getRelativeTimeSpanString(it.at).toString()
+                if (it.trouble) Text("$at: ${it.words}", color = MaterialTheme.colorScheme.error) else Line("$at: ${it.words}")
+            }
+            LaunchedEffect(set.last[what.name]) { t.recount() }
         }
     }
     if (picking) {
@@ -339,7 +375,7 @@ fun BackupScreen(model: AppViewModel, modifier: Modifier = Modifier) {
            verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Head("Phone backup") { model.back() }
         if (!allowed) Section("Photos on this phone") {
-            Line("Photo Manager needs to see them before it can send them.")
+            Line("Gallery Manager needs to see them before it can send them.")
             Button(onClick = ask) { Text("Allow") }
         }
         Section("Send") {
@@ -364,8 +400,11 @@ fun BackupScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         }
         Section("By itself") {
             OnOff("Back up every hour", set.auto) { v -> t.change { it.copy(auto = v) } }
-            OnOff("Only on Wi-Fi", set.wifiOnly) { v -> t.change { it.copy(wifiOnly = v) } }
-            OnOff("Only while charging", set.chargingOnly) { v -> t.change { it.copy(chargingOnly = v) } }
+            // Nothing to decide about something that is off.
+            if (set.auto) {
+                OnOff("Only on Wi-Fi", set.wifiOnly) { v -> t.change { it.copy(wifiOnly = v) } }
+                OnOff("Only while charging", set.chargingOnly) { v -> t.change { it.copy(chargingOnly = v) } }
+            }
         }
         Gap()
     }

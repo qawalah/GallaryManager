@@ -1,27 +1,45 @@
-# Photo Manager on the Synology, installed by DevStore. Paste into Container
-# Manager > Project > Create. The image is published privately to ghcr.io by
-# the Release workflow and kept current by Watchtower (DevStore docs/nas-setup.md).
+# Gallery Manager on the Synology. Paste into Container Manager > Project > Create.
+# The step-by-step guide is nas/README.md.
 #
-# Change YOU to your DSM user in the two places it appears. The photo folder is
-# mounted at the SAME path inside the container as on the NAS, and ALLOWED_ROOTS
-# names it. Both lines or neither (see nas/docker-compose.yml for the long
-# explanation, password and reverse-proxy options, which work the same here).
+# REQUIRED: one line, marked below. Everything else works as it is.
+# The library, a password and the phone are set in the page, not here.
+#
+# The image is published privately to ghcr.io by the Release workflow and kept
+# current by Watchtower (DevStore docs/nas-setup.md).
 services:
   photo-manager:
     image: ghcr.io/qawalah/photo-manager:latest
     pull_policy: always
     container_name: photo-manager
     restart: unless-stopped
+    # The NAS's own network, not one of Docker's. "Find on this network" in the
+    # phone app is a broadcast, and Docker does not pass those on to a mapped
+    # port. It also means one port number instead of three, and the phone lists
+    # the NAS by its own name.
+    network_mode: host
     labels:
       - com.centurylinklabs.watchtower.enable=true
     environment:
+      # REQUIRED: your home folder on the NAS, the one holding your photos.
+      # Change YOU to your DSM user. The app can touch nothing outside it.
+      ALLOWED_ROOTS: &photos "/volume1/homes/YOU"
+
+      # Optional: the port to open. Change it only if 8842 is taken.
+      PORT: &port "8842"
+      # Optional: your time zone.
       TZ: Asia/Riyadh
-      PORT: "8080"
-      PM_PUBLIC_PORT: "8842"
+
+      # Leave these.
+      PM_PUBLIC_PORT: *port
       PM_DATA: /config
-      ALLOWED_ROOTS: /volume1/homes/YOU
-    ports:
-      - "8842:8080"
     volumes:
+      # The app's own settings, in the "data" folder beside this file.
       - "./data:/config"
-      - "/volume1/homes/YOU:/volume1/homes/YOU"
+      # The home folder above, at the same path inside as outside. Nothing to
+      # change: *photos repeats it. A folder that does not exist stops the
+      # project from starting and is named, rather than being made up empty.
+      - type: bind
+        source: *photos
+        target: *photos
+        bind:
+          create_host_path: false

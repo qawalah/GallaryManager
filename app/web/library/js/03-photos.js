@@ -13,6 +13,21 @@ const QUICK = [
   ["stars_to=0", "Not rated"],
 ];
 
+/* The album on screen as the app names it, for a page that has just been
+   opened and never drew the list of them. */
+let ALBUMNOW = {};
+
+function drawAlbumName(){
+  const h = document.querySelector("#stage .phead h2");
+  if (h) h.textContent = albumTitle(ALBUM) || "Album";
+  drawQuick();
+}
+
+/* Everything in the library, from wherever the grid is standing. */
+function showEverything(){
+  goScreen("photos", {filter: {}, album: "", by: "date", where: ""});
+}
+
 function filterKey(){
   return Object.entries(FILTER).filter(([, v]) => v !== "" && v != null)
     .map(([k, v]) => `${k}=${v}`).sort().join("&");
@@ -35,16 +50,17 @@ function drawPhotos(){
             onclick="viewBy('folder')">${icon("folder")}<span>Folders</span></button>
         </div>
         <button type="button" class="fchip${anyFilter() ? " on" : ""}" id="filtbtn"
-          onclick="filterPanel()">${icon("find")} Filters${
+          aria-label="Filters" onclick="filterPanel()">${icon("find")} <span class="cw">Filters</span>${
             anyFilter() ? ` <span class="n">${filterCount()}</span>` : ""}</button>
-        <button type="button" class="fchip" id="selmode" onclick="pickMode()"
-          >${icon("select")} Select</button>
+        <button type="button" class="fchip" id="selmode" aria-label="Select" onclick="pickMode()"
+          >${icon("select")} <span class="cw">Select</span></button>
         <button type="button" class="fchip" id="hidebtn" hidden
           onclick="hiddenPanel()"></button>
       </div>
     </div>
     <div class="indexing" id="idxbar" hidden></div>
     <div class="fchips" id="quickchips"></div>
+    <div class="showline" id="showline" hidden></div>
     <div id="filters" hidden></div>
     <div id="hiddenbox" hidden></div>
     <div id="wherebar" hidden></div>
@@ -54,15 +70,19 @@ function drawPhotos(){
     <div id="more" style="height:60px"></div>`;
   drawIndexing();
   drawQuick();
+  askWaiting();
+  if (!LANDAT) window.scrollTo({top: 0, behavior: "instant"});
   const box = document.getElementById("findshots");
   let typing = 0;
-  box.value = FILTER.name || "";
+  box.value = FILTER.text || "";
   box.addEventListener("input", () => {
     clearTimeout(typing);
     typing = setTimeout(() => {
+      if (!box.isConnected) return;            // the screen has moved on
       const said = box.value.trim();
       FILTER = Object.assign({}, FILTER);
-      if (said) FILTER.name = said; else delete FILTER.name;
+      if (said) FILTER.text = said; else delete FILTER.text;
+      drawQuick();
       loadShots(true);
     }, 280);
   });
@@ -134,7 +154,7 @@ function noPlacesWhy(){
   const p = (CHOICES || {}).places || {};
   if (!p.table)
     return "No place table has been imported, so coordinates have no names yet - "
-         + "run Import places.";
+         + "import one with Place names.";
   if (!p.located)
     return S.noLocationYet;
   return "";
@@ -191,7 +211,31 @@ function anyFilter(){ return filterCount() > 0; }
 
 function filterCount(){
   return Object.entries(FILTER)
-    .filter(([k, v]) => v !== "" && v != null && k !== "name").length;
+    .filter(([k, v]) => v !== "" && v != null
+      && !["text", "near_lon", "within_km", "all_tags"].includes(k)).length;
+}
+
+/* Criteria that have no box in the panel, and what each is called as a chip. A
+   place is three of them and one idea. They came from the map, from Search or
+   from an album, and the panel used to drop them without a word. */
+const UNSEEN = [
+  [["near_lat", "near_lon", "within_km"], "chipPlace"],
+  [["all_tags"], "chipAllTags"], [["focal35"], "chipFullFrame"],
+  [["faster_than"], "chipFaster"], [["slower_than"], "chipSlower"],
+  [["name"], "chipName"],
+];
+
+function unseenAsks(ask){
+  const out = {}, seen = FILTERS.map(f => f[0]);
+  for (const [k, v] of Object.entries(ask || {}))
+    if (seen.indexOf(k) < 0 && v !== "" && v != null && v !== false) out[k] = v;
+  return out;
+}
+
+function dropAsk(at){
+  FILTER = Object.assign({}, FILTER);
+  for (const k of UNSEEN[at][0]) delete FILTER[k];
+  drawPhotos();
 }
 
 async function filterPanel(){
@@ -219,20 +263,16 @@ async function filterPanel(){
 
 function applyFilters(){
   const box = document.getElementById("filters");
-  const was = FILTER.name;
-  FILTER = {};
-  if (was) FILTER.name = was;
+  FILTER = unseenAsks(FILTER);
   box.querySelectorAll("[data-f]").forEach(el => {
     const v = String(el.value || "").trim();
     if (v) FILTER[el.dataset.f] = v;
   });
-  ALBUM = "";
   drawPhotos();
 }
 
 function clearFilters(){
   FILTER = {};
-  ALBUM = "";
   drawPhotos();
 }
 
@@ -244,7 +284,10 @@ function drawQuick(){
     `<button type="button" class="fchip${now === key && !ALBUM ? " on" : ""}"
       onclick="quickPick('${key}')">${esc(label)}</button>`).join("")
     + (ALBUM ? `<button type="button" class="fchip on"
-        onclick="quickPick('')">${esc(albumTitle(ALBUM))} ${icon("cross")}</button>` : "");
+        onclick="quickPick('')">${esc(albumTitle(ALBUM))} ${icon("cross")}</button>` : "")
+    + UNSEEN.map(([keys, name], at) => keys.some(k => FILTER[k])
+      ? `<button type="button" class="fchip on unseen" onclick="dropAsk(${at})"
+          >${esc(S[name])} ${icon("cross")}</button>` : "").join("");
 }
 
 function quickPick(key){
@@ -255,14 +298,13 @@ function quickPick(key){
     const [k, v] = bit.split("=");
     FILTER[k] = v;
   }
-  drawQuick();
-  loadShots(true);
+  drawPhotos();            // the title, the search box and the count go with it
 }
 
 function shotQuery(offset){
-  const bits = [`offset=${offset}`, `limit=240`, `by=${VIEWBY}`];
+  const bits = [`offset=${offset}`, `limit=${gridPage()}`, `by=${VIEWBY}`];
   if (ALBUM) bits.push("album=" + encodeURIComponent(ALBUM));
-  else for (const [k, v] of Object.entries(FILTER))
+  for (const [k, v] of Object.entries(FILTER))
     if (v !== "" && v != null) bits.push(`${k}=${encodeURIComponent(v)}`);
   return bits.join("&");
 }
@@ -279,20 +321,23 @@ async function loadShots(reset){
   if (LOADING && !reset) return;
   const my = ++SHOTREQ;
   LOADING = true;
-  if (reset){ SHOTS = []; OFFSET = 0; MORE = true; pickClear(true); }
+  if (reset) gridReset();
   const tiles = document.getElementById("tiles");
-  if (tiles && reset) tiles.innerHTML = reading();
+  if (tiles && reset && !LANDAT) tiles.innerHTML = reading();
   let page;
+  const from = gridNext();
   try{
-    page = await (await fetch("api/timeline?" + shotQuery(OFFSET))).json();
+    page = await (await fetch("api/timeline?" + shotQuery(from))).json();
   }catch(e){
     if (my !== SHOTREQ) return;
     LOADING = false;
+    LANDAT = null;
     if (tiles && reset) tiles.innerHTML = couldNotReach("");
     return;
   }
   if (my !== SHOTREQ) return;
   if (page.error){
+    LANDAT = null;
     if (tiles) tiles.innerHTML = `<div class="card bad">${esc(page.error)}</div>`;
     LOADING = false; return;
   }
@@ -300,12 +345,15 @@ async function loadShots(reset){
   HIDDEN = page.hidden || [];
   drawHideChip();
   TOTAL = page.total || 0;
+  drawShowing(page.whole);
   GROUPS = page.groups || [];
-  SHOTS = reset ? (page.items || []) : SHOTS.concat(page.items || []);
-  OFFSET = SHOTS.length;
-  MORE = SHOTS.length < TOTAL;
+  if (page.album) ALBUMNOW = Object.assign({key: ALBUM}, page.album);
+  gridMore(page.items || [], from);
+  if (reset && ALBUM) drawAlbumName();
+  MORE = OFFSET < TOTAL;
   LOADING = false;
   drawShots();
+  gridLand();
   watchBottom();
 }
 
@@ -324,14 +372,26 @@ function drawShots(){
   }
   else if (said) said.textContent = TOTAL
     ? count(TOTAL, "photo")
-      + (SHOTS.length < TOTAL ? ` - showing the newest ${num(SHOTS.length)}` : "")
+      + (BASE ? ` - ${say("showingFrom", {from: BASE + 1, to: BASE + SHOTS.length})}`
+         : SHOTS.length < TOTAL ? ` - showing the newest ${num(SHOTS.length)}` : "")
       + (IDX.building ? ", and still reading" : "")
     : (IDX.building ? "Still reading the library..." : "Nothing matches.");
   if (!SHOTS.length){
     const kids = ((WALL && WALL.folders) || []).length;
     tiles.innerHTML = (folderBrowsing() && kids)
       ? ""                       // the folders above ARE what is here
-      : (folderBrowsing()
+      : (folderBrowsing() && filterKey()
+         ? nothingHere({icon: "find", title: S.folderNoMatch,
+                        said: S.folderNoMatchSaid,
+                        acts: [{label: S.clearFilters, go: "clearFilters()"},
+                               {label: "Everything below it",
+                                go: "goDeeper(true)"}]})
+         : folderBrowsing() && outOf()
+         ? nothingHere({icon: "folder", title: S.folderLeftOut,
+                        said: S.folderLeftOutSaid,
+                        acts: [{label: "Show it again",
+                                go: "showFolderAgain('" + quoted(outOf()) + "')"}]})
+         : folderBrowsing()
          ? nothingHere({icon: "folder", title: "Nothing in this folder",
                         said: S.folderEmpty,
                         acts: [{label: "Everything below it",
@@ -383,7 +443,10 @@ function drawShots(){
     html += shotHtml(one);
   }
   html += `</div>`;
-  tiles.innerHTML = html;
+  /* Jumped to a month: what is newer is above it, a press away. */
+  tiles.innerHTML = (BASE && !folderBrowsing()
+    ? `<button type="button" class="fchip" id="newershots" onclick="loadNewer()"
+        >${icon("collapse-one")} ${esc(S.newerPhotos)}</button>` : "") + html;
   drawScrub();
   drawPickBar();
 }
@@ -418,7 +481,7 @@ function noLibraryYet(){
   return nothingHere({
     icon: "photos", title: "No library yet",
     said: S.noLibrary,
-    acts: [{label: "Open Setup", go: "openFeature('setup')"},
+    acts: [{label: "Get started", go: "goScreen('start')"},
            {label: "Build a sample library", go: "openFeature('demo')"}]});
 }
 
@@ -448,7 +511,7 @@ function emptyGrid(){
   return nothingHere({
     icon: "find", title: "Nothing matches",
     said: "Nothing in the library answers to that.",
-    acts: [{label: "Show everything", go: "quickPick('')"}]});
+    acts: [{label: "Show everything", go: "showEverything()"}]});
 }
 
 function shotHtml(one, small){
@@ -462,7 +525,7 @@ function shotHtml(one, small){
   /* What a screen reader says for the tile: the name, and the marks that are
      otherwise only a row of glyphs and a coloured dot. */
   const named = [String(one.path).split(/[\\/]/).pop(),
-                 one.kind === "video" ? "clip" : "",
+                 one.kind === "video" ? "video" : "",
                  one.stars ? count(one.stars, "star") : "",
                  one.colour ? `${one.colour} label` : ""].filter(Boolean).join(", ");
   return `<a class="shot${PICK.has(one.path) ? " picked" : ""}" data-p="${esc(one.path)}"
@@ -520,10 +583,10 @@ function drawScrub(){
         <span style="opacity:.55">${num(m.count)}</span></button>`;
       continue;
     }
-    const y = m.key.slice(0, 4);
+    const y = m.key.startsWith("0000") ? S.noDate : m.key.slice(0, 4);
     if (y !== year){ year = y; html += `<div class="yr">${esc(year)}</div>`; }
     html += `<button type="button" onclick="jumpGroup('${q}')"
-      title="${esc(m.label)} - ${num(m.count)}">${esc(m.label.split(" ")[0].slice(0, 3))}
+      title="${esc(m.label)} - ${num(m.count)}">${esc(m.key.startsWith("0000") ? "-" : m.label.split(" ")[0].slice(0, 3))}
       <span style="opacity:.55">${num(m.count)}</span></button>`;
   }
   box.innerHTML = html;
@@ -538,7 +601,8 @@ async function jumpGroup(key){
     if (m.key === key) break;
     before += m.count;
   }
-  OFFSET = before;
+  OFFSET = BASE = before;
+  LANDAT = null;
   SHOTS = [];
   const my = ++SHOTREQ;
   LOADING = true;
@@ -563,6 +627,29 @@ async function jumpGroup(key){
   drawShots();
   window.scrollTo({top: 0});
   watchBottom();
+}
+
+/* The page before the first one on screen, put above it with the photos you are
+   looking at staying where they are. */
+async function loadNewer(){
+  if (LOADING || !BASE || folderBrowsing()) return false;
+  const my = ++SHOTREQ, from = Math.max(0, BASE - 240);
+  LOADING = true;
+  let page = {};
+  try{
+    page = await (await fetch("api/timeline?" + shotQuery(from)
+      .replace(/limit=\d+/, "limit=" + (BASE - from)))).json();
+  }catch(e){ page = {error: S.notAnswering}; }
+  if (my !== SHOTREQ) return false;
+  LOADING = false;
+  if (page.error){ toast(page.error, 4000); return false; }
+  const tall = document.documentElement.scrollHeight, y = window.scrollY;
+  SHOTS = (page.items || []).concat(SHOTS);
+  BASE = from;
+  drawShots();
+  window.scrollTo({top: y + document.documentElement.scrollHeight - tall,
+                   behavior: "instant"});
+  return true;
 }
 
 let bottomWatch = null;

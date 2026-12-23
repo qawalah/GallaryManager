@@ -8,10 +8,8 @@ this file - which is the whole reason the registry exists.
 Standard library only, so it starts on a bare Python install.
 
 ALLOWED_ROOTS is a hard boundary when it is set: a path outside it is refused,
-and symlinks cannot sneak past because everything is resolved first. Unset on
-the NAS means no restriction - the container's mounts are the real fence there.
-Unset on a PC means the folders chosen in Setup, because a PC has the whole disk
-behind it and the page says so out loud (`fence()`).
+and symlinks cannot sneak past because everything is resolved first. Unset, the
+boundary is the folders chosen in Setup (`app/fence.py`).
 """
 
 from __future__ import annotations
@@ -19,6 +17,7 @@ from __future__ import annotations
 import base64
 import hmac
 import ipaddress
+import contextlib
 import json
 import os
 import socket
@@ -63,8 +62,11 @@ def public_port() -> int:
     except (TypeError, ValueError):
         return PORT
 
-ALLOWED_ROOTS = [os.path.realpath(p) for p in
-                 os.environ.get("ALLOWED_ROOTS", "").split(os.pathsep) if p.strip()]
+# The folder limit lives in app/fence.py, because the command line and a flow's
+# steps ask it as well. Named here too: this is where the routes read them.
+from app.fence import (ALLOWED_ROOTS, FENCE_KEYS, NOWHERE, check_paths,   # noqa: E402,F401
+                       check_step, chooses_fence, fence, fence_said,
+                       nothing_chosen, path_allowed, paths_in, shown_fence)
 
 
 def _networks(text: str) -> list:
@@ -164,77 +166,6 @@ def same_place(origin: str, hosts: list) -> bool:
     return False
 
 
-# The Setup boxes that, on a PC, draw the fence.
-FENCE_KEYS = ("library", "raw", "previews", "video", "develop", "inbox",
-              "also_allowed")
-# The fence of a PC where nothing is chosen yet. Not a path anything can be
-# under, and never shown: an empty list would mean "anywhere", the opposite.
-NOWHERE = "<nothing chosen in Setup yet>"
-_FENCE_SEEN: tuple = ("", [])
-
-
-def fence() -> list:
-    """The folders paths are checked against right now. Empty means anywhere.
-
-    ALLOWED_ROOTS wins wherever it is set. On the NAS it is set in the compose
-    file, and what is not mounted does not exist in the container anyway. A PC
-    has no mounts: left alone, everything on the disk - a browser profile, the
-    documents folder, this app's own ticket secret - was a download away for
-    anything on the Wi-Fi. So a PC program with no ALLOWED_ROOTS is fenced to
-    the folders chosen in Setup and the ones added under Also allowed. Before
-    any are chosen that is nothing at all, which is the honest answer: the
-    folder picker still lists the disk so the first one can be chosen.
-    """
-    global _FENCE_SEEN
-    if ALLOWED_ROOTS:
-        return ALLOWED_ROOTS
-    from core import desktop
-    if not desktop.as_program():
-        return []
-    from core import settings as _s
-    saved = _s.load()
-    stamp = saved.path + "|" + _s.stamp(saved.path)
-    if _FENCE_SEEN[0] == stamp:
-        return _FENCE_SEEN[1]
-    roots = []
-    for key in FENCE_KEYS:
-        value = saved[key]
-        # Only Also allowed is a list; a library called "Photos, 2020" is one
-        # folder, and splitting it at the comma would fence it out.
-        chosen = (R.Folders.chosen(value) if key == "also_allowed"
-                  else [str(value or "").strip()])
-        for one in chosen:
-            if not one:
-                continue
-            try:
-                real = os.path.realpath(one)
-            except (OSError, ValueError):
-                continue
-            if real not in roots:
-                roots.append(real)
-    roots = roots or [NOWHERE]
-    _FENCE_SEEN = (stamp, roots)
-    return roots
-
-
-def shown_fence() -> list:
-    """The fence as folders a person can read: NOWHERE left out."""
-    return [r for r in fence() if r != NOWHERE]
-
-
-def fence_said() -> str:
-    """The fence in words, for a refusal and for Setup."""
-    roots = fence()
-    if not roots:
-        return "anywhere on this machine"
-    if ALLOWED_ROOTS:
-        return ", ".join(roots)
-    shown = shown_fence()
-    if not shown:
-        return "nothing yet: on a PC that is the folders chosen in Setup"
-    return ", ".join(shown) + " - the folders chosen in Setup, and Also allowed"
-
-
 # The container's own operating system, which appears at the top of the tree and
 # is never anybody's photos. Named rather than guessed, and only ever applied at
 # the ROOT of the machine: a folder called "media" or "opt" inside a photo tree is
@@ -319,77 +250,6 @@ def _cookies(header: str) -> dict:
     return out
 
 
-def path_allowed(p: str, roots: list | None = None) -> bool:
-    roots = fence() if roots is None else roots
-    if not roots:
-        return True
-    try:
-        rp = os.path.normcase(os.path.realpath(p))
-    except (OSError, ValueError):
-        return False
-    # normcase: on a PC `N:\photos` and the `N:\Photos` chosen in Setup are
-    # one folder. It changes nothing on Linux, where they are two.
-    for r in roots:
-        r = os.path.normcase(r).rstrip(os.sep)
-        if rp == r or rp.startswith(r + os.sep):
-            return True
-    return False
-
-
-def paths_in(option, value) -> list:
-    """The paths in one box, split exactly the way the task will split them.
-
-    `check_paths` used to split on newlines while `Folders.chosen` also split
-    on commas, so "/allowed/x,/elsewhere" was checked as one folder under
-    the allowed root and then walked as two. One splitter, so the check and the
-    task can never read a box differently.
-    """
-    if option.kind == "folders":
-        return R.Folders.chosen(value)
-    if option.kind == "folder" and getattr(option, "many", False):
-        return option.chosen(value)
-    text = str(value or "").strip()
-    return [text] if text else []
-
-
-def chooses_fence(task: R.Task, option) -> bool:
-    """Is this the box that decides where the PC fence is?
-
-    Setup's trees and the sample library's folder. Checked against the fence
-    they draw, they could never be moved anywhere new - the library could only
-    ever be where it already was.
-    """
-    if task.settings and option.setting in FENCE_KEYS:
-        return True
-    return task.name == "demo" and option.name == "folder"
-
-
-def check_paths(task: R.Task, opts: dict, choosing: bool = False) -> str | None:
-    """Every folder and file a task was given, against the fence. Lists included.
-
-    The lists used to be skipped, which is the wrong way round for a check like
-    this: a box holding twenty paths is more of a way out of the allowed folders
-    than a box holding one, not less. File boxes were skipped as well, so a
-    Reference photo or a Backup to restore could name anything on the disk.
-
-    `choosing`: the person asking may move the PC fence itself (they are at the
-    PC, or signed in), so the boxes that draw it answer to ALLOWED_ROOTS alone.
-    """
-    for o in task.options:
-        if o.kind not in ("folder", "folders", "file"):
-            continue
-        value = opts.get(o.name)
-        if not value:
-            continue
-        roots = ALLOWED_ROOTS if (choosing and chooses_fence(task, o)) else None
-        for one in paths_in(o, value):
-            if not path_allowed(one, roots):
-                said = ", ".join(roots) if roots is not None else fence_said()
-                return (f"{one} is outside the folders this is allowed to touch "
-                        f"({said}).")
-    return None
-
-
 def attachment(name: str) -> str:
     """A Content-Disposition for a download, whatever the file is called.
 
@@ -410,20 +270,20 @@ def attachment(name: str) -> str:
     return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 
-# Options that mean something only where the PC fence is in force: on the NAS
-# the compose file's ALLOWED_ROOTS is the fence, and a box that did nothing
-# there would be a box somebody fills in and trusts. Still registered, so the
-# command line is the same everywhere.
-PC_ONLY_OPTIONS = {("setup", "also_allowed")}
+# Options that mean something only where Setup draws the fence: where the compose
+# file's ALLOWED_ROOTS is the fence, a box that did nothing would be a box
+# somebody fills in and trusts. Still registered, so the command line is the
+# same everywhere.
+SETUP_FENCE_OPTIONS = {("setup", "also_allowed")}
 
 
-def _pc_options(described: dict, on_pc: bool) -> dict:
-    if on_pc and not ALLOWED_ROOTS:
+def _fence_options(described: dict) -> dict:
+    if not ALLOWED_ROOTS:
         return described
     name = described.get("name")
-    if not any(t == name for t, _o in PC_ONLY_OPTIONS):
+    if not any(t == name for t, _o in SETUP_FENCE_OPTIONS):
         return described
-    keep = lambda o: (name, o.get("name")) not in PC_ONLY_OPTIONS  # noqa: E731
+    keep = lambda o: (name, o.get("name")) not in SETUP_FENCE_OPTIONS  # noqa: E731
     out = dict(described)
     out["options"] = [o for o in described.get("options") or [] if keep(o)]
     out["groups"] = [dict(g, options=[o for o in g.get("options") or [] if keep(o)])
@@ -485,6 +345,23 @@ def health() -> dict:
 
     from core import access
     out = version.describe()
+    # A settings or flows file nobody could read used to be answered with the
+    # defaults and not a word, and the next save wrote those over it.
+    from core import settings as _set, store as _store
+    unread = [n for n, bad in ((_set.FILE, _set.damaged()),
+                               (_FLOWS.FILE, _FLOWS.damaged())) if bad]
+    if unread:
+        trouble += (f" {' and '.join(unread)} could not be read, so the defaults "
+                    f"are in use. The next save keeps the old file under "
+                    f"another name.")
+    if _store.cannot_save():
+        trouble += (f" Nothing can be saved in {_store.cannot_save()}, so every "
+                    f"setting is lost at the next restart.")
+    if _store.BROKEN:
+        trouble += (f" A file that could not be read was kept as "
+                    f"{', '.join(_store.BROKEN)}. Check Setup, or restore a backup.")
+    trouble = trouble.strip()
+
     out["folders"] = folders
     out["trouble"] = trouble
     out["locked"] = access.is_on()
@@ -712,6 +589,26 @@ FILE_JOBS: dict = {}
 FILE_LOCK = threading.Lock()
 
 
+def record_one(action: str, where: dict, details: list) -> None:
+    """One change made by hand that moved nothing: a folder made. Never raises."""
+    try:
+        from core import runlog
+        runlog.record("files", where, R.Result(done=1, details=details),
+                      action=action)
+    except Exception:                                  # noqa: BLE001
+        pass
+
+
+def put_back(moves: list, undo) -> dict:
+    """The Undo in a message, in History like the change it undoes."""
+    with holding([m[1] for m in moves]):
+        got = undo(moves)
+    if got.get("moves"):
+        record_moves("files", {"folder": os.path.dirname(str(got["moves"][0][1]))},
+                     got["moves"], action="undo")
+    return got
+
+
 def record_moves(task: str, opts: dict, moves, action: str = "", size: int = 0,
                  details=None, stats=None, failed: int = 0) -> None:
     """One file-manager or viewer run into History, WITH its moves.
@@ -736,7 +633,71 @@ def record_moves(task: str, opts: dict, moves, action: str = "", size: int = 0,
         pass
 
 
+def _whole(given, default: int) -> int:
+    """A whole number of zero or more from an address, or the default."""
+    try:
+        return max(0, int(str(given).strip()))
+    except ValueError:
+        return default
+
+
+class Busy(Exception):
+    """Another run is writing where this would. str() is the sentence to show."""
+
+
+class _Hands:
+    """The File explorer or the viewer, holding the trees it is changing."""
+
+    class task:
+        title = "File explorer"
+        writes = True
+
+    by = ""
+
+    def __init__(self):
+        self.id, self.now = uuid.uuid4().hex, ""
+
+
+def _tops(paths) -> list:
+    """The folders these are in, without the ones inside another of them."""
+    out: list = []
+    for one in sorted({p if os.path.isdir(p) else os.path.dirname(p)
+                       for p in map(str, paths) if p}, key=len):
+        if not any(one == o or one.startswith(o.rstrip(os.sep) + os.sep) for o in out):
+            out.append(one)
+    return out
+
+
+def take_hold(job, paths) -> None:
+    """Hold the folders `paths` are in for `job`, or raise Busy.
+
+    A drag in the File explorer moved photos while Make previews was still
+    reading them. By hand is a writer like any other, and gets the same answer.
+    """
+    trees = _tops(paths)
+    if not trees:
+        return
+    with TREES_LOCK:
+        got = _clash(trees)
+        if got is not None:
+            raise Busy(_clash_said(*got).replace(", then apply this again",
+                                                 ", then try again"))
+        WRITING[job.id] = [job, trees, None]
+
+
+@contextlib.contextmanager
+def holding(paths):
+    job = _Hands()
+    take_hold(job, paths)
+    try:
+        yield
+    finally:
+        release_trees(job)
+
+
 class FileJob:
+    task, by = _Hands.task, ""
+
     def __init__(self, what: str, jobs: list, move: bool):
         self.id = uuid.uuid4().hex[:12]
         self.what = what
@@ -762,6 +723,7 @@ class FileJob:
         except Exception:                              # noqa: BLE001
             self.error = traceback.format_exc(limit=3)
         finally:
+            release_trees(self)
             self.finished = True
             try:
                 from core import runlog
@@ -787,6 +749,7 @@ class FileJob:
 
 def start_file_job(what: str, jobs: list, move: bool) -> FileJob:
     job = FileJob(what, jobs, move)
+    take_hold(job, [p for one in jobs for p in list(one)[:2]])
     with FILE_LOCK:
         for old in [k for k, j in FILE_JOBS.items()
                     if j.finished and time.time() - j.started > 3600]:
@@ -1025,6 +988,10 @@ class Job:
         # goes through - a task cannot forget to be measured.
         from core import load as _load
         self.before = _load.snapshot()
+        self.logged = 0             # the number History gives this run
+        from core import runlog as _log
+        _log.began(self.id, self.task.name, self.task.loggable(self.plan.opts),
+                   self.by)
         try:
             # A button run claimed its trees before it was started, and was
             # refused if it could not. Anything else that runs a job - the
@@ -1040,14 +1007,15 @@ class Job:
             self.error = traceback.format_exc(limit=4)
         finally:
             release_trees(self)
-            self.finished = True
-            self.phase = "done"
             # Whatever just ran, it may have moved or rewritten photographs -
             # that is what this app is for. The index is marked stale rather
             # than rebuilt here: a rebuild inside the run would make every task
             # pay for it, and the next refresh reads only what actually moved.
             try:
                 from core import catalogue as _cat
+                # What moved is known to the file, so Photos has it at once.
+                # What was rewritten where it lies is for the next pass.
+                _cat.changed(moves=getattr(self.result, "moves", None) or ())
                 _cat.touch()
             except Exception:                          # noqa: BLE001
                 pass
@@ -1060,9 +1028,10 @@ class Job:
                 from core import runlog
                 self.cost = _load.since(self.before)
                 got = self.result or _Failed(self.error)
-                runlog.record(self.task.name,
-                              self.task.loggable(self.plan.opts), got,
-                              time.time() - began, by=self.by, cost=self.cost)
+                self.logged = int(runlog.record(
+                    self.task.name, self.task.loggable(self.plan.opts), got,
+                    time.time() - began, by=self.by,
+                    cost=self.cost).get("no") or 0)
                 if self.by == "automation" and (getattr(got, "done", 0)
                                                 or getattr(got, "failed", 0)):
                     note_automation_result(time.time(), self.task.name,
@@ -1071,6 +1040,11 @@ class Job:
                                            getattr(got, "failed", 0))
             except Exception:                      # noqa: BLE001
                 pass
+            # Only now: a page that hears "finished" asks for what the lines
+            # above have just written, the run's number among it.
+            self.finished = True
+            self.phase = "done"
+            _log.ended(self.id)
             # And what Synology has not been told about yet. Here for the same
             # reason as the log: one place, so no task can forget - and after a
             # run that FAILED as well, because half a move is exactly the state
@@ -1130,8 +1104,44 @@ class Job:
                 "done": self.result.done, "failed": self.result.failed,
                 "cancelled": self.result.cancelled,
                 "stats": [list(x) for x in self.result.stats],
-                "details": self.result.lines()[:60]}
+                "details": self.result.lines()[:60],
+                # What can be done about it from the result itself: which run
+                # History knows it as, how much it moved, where the photos are.
+                "no": self.logged, "moved": len(self.result.moves or ()),
+                "photos_in": (self.result.photos_in
+                              or photos_in(self.result.moves or ())),
+                "spread": not self.result.photos_in
+                and len(photo_folders(self.result.moves or ())) > 1}
         return out
+
+
+def photo_folders(moves) -> set:
+    """The folders in the library a run moved something into.
+
+    A pile such as _Culled is not a place to go and look at photos, so what
+    went into one does not count."""
+    from core import settings as _s
+    home = str(_s.load()["library"] or "").strip()
+    if not home:
+        return set()
+    folders = set()
+    for one in moves:
+        folder = os.path.dirname(str(one[1]))
+        if folder in folders or not path_allowed(folder, [os.path.realpath(home)]):
+            continue
+        inside = os.path.relpath(folder, home).split(os.sep)
+        if not any(part.startswith(("_", "#", "@")) for part in inside):
+            folders.add(folder)
+    return folders
+
+
+def photos_in(moves) -> str:
+    """The folder in the library that holds what a run moved, or ""."""
+    folders = photo_folders(moves)
+    try:
+        return os.path.commonpath(sorted(folders)) if folders else ""
+    except ValueError:
+        return ""
 
 
 # When the automation last actually DID something.
@@ -1305,6 +1315,30 @@ def _gzipped(body: bytes) -> bytes:
 # megabyte. Anything over this is a mistake or a nuisance, and reading it would
 # only tie up a thread and the memory to hold it.
 MAX_BODY = 8 * 1024 * 1024
+UPLOAD_PATIENCE = 120.0            # seconds without a byte of an upload
+
+
+# What a request may hold under these names, whichever route it is for. A number
+# where a list belongs used to be an error from deep inside the route.
+SHAPES = {"options": dict, "ask": dict, "paths": list, "rows": list,
+          "moves": list, "widgets": list, "groups": list, "folders": list,
+          "flows": list, "pinned": list, "hidden": list}
+
+
+class _Server(ThreadingHTTPServer):
+    # Waiting at the door. Five is Python's own number, and a phone's screen of
+    # thumbnails is more than that in one instant.
+    request_queue_size = 128
+
+
+class _Nowhere:
+    """Where the body of an answer to HEAD goes."""
+
+    def write(self, data):
+        return len(data)
+
+    def flush(self):
+        pass
 
 
 class _Counted:
@@ -1405,10 +1439,14 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length) if length else b""
         try:
             said = json.loads(raw or b"{}")
-        except ValueError:
+        except (ValueError, RecursionError):
             return "That request was not valid JSON."
         if not isinstance(said, dict):
             return "That request was JSON, but not an object."
+        for name, kind in SHAPES.items():
+            if said.get(name) and not isinstance(said[name], kind):
+                return (f"{name} in that request should be a "
+                        f"{'list' if kind is list else 'set of names and values'}.")
         self._parsed = said
         return ""
 
@@ -1480,14 +1518,22 @@ class Handler(BaseHTTPRequestHandler):
             return False
 
     def _may_choose_fence(self) -> bool:
-        """May this request move the PC fence (Setup's trees, the sample)?
+        """May this request move the fence (Setup's trees, the sample)?
 
-        From the PC itself, or once a password is on and this request got past
-        it. Otherwise anything on the Wi-Fi could point the library at C:\\
-        and then download the disk through the fence it had just moved.
+        From the machine itself, or once a password is on and this request got
+        past it. Otherwise anything on the Wi-Fi could point the library at C:\\
+        and then download the disk through the fence it had just moved. A server
+        with no screen of its own has nobody sitting at it, so there the first
+        choice of all may come from another device; after that, a password.
         """
-        from core import access
-        return self._at_this_machine() or access.is_on()
+        from core import access, desktop
+        return (self._at_this_machine() or access.is_on()
+                or (not desktop.as_program() and nothing_chosen()))
+
+    def _start(self) -> dict:
+        from app import start as _start
+        return _start.status(ALLOWED_ROOTS, PORT, public_port(),
+                             self._may_choose_fence())
 
     def _signed_in(self) -> bool:
         """Once per request, so a wrong Basic password counts as one miss."""
@@ -1572,12 +1618,19 @@ class Handler(BaseHTTPRequestHandler):
         said = self._body()
         if not access.correct(str(said.get("password") or "")):
             access.missed(who)
-            return self._json({"ok": False, "why": "That is not the password."},
-                              401)
+            return self._json({"ok": False, "why": (
+                "The password file is damaged, so no password can be right. Remove "
+                "access.json from the settings folder, then set a new password."
+                if access.damaged() else "That is not the password.")}, 401)
         access.got_in(who)
-        days = access.DAYS if said.get("remember", True) else 1
+        self._let_stay({"ok": True},
+                       access.DAYS if said.get("remember", True) else 1)
+
+    def _let_stay(self, out: dict, days: int) -> None:
+        """An answer that signs this browser in as well."""
+        from core import access
         value = access.ticket(days)
-        body = json.dumps({"ok": True}).encode("utf-8")
+        body = json.dumps(out).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -1595,7 +1648,9 @@ class Handler(BaseHTTPRequestHandler):
     def _sign_out(self) -> None:
         from core import access
         said = self._body()
-        if said.get("everywhere"):
+        # Every device, only from one that is signed in: this route is open, and
+        # anybody on the network could sign the whole house out.
+        if said.get("everywhere") and self._signed_in():
             access.sign_out_everywhere()
         body = json.dumps({"ok": True}).encode("utf-8")
         self.send_response(200)
@@ -1610,6 +1665,30 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self._guarded(self._get)
 
+    def do_HEAD(self):
+        """GET with nothing after the headers, for a monitor that asks so."""
+        out = self.wfile
+        try:
+            self._guarded(self._get)
+        finally:
+            self.wfile = out
+
+    def end_headers(self):
+        super().end_headers()
+        if self.command == "HEAD":
+            self.wfile = _Nowhere()
+
+    def _broke(self):
+        """An error nobody expected: the traceback to the log, one line to the
+        page. The whole of it used to be the answer."""
+        kind, exc, _tb = sys.exc_info()
+        sys.stderr.write(f"{self.command} {self.path} failed:\n"
+                         f"{traceback.format_exc()}")
+        sys.stderr.flush()
+        line = str(exc).strip().splitlines()
+        return self._json({"error": f"{kind.__name__}: "
+                                    f"{line[0] if line else ''}"[:300]}, 500)
+
     def _get(self):
         # The login page's own assets, before the gate - a lock that hides the
         # key to itself is not a lock, it is a broken page.
@@ -1623,11 +1702,25 @@ class Handler(BaseHTTPRequestHandler):
             got = FONTS.get(route[len("/font/"):])
             if got is not None:
                 return self._send(200, got, "font/woff2", cache=True)
+        if route == "/icon-192.png":
+            return self._send(200, ICON_192, "image/png", cache=True)
+        if route == "/icon-512.png":
+            return self._send(200, ICON_512, "image/png", cache=True)
+        if route == "/sw.js":
+            # Served from the top so it can look after the whole app, and never
+            # cached itself - a stale worker is a bug you cannot clear from the
+            # phone. Before the gate: a worker that is the sign-in page is one
+            # the browser throws away.
+            from app.page import SERVICE_WORKER
+            body = SERVICE_WORKER.replace("__RELEASE__", version.RELEASE).replace(
+                "__CODE__", str(int(version.WHEN_BUILT))).encode("utf-8")
+            return self._send(200, body, "text/javascript; charset=utf-8")
         if route == "/api/gate":
             from core import access
             return self._json({"on": access.is_on(),
                                "in": self._signed_in(),
-                               "fixed": access.from_environment()})
+                               "fixed": access.from_environment(),
+                               "damaged": access.damaged()})
         if route == "/api/client":
             # What this server IS - the first call any client makes, before it
             # has a password and possibly before it knows there is one. Open on
@@ -1651,20 +1744,6 @@ class Handler(BaseHTTPRequestHandler):
             # the page as built, with any page or Guide wording edits put in
             return self._send(200, pagetext.served(PAGE).encode("utf-8"),
                               "text/html; charset=utf-8")
-        if route in ("/favicon.ico", "/icon-32.png"):
-            return self._send(200, ICON_32, "image/png", cache=True)
-        if route == "/icon-192.png":
-            return self._send(200, ICON_192, "image/png", cache=True)
-        if route == "/icon-512.png":
-            return self._send(200, ICON_512, "image/png", cache=True)
-        if route == "/sw.js":
-            # Served from the top so it can look after the whole app, and never
-            # cached itself - a stale worker is a bug you cannot clear from the
-            # phone.
-            from app.page import SERVICE_WORKER
-            body = SERVICE_WORKER.replace("__RELEASE__", version.RELEASE).replace(
-                "__CODE__", str(int(version.WHEN_BUILT))).encode("utf-8")
-            return self._send(200, body, "text/javascript; charset=utf-8")
         if route == "/api/health":
             return self._json(health())
         if route == "/api/wording":
@@ -1686,6 +1765,8 @@ class Handler(BaseHTTPRequestHandler):
                                "auto_results": list(AUTO_RESULTS),
                                "automation": automation_state(),
                                "machine": _load.machine()})
+        if route == "/api/start":
+            return self._json(self._start())
         if route == "/api/tasks":
             from core import settings as _s
             saved = _s.load()
@@ -1698,7 +1779,7 @@ class Handler(BaseHTTPRequestHandler):
             from core import wording as _wording
             shown = set(_fam.offered([t.name for t in R.all_tasks()], on_pc,
                                      _wording.developer_on()))
-            out = {"tasks": [_pc_options(d, on_pc) for d in R.describe_all()
+            out = {"tasks": [_fence_options(d) for d in R.describe_all()
                              if d["name"] in shown],
                    "roots": shown_fence(),
                    # The families the sidebar groups the features under. Sent
@@ -1760,26 +1841,35 @@ class Handler(BaseHTTPRequestHandler):
             from core import browse as _b, catalogue as _cat, find as _find
             q = parse_qs(urlparse(self.path).query)
             flat = {k: v[0] for k, v in q.items() if v}
-            offset = int(str(flat.pop("offset", "0") or 0) or 0)
-            limit = min(600, int(str(flat.pop("limit", "240") or 240) or 240))
+            offset = _whole(flat.pop("offset", ""), 0)
+            limit = min(600, _whole(flat.pop("limit", ""), 240) or 240)
             album = str(flat.pop("album", "") or "")
             by = str(flat.pop("by", "date") or "date")
             flat.pop("t", None)
             try:
-                ask = _b.album_ask(album) if album else (
-                    _find.from_dict(flat) if flat else None)
+                ask = _find.from_dict(flat) if flat else None
+                # An album narrowed: the search box and Filters work inside it.
+                if album:
+                    ask = _b.within_album(album, ask)
             except _find.Refused as bad:
                 return self._json({"error": str(bad)}, 400)
-            return self._json(
-                _b.timeline(_cat.shared(), ask, offset, limit, by))
+            page = _b.timeline(_cat.shared(), ask, offset, limit, by)
+            if album:
+                page["album"] = _b.album_named(album)
+            return self._json(page)
         if route == "/api/places":
             from core import browse as _b, catalogue as _cat
             q = parse_qs(urlparse(self.path).query)
-            zoom = int(str((q.get("zoom") or ["4"])[0]) or 4)
+            zoom = _whole((q.get("zoom") or [""])[0], 4)
             out = _b.clusters(_cat.shared(), zoom)
             if (q.get("named") or [""])[0]:
                 out["named"] = _b.named_places(_cat.shared())
             return self._json(out)
+        if route == "/api/waiting":
+            # Photos in the Inbox are not in the library yet, so no screen
+            # that reads the index can count them.
+            from core import browse as _b
+            return self._json(_b.waiting())
         if route == "/api/dashboard":
             # The same numbers until the index or a setting moves, which is what
             # makes Home a screen you look at rather than one you wait for.
@@ -1811,8 +1901,8 @@ class Handler(BaseHTTPRequestHandler):
             q = parse_qs(urlparse(self.path).query)
             flat = {k: v[0] for k, v in q.items() if v}
             where = str(flat.pop("path", "") or "")
-            offset = int(str(flat.pop("offset", "0") or 0) or 0)
-            limit = min(600, int(str(flat.pop("limit", "240") or 240) or 240))
+            offset = _whole(flat.pop("offset", ""), 0)
+            limit = min(600, _whole(flat.pop("limit", ""), 240) or 240)
             deep = str(flat.pop("deep", "") or "") in ("1", "yes", "true")
             flat.pop("t", None)
             try:
@@ -1860,7 +1950,7 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/item":
             from core import browse as _b, catalogue as _cat
             wanted = (parse_qs(urlparse(self.path).query).get("path") or [""])[0]
-            if not wanted or not path_allowed(wanted):
+            if not wanted or "\0" in wanted or not path_allowed(wanted):
                 return self._json({"error": "outside the allowed folders"}, 403)
             return self._json(_b.detail(_cat.shared(), wanted))
         if route == "/api/exists":
@@ -1883,7 +1973,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 return self._json(filesops.entries(
                     wanted, hidden=(q.get("hidden") or [""])[0] == "1",
-                    deep=(q.get("deep") or [""])[0] == "1"))
+                    deep=(q.get("deep") or [""])[0] == "1",
+                    skip=R.Folders.chosen((q.get("skip") or [""])[0])))
             except filesops.Refused as exc:
                 return self._json({"error": str(exc)}, 404)
             except OSError as exc:
@@ -1932,6 +2023,9 @@ class Handler(BaseHTTPRequestHandler):
             q = parse_qs(urlparse(self.path).query)
             wanted = (q.get("path") or [""])[0]
             picked = [p for p in (q.get("picked") or []) if p.strip()]
+            if not wanted.strip() and not picked:
+                # Blank is the folder the app was started in: its own code.
+                return self._json({"error": "no folder was named"}, 400)
             for one in [wanted] + picked:
                 if one and not path_allowed(one):
                     return self._json({"error": "outside the allowed folders"}, 403)
@@ -1944,7 +2038,9 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 start = 0
             try:
-                return self._json(renames.listing(wanted, depth, picked, start))
+                return self._json(renames.listing(
+                    wanted, depth, picked, start,
+                    skip=R.Folders.chosen((q.get("skip") or [""])[0])))
             except renames.Refused as exc:
                 return self._json({"error": str(exc)}, 404)
         if route == "/api/folder-size":
@@ -1982,7 +2078,9 @@ class Handler(BaseHTTPRequestHandler):
                 out = QE.state(wanted)
             except QE.Refused as exc:
                 return self._json({"error": str(exc)}, 404)
-            out["vocab"] = QE.vocabulary(out["tags"])
+            from core import browse as _b, catalogue as _cat
+            cat = _cat.shared()
+            out["vocab"] = QE.vocabulary(out["tags"], _b.used_tags(cat))
             out["colours"] = QE.colours()
             # How it was exposed, on the same request that fetches the marks:
             # the viewer asks for this on every photograph it opens, and two
@@ -2012,11 +2110,12 @@ class Handler(BaseHTTPRequestHandler):
                 (parse_qs(urlparse(self.path).query).get("path") or [""])[0])
         if route == "/api/flows":
             from app.tasks import flows as _flows
-            return self._json({"flows": _flows.described(),
+            return self._json({"at": _FLOWS.stamp(), "flows": _flows.described(),
                                "catalogue": _flows.catalogue(),
                                "trees": [list(t) for t in _FLOWS.TREES],
                                "fired_by": [list(x) for x in _FLOWS.FIRED_BY],
-                               "do": [list(x) for x in _FLOWS.DO]})
+                               "do": [list(x) for x in _FLOWS.DO],
+                               "recipes": _flows.recipes()})
         if route == "/api/browse":
             q = parse_qs(urlparse(self.path).query)
             wanted = (q.get("path") or [""])[0]
@@ -2117,6 +2216,26 @@ class Handler(BaseHTTPRequestHandler):
             from app.tasks import wording as _words
             got, code = _words.change(self._body())
             return self._json(got, code)
+        if route == "/api/start":
+            # Get started: the library, the name or the password, one at a
+            # time, through the same tasks and the same fence as Setup.
+            from app import start as _start
+            body = self._body()
+            why = _start.save(body, lambda task, opts: check_paths(
+                task, opts, choosing=self._may_choose_fence()))
+            if why:
+                return self._json({"error": why}, 400)
+            if "library" in body:
+                # Started now rather than at the index loop's next glance, so
+                # the page that asked is told "reading", not "no library".
+                look_at_index(False)
+            if "password" in body:
+                # Whoever just typed the new password twice is not asked for
+                # it a third time. In this same answer, so that nothing the
+                # page asks for in between finds itself locked out.
+                from core import access
+                return self._let_stay(self._start(), access.DAYS)
+            return self._json(self._start())
         if route == "/api/people":
             from core import browse as _b, catalogue as _cat
             body = self._body()
@@ -2266,8 +2385,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": f"{into or 'No folder'} is outside "
                                             f"the allowed folders"}, 403)
             files = body.get("files")
-            return self._json({"have": receive.have(
-                into, files if isinstance(files, list) else [])})
+            named: dict = {}
+            have = receive.have(into, files if isinstance(files, list) else [],
+                                named)
+            return self._json({"have": have, "named": named})
         if route == "/api/patterns":
             from core import naming
             try:
@@ -2308,7 +2429,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"id": job.id, "phase": job.phase,
                                "task": task.name, "title": task.title})
         except Exception:
-            return self._json({"error": traceback.format_exc(limit=4)}, 500)
+            return self._broke()
 
     TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".jpe": "image/jpeg",
              ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
@@ -2330,10 +2451,11 @@ class Handler(BaseHTTPRequestHandler):
         This serves files - it must never become a way to read /etc/passwd.
         """
         wanted = (wanted or "").strip()
+        # The fence first: a 404 outside it would say what is on the disk.
+        if wanted and not path_allowed(wanted):
+            return self._send(403, b"outside the allowed folders", "text/plain")
         if not wanted or not os.path.isfile(wanted):
             return self._send(404, b"not there", "text/plain")
-        if not path_allowed(wanted):
-            return self._send(403, b"outside the allowed folders", "text/plain")
         ext = os.path.splitext(wanted)[1].lower()
         if ext not in self.TYPES:
             return self._send(415, b"not a picture", "text/plain")
@@ -2372,10 +2494,11 @@ class Handler(BaseHTTPRequestHandler):
         allowed roots, a real file, and an extension this will admit to.
         """
         wanted = (wanted or "").strip()
+        # The fence first: a 404 outside it would say what is on the disk.
+        if wanted and not path_allowed(wanted):
+            return self._send(403, b"outside the allowed folders", "text/plain")
         if not wanted or not os.path.isfile(wanted):
             return self._send(404, b"not there", "text/plain")
-        if not path_allowed(wanted):
-            return self._send(403, b"outside the allowed folders", "text/plain")
         ext = os.path.splitext(wanted)[1].lower()
         if ext not in self.PLAYS:
             return self._send(415, b"not a clip a browser can play", "text/plain")
@@ -2438,10 +2561,11 @@ class Handler(BaseHTTPRequestHandler):
         """A small picture of one photo - the same fence as /api/file."""
         from core import thumbs
         wanted = (wanted or "").strip()
+        # The fence first: a 404 outside it would say what is on the disk.
+        if wanted and not path_allowed(wanted):
+            return self._send(403, b"outside the allowed folders", "text/plain")
         if not wanted or not os.path.isfile(wanted):
             return self._send(404, b"not there", "text/plain")
-        if not path_allowed(wanted):
-            return self._send(403, b"outside the allowed folders", "text/plain")
         if not thumbs.can_show(wanted):
             return self._send(415, b"not a picture", "text/plain")
         body = thumbs.thumb(wanted, size)
@@ -2457,10 +2581,11 @@ class Handler(BaseHTTPRequestHandler):
         through a phone browser.
         """
         wanted = (wanted or "").strip()
+        # The fence first: a 404 outside it would say what is on the disk.
+        if wanted and not path_allowed(wanted):
+            return self._send(403, b"outside the allowed folders", "text/plain")
         if not wanted or not os.path.isfile(wanted):
             return self._send(404, b"not there", "text/plain")
-        if not path_allowed(wanted):
-            return self._send(403, b"outside the allowed folders", "text/plain")
         try:
             size = os.path.getsize(wanted)
         except OSError as exc:
@@ -2505,7 +2630,11 @@ class Handler(BaseHTTPRequestHandler):
         with_previews = bool(body.get("with_previews", True))
         try:
             if do in ("copy", "move"):
-                jobs = filesops.gather(picked, into, with_raw, with_previews)
+                jobs = filesops.gather(picked, into, with_raw, with_previews,
+                                       move=do == "move")
+                if not jobs and any(os.path.exists(p) for p in picked):
+                    return self._json({"error": "That is where they are already."},
+                                      400)
                 if not jobs:
                     return self._json({"error": "nothing there to " + do}, 400)
                 job = start_file_job(into, jobs, do == "move")
@@ -2518,22 +2647,28 @@ class Handler(BaseHTTPRequestHandler):
                     job.cancel = True
                 return self._json({"stopping": bool(job)})
             if do == "rename":
+                # Without the bracket below, a rename met a run halfway.
                 # The fence, which this branch did not have: `paths` is checked
                 # above and rename carries its subject in `path`.
                 one = str(body.get("path") or "")
                 if not path_allowed(one):
                     return self._json({"error": f"{one} is outside the allowed "
                                                 f"folders"}, 403)
-                got = filesops.rename(one, str(body.get("name") or ""))
+                with holding([one]):
+                    got = filesops.rename(one, str(body.get("name") or ""))
                 record_moves("rename", {"folder": os.path.dirname(one)},
                              got.get("moves"))
                 return self._json(got)
             if do == "mkdir":
-                return self._json(filesops.make_folder(into, str(body.get("name") or "")))
+                got = filesops.make_folder(into, str(body.get("name") or ""))
+                record_one("folder", {"folder": into},
+                           [f"Made {body.get('name')} in {into}"])
+                return self._json(got)
             if do == "delete":
                 where = {"folder": into or (picked[0] if picked else "")}
                 try:
-                    got = filesops.delete(picked, with_raw, with_previews)
+                    with holding(picked):
+                        got = filesops.delete(picked, with_raw, with_previews)
                 except filesops.Partly as exc:
                     # Some had already gone into the Recycle Bin: recorded, so
                     # History can put them back, and handed to the page too.
@@ -2548,8 +2683,10 @@ class Handler(BaseHTTPRequestHandler):
                 moves = [m for m in (body.get("moves") or [])
                          if isinstance(m, list) and len(m) == 2
                          and path_allowed(str(m[0])) and path_allowed(str(m[1]))]
-                return self._json(filesops.undo(moves))
+                return self._json(put_back(moves, filesops.undo))
             return self._json({"error": f"nothing called {do!r}"}, 400)
+        except Busy as exc:
+            return self._json({"error": str(exc), "busy": True}, 409)
         except filesops.Refused as exc:
             return self._json({"error": str(exc)}, 409)
         except Exception as exc:                       # noqa: BLE001
@@ -2577,6 +2714,9 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items() if v}
         into, rel = q.get("into", ""), q.get("rel", "")
         body = _Counted(self.rfile, length)
+        # A phone that went out of range says nothing more. Without this its
+        # half of a file and this thread waited for ever.
+        self.connection.settimeout(UPLOAD_PATIENCE)
         try:
             when = float(q.get("mtime") or 0)
         except ValueError:
@@ -2588,10 +2728,14 @@ class Handler(BaseHTTPRequestHandler):
                                             f"folders"}, 403)
             return self._json(receive.take(
                 body, length, into, rel, sha=q.get("sha256", ""),
-                replaces=q.get("replaces", ""), mtime=when))
+                replaces=q.get("replaces", ""), mtime=when,
+                allowed=path_allowed))
         except receive.Refused as exc:
             body.drain()
             return self._json({"error": str(exc)}, 409)
+        except TimeoutError:
+            self.close_connection = True
+            return None
         except OSError as exc:
             body.drain()
             return self._json({"error": f"It could not be written here "
@@ -2637,8 +2781,9 @@ class Handler(BaseHTTPRequestHandler):
                     int(body.get("hijri_shift") or 0))
                 return self._json({"names": names})
             if do == "apply":
-                got = renames.apply(rows, bool(body.get("with_raw", True)),
-                                    bool(body.get("with_previews", True)))
+                with holding([str(r.get("path") or "") for r in rows]):
+                    got = renames.apply(rows, bool(body.get("with_raw", True)),
+                                        bool(body.get("with_previews", True)))
                 from core import runlog
                 res = R.Result(
                     done=got["renamed"], failed=len(got["failed"]),
@@ -2658,8 +2803,10 @@ class Handler(BaseHTTPRequestHandler):
                 # Deepest last going forward means deepest FIRST coming back:
                 # a child is only put back once its parent has its old name.
                 moves.sort(key=lambda m: str(m[1]).count(os.sep))
-                return self._json(filesops.undo(moves))
+                return self._json(put_back(moves, filesops.undo))
             return self._json({"error": f"nothing called {do!r}"}, 400)
+        except Busy as exc:
+            return self._json({"error": str(exc), "busy": True}, 409)
         except renames.Refused as exc:
             return self._json({"error": str(exc)}, 409)
         except Exception as exc:                       # noqa: BLE001
@@ -2705,8 +2852,15 @@ class Handler(BaseHTTPRequestHandler):
                            "missing": missing})
 
     def _photo_edit(self):
-        """One change to one photo, from the viewer. Same fence as everything."""
-        from core import quickedit as QE
+        """One change to one photo, from the viewer. Same fence as everything.
+
+        The answer carries the index's own count of changes: the page has
+        already drawn this one, so it must not take the count going up for news.
+        """
+        from core import catalogue as _cat, quickedit as QE
+
+        def said(out):
+            return self._json(dict(out, changes=_cat.shared().changes))
         try:
             body = self._body()
         except ValueError:
@@ -2717,7 +2871,10 @@ class Handler(BaseHTTPRequestHandler):
             moves = [m for m in (body.get("moves") or [])
                      if isinstance(m, list) and len(m) == 2
                      and path_allowed(str(m[0])) and path_allowed(str(m[1]))]
-            return self._json(QE.undo(moves))
+            try:
+                return said(put_back(moves, QE.undo))
+            except Busy as exc:
+                return self._json({"error": str(exc), "busy": True}, 409)
         if not path_allowed(path):
             return self._json({"error": "outside the allowed folders"}, 403)
         value = body.get("value")
@@ -2734,7 +2891,8 @@ class Handler(BaseHTTPRequestHandler):
                             pass
                     return size
                 try:
-                    out = QE.delete(path)
+                    with holding([path]):
+                        out = QE.delete(path)
                 except QE.Partly as exc:
                     record_moves("files", {"photo": path}, exc.moves,
                                  action="delete", size=weigh(exc.moves), failed=1)
@@ -2747,7 +2905,7 @@ class Handler(BaseHTTPRequestHandler):
                              details=[f"{m[0]}  ->  {m[1]}" for m in out["moves"]]
                              + [f"{k}: left where it is - its share has no "
                                 f"Recycle Bin" for k in out.get("kept", [])])
-                return self._json(out)
+                return said(out)
             if do == "unlocate":
                 out = QE.unlocate(path)
                 from core import runlog
@@ -2755,19 +2913,22 @@ class Handler(BaseHTTPRequestHandler):
                                details=[f"location removed from {os.path.basename(path)}"
                                         f" and {out.get('copies', 1) - 1} copy(s)"])
                 runlog.record("unlocate", {"photo": path}, res)
-                return self._json(out)
+                return said(out)
             if do == "rename":
                 from core import filesops
                 try:
-                    got = filesops.rename(path, str(body.get("name") or ""))
+                    with holding([path]):
+                        got = filesops.rename(path, str(body.get("name") or ""))
                     record_moves("rename", {"folder": os.path.dirname(path)},
                                  got.get("moves"))
-                    return self._json(got)
+                    return said(got)
                 except filesops.Refused as exc:
                     return self._json({"error": str(exc)}, 409)
             if do not in acts:
                 return self._json({"error": f"nothing called {do!r}"}, 400)
-            return self._json(acts[do](path, value))
+            return said(acts[do](path, value))
+        except Busy as exc:
+            return self._json({"error": str(exc), "busy": True}, 409)
         except QE.Refused as exc:
             return self._json({"error": str(exc)}, 409)
         except Exception as exc:                       # noqa: BLE001
@@ -2788,6 +2949,11 @@ class Handler(BaseHTTPRequestHandler):
             if job is None:
                 return self._json({"error": "That preview has expired. Show me what "
                                             "would happen again, then apply."}, 400)
+            if job.plan is None:
+                return self._json({"error": job.error and "That list could not be "
+                                            "made, so there is nothing to apply."
+                                            or "Still looking. Apply when the list "
+                                               "is there."}, 409)
             if job.plan.blocked:
                 return self._json({"error": job.plan.blocked}, 400)
             writes = (job.task.writes if job.plan.writes is None
@@ -2801,10 +2967,10 @@ class Handler(BaseHTTPRequestHandler):
                 if refused:
                     return self._json({"error": refused, "busy": True}, 409)
                 job.started = True
-            threading.Thread(target=job.run, daemon=True).start()
+            threading.Thread(target=run_then_look, args=(job,), daemon=True).start()
             return self._json(job.state())
         except Exception:                          # noqa: BLE001
-            return self._json({"error": traceback.format_exc(limit=4)}, 500)
+            return self._broke()
 
     def _save(self):
         """Save a settings tab, in one press.
@@ -2847,7 +3013,7 @@ class Handler(BaseHTTPRequestHandler):
                              "details": result.lines()[:60]}
             return self._json(out)
         except Exception:                          # noqa: BLE001
-            return self._json({"error": traceback.format_exc(limit=4)}, 500)
+            return self._broke()
 
     def _flows(self):
         """Save the flows, whole.
@@ -2867,6 +3033,12 @@ class Handler(BaseHTTPRequestHandler):
             given = body.get("flows")
             if not isinstance(given, list):
                 return self._json({"error": "no flows were sent"}, 400)
+            at = str(body.get("at") or "")
+            if at and at != _FLOWS.stamp():
+                return self._json({"error": "The flows were changed somewhere else "
+                                            "since this page was opened. Reload "
+                                            "the page, then make the change again.",
+                                   "moved": True}, 409)
             flows = [_FLOWS._as_flow(f) for f in given if isinstance(f, dict)]
             seen = set()
             for f in flows:
@@ -2883,17 +3055,25 @@ class Handler(BaseHTTPRequestHandler):
             for f in flows:
                 for why in _FLOWS.refusals(f, saved):
                     refused.append(f"{f.name}: {why}")
+                for step in f.steps:
+                    task = R.get(step.task)
+                    why = task and check_step(task, _FLOWS.raw_for(task, step))
+                    if why:
+                        refused.append(f"{f.name}, {task.title}: {why}")
             # "every step is switched off" is a thing to say, not a reason to
             # refuse a save - you switch them off one at a time while building.
             refused = [r for r in refused if "would do nothing" not in r]
             if refused:
                 return self._json({"error": " ".join(refused),
                                    "refused": refused}, 400)
-            _FLOWS.write(flows)
+            if not _FLOWS.write(flows):
+                return self._json({"error": "Not saved: the settings folder cannot "
+                                            "be written to."}, 500)
             from app.tasks import flows as _ft
-            return self._json({"saved": True, "flows": _ft.described()})
+            return self._json({"saved": True, "at": _FLOWS.stamp(),
+                               "flows": _ft.described()})
         except Exception:                          # noqa: BLE001
-            return self._json({"error": traceback.format_exc(limit=4)}, 500)
+            return self._broke()
 
     def _cancel(self):
         job = self._job(self._body())
@@ -2919,7 +3099,8 @@ def automation_loop(stop=None) -> None:
     avoid, so every pass is wrapped and the loop goes round again.
     """
     from core import flows as _f
-    seen: dict = {}
+    seen: dict = _f.fired()
+    LAST_PASS[0] = max([LAST_PASS[0], *seen.values()])
     while not (stop and stop()):
         time.sleep(30)
         try:
@@ -2935,6 +3116,7 @@ def automation_loop(stop=None) -> None:
                 if time.time() - float(seen.get(flow.id) or 0) < every:
                     continue
                 seen[flow.id] = time.time()
+                _f.note_fired(seen)
                 from app.tasks.automation import one_pass
                 one_pass(flow)
                 LAST_PASS[0] = time.time()
@@ -2947,6 +3129,16 @@ def automation_loop(stop=None) -> None:
 # Set when Setup is saved, so the index loop looks at once rather than on its
 # next minute.
 INDEX_NUDGE = threading.Event()
+# Set when a run somebody pressed the button for has ended. They are about to go
+# and look at what it did, so the pass starts now and not on the minute. A flow
+# does not set it: six steps would be six passes.
+INDEX_DUE = threading.Event()
+
+
+def run_then_look(job) -> None:
+    job.run()
+    INDEX_DUE.set()
+    INDEX_NUDGE.set()
 
 
 def index_loop(every: int = 60, glance: float = 2.0) -> None:
@@ -2978,7 +3170,7 @@ def index_loop(every: int = 60, glance: float = 2.0) -> None:
         now = _s.stamp()
         if now != stamp:
             stamp, look = now, True
-        due = waited >= every
+        due = waited >= every or INDEX_DUE.is_set()
         if not (look or due):
             continue
         if due:
@@ -2988,8 +3180,13 @@ def index_loop(every: int = 60, glance: float = 2.0) -> None:
             # next glance takes it.
             if look_at_index(due) not in ("busy", "stopped"):
                 look = False
+                INDEX_DUE.clear()
         except Exception:                              # noqa: BLE001
             look = False
+            INDEX_DUE.clear()
+
+
+SETUP_SAVED = threading.Event()      # read the library again, not in five minutes
 
 
 def follow_setup() -> None:
@@ -2999,6 +3196,8 @@ def follow_setup() -> None:
     roots = _cat.wanted_roots()
     if roots and not cat.busy():
         cat.let_go(roots)
+    # Skip everywhere may have changed too. Reading again opens no files.
+    SETUP_SAVED.set()
     INDEX_NUDGE.set()
 
 
@@ -3040,8 +3239,9 @@ def look_at_index(due: bool) -> str:
     # stale for those, so every INDEX_REWALK it walks the library anyway. A
     # walk over an unchanged library opens no files and writes nothing.
     overdue = time.time() - float(cat.when or 0) >= INDEX_REWALK
-    if moved or cat.unread or (due and (cat.stale or not cat.files or overdue)):
+    if moved or cat.unread or SETUP_SAVED.is_set() or (due and (cat.stale or not cat.files or overdue)):
         if cat.start(roots):
+            SETUP_SAVED.clear()
             # Warmed on a thread of its own so the loop is free to notice the
             # library moving again while this pass is still reading.
             threading.Thread(target=lambda: warm_newest(cat, cat.wait()),
@@ -3072,12 +3272,15 @@ def serve(port: int = PORT) -> None:
 
     where = fence_said()
     ok, data = store.writable()
-    print("Photo Manager")
+    print("Gallery Manager")
     from core import desktop as _desktop
     if _desktop.as_program():
         # A PC program has no port mapping; the container wording would send
         # someone looking for an 8842 that does not exist.
         print(f"  listening  port {port} on this PC ({_desktop.address(port)})")
+    elif os.environ.get("PM_PUBLIC_PORT", "").strip() == str(port):
+        # On the NAS's own network there is no mapping to explain.
+        print(f"  open       http://<this NAS>:{port}")
     else:
         print(f"  listening  port {port} INSIDE the container")
         print(f"             in a browser use the port you mapped it to")
@@ -3090,6 +3293,8 @@ def serve(port: int = PORT) -> None:
         print("             still run, but nothing you set will survive a restart.")
     print(f"  tasks      {', '.join(t.name for t in R.all_tasks())}")
     from core import flows as _flows
+    from core import runlog as _log
+    _log.cut_off()
     seed_automation_results()
     running = [f for f in _flows.read() if f.on and f.fired_by == _flows.BY_APP]
     print("  flows      " + (", ".join(f"{f.name} (every {f.every} min)"
@@ -3110,7 +3315,7 @@ def serve(port: int = PORT) -> None:
         print("  library    no library folder set yet (Setup)")
     threading.Thread(target=index_loop, daemon=True).start()
 
-    # Answer "is there a Photo Manager here?" shouted on the local network, so a
+    # Answer "is there a Gallery Manager here?" shouted on the local network, so a
     # phone finds this without anyone reading an address off a router page.
     # Never fatal: a network stack that will not have it, or a second copy
     # already listening, leaves the server itself untouched.
@@ -3125,11 +3330,16 @@ def serve(port: int = PORT) -> None:
         print("  on the network  not answering (turned off in Setup)")
 
     print("  stop with Ctrl+C")
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    _Server(("0.0.0.0", port), Handler).serve_forever()
 
 
 if __name__ == "__main__":
+    # Not this copy's serve: run as a program this file is called __main__, and
+    # the first `from app import server` would load it again, with a list of runs
+    # and a set of locks of its own. Automation then wrote where nobody could see
+    # it or stop it. So the copy everybody else imports is the one that serves.
+    from app.server import serve as serve_the_one
     try:
-        serve()
+        serve_the_one()
     except KeyboardInterrupt:
         print("\nstopped")

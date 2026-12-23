@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import socket
 import uuid
 
@@ -101,8 +102,16 @@ def my_id() -> str:
 
 
 def name() -> str:
-    """What to call this server. Yours, then the machine's own name."""
-    return str(S.load()[NAME] or "").strip() or host()
+    """What to call this server. Yours, then the machine's own name.
+
+    Docker names a container after its id unless told otherwise, and a phone
+    listing "3319782846ea" is a phone listing nothing anybody recognises.
+    """
+    yours = str(S.load()[NAME] or "").strip()
+    if yours:
+        return yours
+    own = host()
+    return "Gallery Manager" if re.fullmatch(r"[0-9a-f]{12}", own) else own
 
 
 def trees() -> list:
@@ -115,7 +124,8 @@ def trees() -> list:
     saved = S.load()
     out = []
     for key, label in (("library", "The library"), ("raw", "RAWs"),
-                       ("previews", "Previews"), ("video", "Video")):
+                       ("previews", "Previews"), ("video", "Video"),
+                       ("inbox", "Inbox")):
         path = str(saved[key] or "").strip()
         if not path:
             continue
