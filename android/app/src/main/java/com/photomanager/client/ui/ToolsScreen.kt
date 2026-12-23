@@ -55,7 +55,7 @@ import com.photomanager.client.data.Tool
 import com.photomanager.client.data.ToolOption
 import com.photomanager.client.data.ToolResult
 
-/** Everything the library showing can do, under the headings its own page uses. */
+/** Everything the library showing can do, under the headings its own page uses. What it keeps is under Settings. */
 @Composable
 fun ToolsScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val run by model.tools.run.collectAsStateWithLifecycle()
@@ -84,7 +84,9 @@ fun ToolsScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         }
         val want = find.trim()
         fun fits(t: Tool) = want.isEmpty() || t.title.contains(want, true) || t.line.contains(want, true)
-        for (f in all.families) {
+        // Looked for by name, a setting is found here too: nobody should have to know which of the two it is.
+        val shelf = if (want.isEmpty()) all.families else all.families + all.settings
+        for (f in shelf) {
             val tools = f.tools.filter(::fits)
             if (tools.isEmpty()) continue
             item(key = "family:" + f.label) {
@@ -93,7 +95,7 @@ fun ToolsScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 FilmBox(f, tools, open || want.isNotEmpty(), want.isEmpty(), { open = !open }) { model.openTool(it) }
             }
         }
-        if (want.isNotEmpty() && all.families.none { it.tools.any(::fits) })
+        if (want.isNotEmpty() && shelf.none { it.tools.any(::fits) })
             item { Empty(Thing.LOUPE, "No tool called that") }
     }
 }
@@ -108,7 +110,7 @@ private fun FilmBox(f: Family, tools: List<Tool>, open: Boolean, folds: Boolean,
     val ink = t.onBox(f.tone)
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().background(t.box(f.tone)).clickable(enabled = folds, onClick = onFold)
-                .heightIn(min = 104.dp).padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                .heightIn(min = 88.dp).padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
                 Text(f.label, style = MaterialTheme.typography.headlineSmall, color = ink)
                 if (f.note.isNotBlank()) Text(f.note, style = MaterialTheme.typography.bodySmall, color = ink, modifier = Modifier.padding(top = 3.dp))
@@ -118,7 +120,7 @@ private fun FilmBox(f: Family, tools: List<Tool>, open: Boolean, folds: Boolean,
                          Modifier.padding(start = 4.dp).size(18.dp), tint = ink)
                 }
             }
-            Art(thingFor(f.label), Modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp).size(84.dp), boxPaint(f.tone))
+            Art(if (f.tone == "paper") Thing.DIAL else thingFor(f.label), Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp).size(72.dp), boxPaint(f.tone))
         }
         if (open) tools.forEachIndexed { n, tool ->
             if (n > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -164,7 +166,7 @@ private fun ToolRunScreen(model: AppViewModel, r: ToolRun, modifier: Modifier) {
     BackHandler { model.toolBack() }
     Column(modifier.fillMaxSize()) {
         val all by state.list.collectAsStateWithLifecycle()
-        val f = all.families.firstOrNull { f -> f.tools.any { it.name == r.tool.name } }
+        val f = (all.families + all.settings).firstOrNull { f -> f.tools.any { it.name == r.tool.name } }
         val ink = LocalTable.current.onBox(f?.tone.orEmpty())
         // The end of the box this tool came out of, so you know which one you opened.
         Row(Modifier.fillMaxWidth().background(LocalTable.current.box(f?.tone.orEmpty())).padding(end = 12.dp),
@@ -174,7 +176,7 @@ private fun ToolRunScreen(model: AppViewModel, r: ToolRun, modifier: Modifier) {
                 Text(r.tool.title, style = MaterialTheme.typography.headlineSmall, color = ink)
                 Text("On ${r.on}", style = MaterialTheme.typography.bodySmall, color = ink, modifier = Modifier.padding(top = 2.dp))
             }
-            Art(thingFor(f?.label.orEmpty()), Modifier.padding(vertical = 8.dp).size(56.dp), boxPaint(f?.tone.orEmpty()))
+            Art(if (f?.tone == "paper") Thing.DIAL else thingFor(f?.label.orEmpty()), Modifier.padding(vertical = 8.dp).size(56.dp), boxPaint(f?.tone.orEmpty()))
         }
         if (!r.tool.settings) Steps(r.step)
         if (r.error.isNotBlank()) Trouble(r.error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))

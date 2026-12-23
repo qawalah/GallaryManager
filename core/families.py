@@ -1,28 +1,35 @@
-"""Forty-six features under five headings, and Settings on its own.
+"""Every tool under one of seven headings, Automation beside them, and Settings
+on its own.
 
-Version 2.2 put five families over the thirteen top-level features, which was
-the right idea at the wrong level: the features somebody is looking for are
-mostly TABS - Cull by rating, Fix the clock, Find duplicates - and those were
-still hidden one click inside something else.
+The headings follow the work, in the order it is done:
 
-So the table now covers every feature there is, at whatever level it sits, and
-the Tools screen draws it as five cards:
+    Organize      get the files where they belong
+    Time & place  when each photo was taken, and where
+    Stars & tags  what you think of it, in words other apps can read
+    Cull          find the weak ones and put them aside
+    Develop       out to the tablet, and back again
+    Overview      look things up, and see how far the library has come
+    Maintain      space, piles and the state of the files
 
-    Organize    get the files where they belong
-    Metadata    times, places, stars and tags
-    Review      look at what is there, and weed it
-    Develop     out to the tablet, and back again
-    Maintain    space, runs and the state of the machine
+There were five until 4.5. Two of them had grown to nine tools each by holding
+two jobs: Metadata was the clock and the map together with stars and tags, and
+Review was looking things up together with weeding. A heading that covers two jobs
+has to be read to the end every time, and nobody finds the clock under Metadata.
+The two that were split keep their old keys (`metadata`, `review`), so an
+arrangement saved before still finds its groups, and new tools still land in them.
+
+The tone says what a group touches: blue moves files, teal writes into them,
+orange looks and weeds, purple is the tablet, grey is housekeeping. Two groups may
+share one.
 
 **Settings is not one of them.** It is where you say where things are and what
 they mean, and a list of tools with "Password" in it reads as a job you have not
-done yet. It has its own place.
+done yet. It has a screen of its own, in the sections below (`SECTIONS`).
 
-The rules this file keeps are the same two as before, and both have tests:
-nothing is in two families, and a feature in none of them is still reachable -
-`catalogue()` ends with a catch-all that is visible rather than silent, so
-forgetting to file a new feature costs an odd heading and never a feature that
-cannot be found.
+The rules this file keeps have tests: nothing is in two families, and a feature
+in none of them is still reachable - `catalogue()` ends with a catch-all that is
+visible rather than silent, so forgetting to file a new feature costs an odd
+heading and never a feature that cannot be found.
 """
 
 from __future__ import annotations
@@ -32,26 +39,33 @@ from __future__ import annotations
 FAMILIES: list[dict] = [
     {"key": "organize", "label": "Organize", "icon": "folder", "tone": "blue",
      "note": "Get the files where they belong",
-     "tasks": ["bydate", "import-places", "unpair", "remirror", "videos",
-               "remirror_video", "files", "rename"]},
-    {"key": "metadata", "label": "Metadata", "icon": "globe", "tone": "teal",
-     "note": "Times, places, stars and tags",
-     "tasks": ["geotag", "timeline", "retime", "import-timeline", "pin",
-               "unlocate", "ratings", "label", "tags"]},
-    {"key": "review", "label": "Review", "icon": "find", "tone": "orange",
-     "note": "Look at what is there, and weed it",
-     "tasks": ["library", "search", "compare", "brackets", "exposure",
-               "thin", "cull", "blur", "duplicates"]},
+     "tasks": ["bydate", "files", "rename", "unpair", "remirror", "videos",
+               "remirror_video"]},
+    # The clock first: a place is looked up by the time the photo was taken, so
+    # a wrong clock geotags a whole shoot to the wrong town.
+    {"key": "metadata", "label": "Time & place", "icon": "globe", "tone": "teal",
+     "note": "When each photo was taken, and where",
+     "tasks": ["retime", "import-timeline", "geotag", "pin", "import-places",
+               "timeline", "unlocate"]},
+    {"key": "marks", "label": "Stars & tags", "icon": "star", "tone": "teal",
+     "note": "Ratings, colours and words, written where other apps read them",
+     "tasks": ["ratings", "label", "tags"]},
+    {"key": "review", "label": "Cull", "icon": "scissors", "tone": "orange",
+     "note": "Find the weak ones and the copies, and put them aside",
+     "tasks": ["duplicates", "blur", "exposure", "brackets", "thin", "cull"]},
     {"key": "develop", "label": "Develop", "icon": "send", "tone": "purple",
      "note": "Out to the tablet, and back again",
      "tasks": ["previews", "remirror_previews", "develop", "filed"]},
+    {"key": "overview", "label": "Overview", "icon": "find", "tone": "orange",
+     "note": "Look things up, and see how far the library has come",
+     "tasks": ["library", "search", "compare"]},
     {"key": "maintain", "label": "Maintain", "icon": "layers", "tone": "grey",
      "note": "Space, piles and what was done",
      "tasks": ["space", "tidy", "cleanup", "delfolder", "mend_xmp", "history"]},
 ]
 
-# Automation is not one of the five, and that is the point: a flow is not a job
-# you do, it is the other five doing themselves on a timer. Filed under Maintain
+# Automation is not one of them, and that is the point: a flow is not a job
+# you do, it is the others doing themselves on a timer. Filed under Maintain
 # it read as housekeeping, which is how somebody ends up never finding it.
 ALONE = {"key": "flows", "label": "Automation", "icon": "auto", "tone": "blue",
          "note": "The other tools, running themselves",
@@ -65,10 +79,36 @@ ALONE = {"key": "flows", "label": "Automation", "icon": "auto", "tone": "blue",
 # files moved and the other fixes what the NAS lets the app touch - both are
 # consequences of how this machine is set up.
 SETTINGS = {"key": "settings", "label": "Settings", "icon": "gear",
-            "tone": "grey", "note": "Where things are, and what they mean",
-            "tasks": ["setup", "checklist", "permissions", "reindex", "labels",
-                      "cameras", "bands", "password", "backup", "demo",
+            "tone": "grey", "note": "How the app looks and behaves, and what it "
+                                    "knows about your library",
+            "tasks": ["app", "password", "backup", "setup", "labels", "cameras",
+                      "bands", "checklist", "reindex", "permissions", "demo",
                       "wording"]}
+
+# The Settings screen, in sections. The program and the library are two subjects,
+# and one list of both is why the app looked as if it had no settings of its own.
+# What each browser keeps for itself is drawn above these, by the page.
+SECTIONS = [
+    {"key": "app", "label": "The app",
+     "note": "This copy of Gallery Manager, whoever opens it",
+     "tasks": ["app", "password", "backup"]},
+    {"key": "library", "label": "Your library",
+     "note": "Where your photos are, and what your own words mean",
+     "tasks": ["setup", "labels", "cameras", "bands"]},
+    {"key": "health", "label": "Checks and practice",
+     "note": "Whether it all works, and somewhere safe to try it",
+     "tasks": ["checklist", "reindex", "permissions", "demo", "wording"]},
+]
+
+
+def sections(names) -> list:
+    """The Settings screen's sections, with only the tools that are offered."""
+    want = set(names)
+    out = [{**s, "tasks": [n for n in s["tasks"] if n in want]} for s in SECTIONS]
+    filed = {n for s in SECTIONS for n in s["tasks"]}
+    # One added to SETTINGS and forgotten here is still shown, at the end.
+    out[-1]["tasks"] += [n for n in SETTINGS["tasks"] if n in want and n not in filed]
+    return [s for s in out if s["tasks"]]
 
 # Tools that only mean something on a Synology NAS: Reindex asks DSM to look
 # at the library again, and Permissions checks the share's owners and ACLs. On
@@ -77,7 +117,7 @@ SETTINGS = {"key": "settings", "label": "Settings", "icon": "gear",
 # still runs them - a script written for the NAS should not break on a PC.
 NAS_ONLY = ("reindex", "permissions")
 
-# Tools for whoever is working on the app itself, shown only with Setup's
+# Tools for whoever is working on the app itself, shown only with App settings'
 # developer switch on (core/wording.developer_on). Registered either way, so
 # the command line still runs them.
 DEVELOPER_ONLY = ("wording",)
@@ -110,7 +150,7 @@ def _defaults() -> list:
 
 def arranged() -> dict:
     """{"groups": [...], "hidden": [...]} - yours if you made one, else the
-    built-in five.
+    built-in groups.
 
     The grouping this app ships with is a good default and a bad rule. Somebody
     who never shoots RAW does not want four features about separating negatives
@@ -196,7 +236,7 @@ def _slug(text: str) -> str:
 
 
 def forget_arrangement() -> None:
-    """Back to the five this app ships with."""
+    """Back to the groups this app ships with."""
     from . import settings as S
     S.save({"tool_groups": ""})
 

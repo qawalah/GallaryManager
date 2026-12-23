@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,7 +61,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.photomanager.client.data.Light
 import com.photomanager.client.data.Server
 import com.photomanager.client.phone.PhoneLibrary
 import com.photomanager.client.ui.AlbumsScreen
@@ -82,6 +85,8 @@ import com.photomanager.client.ui.PhotosScreen
 import com.photomanager.client.ui.RunsScreen
 import com.photomanager.client.ui.SearchScreen
 import com.photomanager.client.ui.ServersScreen
+import com.photomanager.client.ui.SettingsScreen
+import com.photomanager.client.ui.SignKey
 import com.photomanager.client.ui.Thing
 import com.photomanager.client.ui.ToolsScreen
 import com.photomanager.client.ui.TransferScreen
@@ -96,7 +101,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { PhotoManagerTheme { App(model) } }
+        setContent {
+            val kept by model.prefs.now.collectAsStateWithLifecycle()
+            val dark = when (kept.look) { Light.PHONE -> isSystemInDarkTheme(); Light.DAY -> false; Light.NIGHT -> true }
+            // The clock and the battery follow the app's own look, which may not be the phone's.
+            LaunchedEffect(dark) { WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
+            PhotoManagerTheme(dark) { App(model) }
+        }
         if (savedInstanceState == null) plugged(intent)
     }
 
@@ -177,8 +189,13 @@ private fun App(model: AppViewModel) {
             // the snackbar - otherwise "Deleted. Undo" appears behind the photo.
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 Column(Modifier.fillMaxSize().padding(pad)) {
-                    if (server != null && where != Where.SERVERS) {
-                        if (where.mode != Mode.TRANSFER) LibraryMenu(model, server, known)
+                    if (server != null && where.mode != null) {
+                        if (where.mode != Mode.TRANSFER) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { LibraryMenu(model, server, known) }
+                            if (where.mode == Mode.VIEW) SignKey(Ico.Search, "Search",
+                                tint = if (where == Where.SEARCH) LocalTable.current.pencil else m.onSurface) { model.go(Where.SEARCH) }
+                            SignKey(Ico.Settings, "Settings", Modifier.padding(end = 4.dp)) { model.go(Where.SETTINGS) }
+                        }
                         if (where.mode == Mode.VIEW) Pages(where) { model.go(it) }
                     }
                     Screen(model, where, server == null, starting)
@@ -219,6 +236,7 @@ private fun ColumnScope.Screen(model: AppViewModel, where: Where, none: Boolean,
         Where.CAMERA -> CameraScreen(model, page)
         Where.CARD -> CardScreen(model, page)
         Where.BACKUP -> BackupScreen(model, page)
+        Where.SETTINGS -> SettingsScreen(model, page)
         Where.SERVERS -> ServersScreen(model, page)
     }
 }
@@ -249,22 +267,24 @@ private fun LibraryMenu(model: AppViewModel, showing: Server?, known: List<Serve
 /**
  * The pages of the library, named at the size of a title because each one IS
  * the title of what is under it. Where you are is underlined with the pencil.
+ * Search is a key above them: as the fifth of six it lay past the edge of a phone.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Pages(where: Where, go: (Where) -> Unit) {
     val all = listOf(Where.HOME to "Home", Where.PHOTOS to "Photos", Where.ALBUMS to "Albums",
-                     Where.FOLDERS to "Folders", Where.SEARCH to "Search", Where.FILES to "Files")
+                     Where.FOLDERS to "Folders", Where.FILES to "Files")
     Row(Modifier.fillMaxWidth().testTag("pages").horizontalScroll(rememberScrollState()).selectableGroup()
-            .padding(start = 8.dp, end = 24.dp)) {
+            .padding(horizontal = 8.dp)) {
         all.forEach { (to, words) ->
             val on = to == where
             val near = remember { BringIntoViewRequester() }
             LaunchedEffect(on) { if (on) near.bringIntoView() }
             Box(Modifier.bringIntoViewRequester(near)
                     .selectable(on, role = Role.Tab, onClick = { go(to) })
-                    .heightIn(min = 52.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                Text(words, style = MaterialTheme.typography.headlineMedium,
+                    .heightIn(min = 48.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                // All five on a phone of ordinary width: one past the edge is a page nobody finds.
+                Text(words, style = MaterialTheme.typography.titleMedium,
                      color = if (on) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline)
                 if (on) PencilMark(Mark.LINE, Modifier.matchParentSize().wrapContentHeight(Alignment.Bottom).height(9.dp),
                                    width = 3.5.dp, key = where)

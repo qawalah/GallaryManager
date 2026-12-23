@@ -1,12 +1,12 @@
 ---
 name: audit-review-maintain
-description: Bug sweep of every Review and Maintain tool, the only ones that really delete. Use when an audit is asked for, or after changing cull, duplicates, clean up, delete, history or undo.
+description: Bug sweep of every Cull, Overview and Maintain tool, the only ones that really delete. Use when an audit is asked for, or after changing cull, duplicates, clean up, delete, history or undo.
 ---
 
 First read `docs/audit/BRIEF.md` in full and follow it, above all its safety
 rules. Report prefix: **RM**.
 
-Sweep every tool in the Review and Maintain groups, with Undo and Clear the history.
+Sweep every tool in the Cull, Overview and Maintain groups, with Undo and Clear the history.
 These are the only tools that really delete, so safety comes first: try hard to
 make one delete something it should not, using throwaway copies.
 

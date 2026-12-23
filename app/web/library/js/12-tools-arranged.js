@@ -108,7 +108,7 @@ function arrangePanel(){
       <button onclick="arrSave()">Save this arrangement</button>
       <button class="ghost" onclick="arrNew()">${icon("plus")} New group</button>
       <button class="ghost" onclick="arrCancel()">Cancel</button>
-      <button class="ghost" onclick="arrReset()">Back to the built-in five</button>
+      <button class="ghost" onclick="arrReset()">Back to the built-in groups</button>
     </div></div>`;
 }
 
@@ -342,7 +342,7 @@ async function arrReset(){
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({reset: true})})).json();
     await toolsReload(got);
-    toast("Back to the five this app ships with", 3000);
+    toast("Back to the groups this app ships with", 3000);
   }catch(e){ toast("That did not reach the app", 4000); }
 }
 

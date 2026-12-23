@@ -90,10 +90,10 @@ page still works on this PC and nowhere else.
 
 Then, in the phone app, press **Find on this network** and choose this PC. If it
 is not listed, type the address that **Get started** shows, or that the tray's
-**Copy the address for your phone** gives. (Setup ▸ *Network* ▸ "Discoverable on
+**Copy the address for your phone** gives. (Settings ▸ App settings ▸ *Network* ▸ "Discoverable on
 the network" turns the finding off.)
 
-Set a password on **Get started** or **Setup ▸ Password** before you do. With no
+Set a password on **Get started** or **Settings ▸ Password** before you do. With no
 password, anyone on your network who finds the port can read and delete your
 photographs.
 

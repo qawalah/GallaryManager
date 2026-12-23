@@ -50,7 +50,7 @@ SYNO = {"s": ("SYNOPHOTO_THUMB_M.jpg", "SYNOPHOTO_THUMB_XL.jpg"),
         "l": ("SYNOPHOTO_THUMB_XL.jpg", "SYNOPHOTO_THUMB_M.jpg")}
 FOLDER = "thumbs"
 # The floor, when the settings cannot be read at all. The real ceiling is
-# `thumb_keep` in Setup - see the note beside it.
+# `thumb_keep` in App settings - see the note beside it.
 KEEP = 6000
 
 

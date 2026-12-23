@@ -39,6 +39,8 @@ async function drawHomeScreen(){
       <span class="spacer"></span>
       <div class="vtools">
         ${rereadButton()}
+        <button type="button" class="fchip" id="homeeditbtn" aria-expanded="${HOMEEDIT}"
+          onclick="homeEdit(!HOMEEDIT)">${icon("rename")} ${esc(S.homeEdit)}</button>
       </div>
     </div>
     <div class="indexing" id="idxbar" hidden></div>
@@ -46,20 +48,21 @@ async function drawHomeScreen(){
       <b>No library yet</b>
       <div class="note">${esc(S.noLibrary)}</div>
       ${firstSteps()}</div>` : ""}
-    <div id="waiting"></div>
-    <div class="homelatest"><div class="cardhead"><b>Latest</b>
+    ${homeEditCard()}${homeBody({
+    waiting: `<div id="waiting"></div>`,
+    latest: `<div class="homelatest"><div class="cardhead"><b>Latest</b>
         <span class="note">the newest thing in the library</span>
         <button type="button" class="fchip" onclick="goScreen('photos', {filter: {}, album: '', by: 'date'})"
           >${esc(S.seeAllPhotos)}</button></div>
-      <div class="strip plates" id="homestrip"></div></div>
-    <div class="bigtiles">${tiles.map(([k, v, n, tone, ico]) =>
+      <div class="strip plates" id="homestrip"></div></div>`,
+    figures: `<div class="bigtiles">${tiles.map(([k, v, n, tone, ico]) =>
       `<div class="bigtile ${tone}"><span class="k">${icon(ico)}${esc(k)}</span>
-        <span class="v">${esc(v)}</span><span class="n">${esc(n)}</span></div>`).join("")}</div>
-    ${(got.tiles || []).length || (got.charts || []).length ? `
+        <span class="v">${esc(v)}</span><span class="n">${esc(n)}</span></div>`).join("")}</div>`,
+    details: `${(got.tiles || []).length || (got.charts || []).length ? `
       <details class="fold homemore" id="homemore"${homeMore() ? " open" : ""}
         ontoggle="homeMore(this.open)"><summary>Library details</summary>
-      <div id="homecharts"></div></details>` : ""}
-    <div id="homefolders"></div>
+      <div id="homecharts"></div></details>` : ""}`,
+    folders: `<div id="homefolders"></div>`})}
     <div id="homeruns"></div>`;
   drawIndexing();
   drawFolderBoard();

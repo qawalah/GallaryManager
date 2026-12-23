@@ -1747,7 +1747,7 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/health":
             return self._json(health())
         if route == "/api/wording":
-            # Setup > Wording: the shipped text of every tool and the local
+            # Settings > Wording: the shipped text of every tool and the local
             # edits to it. Refused unless the developer switch is on.
             from app.tasks import wording as _words
             q = parse_qs(urlparse(self.path).query)
@@ -1796,9 +1796,10 @@ class Handler(BaseHTTPRequestHandler):
                    "families": _fam.catalogue(
                        [t.name for t in R.all_tasks()
                         if not t.inline and t.name in shown]),
-                   "settings_tasks": [t.name for t in R.all_tasks()
-                                      if _fam.is_setting(t.name)
-                                      and t.name in shown],
+                   "settings_tasks": [n for n in _fam.SETTINGS["tasks"]
+                                      if n in shown],
+                   # The same tools as the Settings screen divides them.
+                   "settings_sections": _fam.sections(shown),
                    # What was left out, so Setup can say so in one line
                    # rather than have two tools vanish without a word.
                    "nas_only": list(_fam.NAS_ONLY) if on_pc else [],
@@ -3358,9 +3359,9 @@ def serve(port: int = PORT) -> None:
         discovery.responder(
             lambda: identity.brief(public_port(), _access.is_on()))
         print(f"  on the network  answers as \"{identity.name()}\" on "
-              f"port {public_port()} (Setup to change or turn off)")
+              f"port {public_port()} (App settings to change or turn off)")
     else:
-        print("  on the network  not answering (turned off in Setup)")
+        print("  on the network  not answering (turned off in App settings)")
 
     print("  stop with Ctrl+C")
     _Server(("0.0.0.0", port), Handler).serve_forever()

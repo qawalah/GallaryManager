@@ -15,6 +15,9 @@ and previews, ratings and cull all read them. The one thing worth doing on this
 tab is checking them - point it at a folder you know and see whether the sets it
 draws are the sets you shot.
 
+What the app is called, which keys it answers to and what it keeps are not about
+the library, so they are not here: see `app/tasks/appsettings.py`.
+
 Applying this writes the settings file. It never touches a photo.
 """
 
@@ -43,15 +46,12 @@ FIELDS = ["library", "raw", "previews", "video", "also_allowed",
          "bracket_group", "bracket_gap", "bracket_min_set", "bracket_max_set",
          "bracket_probable",
          "preview_profile", "preview_long_edge", "preview_quality",
-         "thumb_keep",
          "ignore", "develop", "inbox", "filed_where", "filed_into",
          "develop_raw_at", "develop_jpeg_at", "develop_prune",
          "develop_tags", "develop_tags_rule", "develop_tags_all",
          "develop_colour", "develop_labels",
          "filed_keep", "filed_tidy_resync",
-         "bracket_tag", "place_names", "exclude",
-         "server_name", "discovery", "public_port",
-         "key_info", "key_histogram", "quick_tags", "developer"]
+         "bracket_tag", "place_names", "exclude"]
 
 
 def _in_the_way(opts):
@@ -278,50 +278,6 @@ register(Task(
                      "folder here to use files from it: a GeoNames download, "
                      "an export folder."),
 
-        # This machine, as a client sees it. One phone, several servers: a list
-        # of connections showing two IP addresses is a list nobody can read.
-        Option("server_name", "Server name", default="",
-               kind="text", setting="server_name", group="Network",
-               help="The name a phone or desktop client shows for this "
-                    "server, for example NAS. Blank uses the machine's own "
-                    "name."),
-        Flag("discovery", "Discoverable on the network", default=True,
-             setting="discovery", group="Network",
-             help="Lets a client on the same network find this server "
-                  "without typing an address. The answer gives only the "
-                  "server's name and port and whether it needs a password, "
-                  "nothing about the photos. It does not cross a VPN or "
-                  "another subnet. On by default."),
-        Number("public_port", "Public port", default=0,
-               minimum=0, maximum=65535, setting="public_port",
-               group="Network", advanced=True,
-               help="The port clients should connect to, when it differs "
-                    "from the port the app listens on. 0 to 65535, default "
-                    "0, which means the same port. In a container mapped "
-                    "8842:8080 the app only sees 8080, so set 8842 here."),
-
-        # The two keys the viewer answers to besides the obvious ones. Settable
-        # because a keyboard is a personal thing: on a layout where "i" is
-        # somewhere else, a shortcut you cannot reach is a shortcut you do not
-        # have. The stars (0-5), the colours (6-9) and the arrows are fixed -
-        # they are the ones everybody already knows.
-        Option("key_info", "Exposure details key", default="i", kind="text",
-               setting="key_info", group="Viewer keys",
-               help="The key that shows camera, lens, aperture, shutter and "
-                    "ISO over the photo in the viewer. One letter, default "
-                    "i. Blank turns it off."),
-        Option("key_histogram", "Histogram key", default="h",
-               kind="text", setting="key_histogram",
-               group="Viewer keys",
-               help="The key that shows the histogram over the photo in the "
-                    "viewer. One letter, default h. Pressing it again "
-                    "changes what the histogram draws. Blank turns it off."),
-        Option("quick_tags", "Quick tags", default="", kind="text",
-               setting="quick_tags", group="Viewer keys",
-               help="Up to five tags, separated by commas, put on Shift+1 to "
-                    "Shift+5 in the viewer. Pressing the same key again "
-                    "removes the tag. Press ? in the viewer for every key."),
-
         # What is worth sending, set once.
         #
         # These live here and not only on the Send to develop tab because the
@@ -449,14 +405,6 @@ register(Task(
                only_when="preview_profile=custom",
                help="The JPEG quality of a custom preview. 40 to 98, default "
                     "85. Only used when Preview size is Custom."),
-        Number("thumb_keep", "Thumbnails kept", default=60000,
-               minimum=500, maximum=400000, setting="thumb_keep",
-               group="Previews", advanced=True,
-               help="How many thumbnails the app keeps for browsing. 500 to "
-                    "400,000, default 60,000. Each one costs about twenty "
-                    "kilobytes. Fewer than you have photos means the oldest "
-                    "are thrown away as you browse and decoded again later."),
-
         Flag("bracket_group", "Group brackets", default=True,
              setting="bracket_group", group="Brackets",
              help="Treats a bracket set as one photo in Make previews, "
@@ -523,10 +471,6 @@ register(Task(
                     "written. Apply shows the sets the rules find, so you "
                     "can compare them with what you shot."),
 
-        Flag("developer", "Developer mode", default=False, setting="developer",
-             group="Developer", advanced=True,
-             help="Shows the Wording tab under Setup, where the text of every "
-                  "tool can be edited and exported. Nothing else changes."),
     ],
     plan=plan,
     apply=apply,

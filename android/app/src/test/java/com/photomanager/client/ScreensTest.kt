@@ -80,6 +80,9 @@ class ScreensTest {
     @Before fun connect() {
         assumeTrue("no PM_TEST_SERVER given", server.isNotBlank())
         vm = ViewModelProvider(ui.activity)[AppViewModel::class.java]
+        // Kept from the test before as well, and each test begins with the app as it comes.
+        vm.prefs.change { com.photomanager.client.data.AppSettings() }
+        vm.go(Where.HOME)
         vm.connect(server, "")
         until(30_000) { vm.home.value.board != null }
         // The server is remembered from the test before, and saying so covers the
@@ -98,6 +101,17 @@ class ScreensTest {
     private fun page(words: String) =
         ui.onNode(hasText(words) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
                   and hasAnyAncestor(hasTestTag("pages"))).performScrollTo().performClick()
+
+    /** Search, on the key beside the library's name: in reach from every page of View. */
+    private fun search() {
+        ui.onNodeWithContentDescription("Search").performClick()
+        until(5_000) { vm.where.value == Where.SEARCH }
+    }
+
+    private fun back() {
+        ui.waitForIdle()                 // Back is only heard once the page is drawn
+        ui.activity.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
+    }
 
     private fun photo(path: String): JsonObject {
         val c = URL("$server/api/photo?path=" + URLEncoder.encode(path, "UTF-8")).openConnection()
@@ -278,10 +292,12 @@ class ScreensTest {
 
     /** Every page there was before the three modes is still a press or two away. */
     @Test fun theThreeModesReachEveryPage() {
-        for ((words, at) in listOf("Search" to Where.SEARCH, "Files" to Where.FILES, "Albums" to Where.ALBUMS)) {
+        for ((words, at) in listOf("Files" to Where.FILES, "Albums" to Where.ALBUMS)) {
             page(words)
             until(5_000) { vm.where.value == at }
         }
+        search()
+        page("Albums")
         ui.onNodeWithText("Transfer").performClick()
         ui.onNodeWithText("Phone backup").performClick()
         assertEquals(Where.BACKUP, vm.where.value)
@@ -342,7 +358,7 @@ class ScreensTest {
         val f = vm.folder.value.folders.first()
         vm.openFolder(f.path)
         until(15_000) { vm.folder.value.path == f.path }
-        page("Search")
+        search()
         ui.onNodeWithText("Only in ${f.path}").assertExists()
         ui.onNodeWithText("Have a look").performClick()
         until(60_000) { vm.hits.value.isNotEmpty() }
@@ -378,6 +394,67 @@ class ScreensTest {
         ui.onNodeWithText(vm.tools.run.value!!.plan!!.button).performClick()
         until(60_000) { vm.tools.run.value?.step == Step.DONE }
         assertEquals(was, inbox.walkTopDown().filter { it.isFile }.map { it.path }.toSet())
+    }
+
+    /** What the app keeps for itself, chosen by hand and in force at once. */
+    @Test fun theAppHasSettingsOfItsOwn() {
+        ui.onNodeWithContentDescription("Settings").performClick()
+        until(5_000) { vm.where.value == Where.SETTINGS }
+        ui.onNodeWithText("Same as the phone").performClick(); ui.onNodeWithText("Dark").performClick()
+        ui.onNodeWithText("Medium").performClick(); ui.onNodeWithText("Large").performClick()
+        vm.prefs.change { it.copy(opens = com.photomanager.client.data.Opens.PHOTOS) }
+        ui.waitForIdle()
+        val s = vm.prefs.now.value
+        assertEquals(com.photomanager.client.data.Light.NIGHT, s.look)
+        assertEquals(com.photomanager.client.data.Tiles.LARGE, s.tiles)
+        assertEquals("kept for the next start", s, com.photomanager.client.data.AppPrefs(vm.getApplication()).now.value)
+        back()
+        until(5_000) { vm.where.value == Where.HOME }
+    }
+
+    /** Not everybody wants to be met by their newest photos. */
+    @Test fun homeShowsWhatIsAskedOfItAndInThatOrder() {
+        until(20_000) { vm.home.value.latest != null && vm.home.value.board != null }
+        ui.onNodeWithText("All photos").assertExists()
+        ui.onNodeWithTag("home").performScrollToNode(hasText("Edit Home"))
+        ui.onNodeWithText("Edit Home").performClick()
+        until(5_000) { vm.where.value == Where.SETTINGS }
+        ui.onNodeWithTag("settings").performScrollToNode(hasText("Latest photos"))
+        ui.onNodeWithText("Latest photos").performClick()
+        ui.onNodeWithTag("settings").performScrollToNode(hasText("Charts"))
+        ui.onNodeWithContentDescription("Move Charts up").performClick()
+        ui.waitForIdle()
+        val part = com.photomanager.client.data.HomePart.entries
+        val kept = com.photomanager.client.data.AppPrefs(vm.getApplication()).now.value
+        assertEquals(setOf(part[0]), kept.homeOff)
+        assertEquals(listOf(part[0], part[1], part[2], part[4], part[3]), kept.homeOrder)
+        back(); until(5_000) { vm.where.value == Where.HOME }
+        ui.waitForIdle()
+        ui.onNodeWithText("All photos").assertDoesNotExist()
+    }
+
+    /** The library's own settings are under the same roof, and each step back is the one before it. */
+    @Test fun theLibrarysSettingsAreInSettingsAndBackWalksOut() {
+        ui.onNodeWithText("Tools").performClick()
+        until(15_000) { vm.tools.list.value.settings.isNotEmpty() }
+        assertTrue(vm.tools.list.value.families.none { f -> f.tools.any { it.settings } })
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Servers").performScrollTo().performClick()
+        until(5_000) { vm.where.value == Where.SERVERS }
+        back(); until(5_000) { vm.where.value == Where.SETTINGS }
+        ui.onNodeWithTag("settings").performScrollToNode(hasText("Setup"))
+        ui.onNodeWithText("Setup").performClick()
+        until(15_000) { vm.where.value == Where.TOOLS && vm.tools.run.value?.tool?.name == "setup" }
+        back(); until(5_000) { vm.where.value == Where.SETTINGS }
+        back(); until(5_000) { vm.where.value == Where.TOOLS }
+    }
+
+    @Test fun aSettingIsFoundFromTools() {
+        ui.onNodeWithText("Tools").performClick()
+        until(15_000) { vm.tools.list.value.settings.isNotEmpty() }
+        ui.onNodeWithText("Find a tool").performTextInput("Password")
+        ui.onAllNodesWithText("Password").filterToOne(hasClickAction() and !hasSetTextAction()).performClick()
+        until(10_000) { vm.tools.run.value?.tool?.name == "password" }
     }
 
     @Test fun forgettingAServerIsAskedAbout() {

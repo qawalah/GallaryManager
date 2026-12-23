@@ -3,10 +3,40 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
-## Unreleased
+## 4.5.0 - 2026-12-23
+
+The app has settings of its own, Home is yours to arrange, and the menu is split by
+what each tool is for. With Android app 3.2.0.
+
+### Added
+
+- **Settings is a screen.** This browser comes first: colours, the screen it opens on,
+  photo size, movement and notices. The server's settings follow, in sections.
+- **App settings** holds what is about the program: its name on the network, the
+  viewer's keys, quick tags, thumbnails and the developer switch. They were in Setup.
+  Nothing has to be set again.
+- **Edit Home.** Choose what Home shows and in what order. Latest photos can go.
+- **Hide either side.** A key at each end of the header puts the menu, or the list
+  beside a tool, away and brings it back. Each is remembered.
+- **Read folder sizes**, under View in File explorer, reads every folder's size in turn.
+- In the Android app: a Settings screen with look, opening page, photo size, saved
+  previews and what Home shows, and the library's settings under it.
+
+### Changed
+
+- The tools are in seven groups: Organize, Time & place, Stars & tags, Cull, Develop,
+  Overview and Maintain. Metadata and Review each held two jobs. Your own
+  arrangement on All tools is kept.
+- A password is saved in one press, and removing it is asked about first.
+- In the Android app, Search and Settings are keys at the top of every library page.
+- On the command line, `setup --server_name` and its neighbours moved to `app`.
+- **Stars, tags and phone backups write far less to the app's own files**: once in
+  half a minute, not once per photo.
 
 ### Fixed
 
+- File explorer on a tablet: the path was cut to two letters a folder, the pin was a
+  blank disc, and "size?" stood in a box on every row.
 - **A power cut while photos move to another drive cannot lose them.** Each copy is
   on the disk before its original is deleted, and an edited photo before it takes
   the old one's place. Large moves between drives and edits to many photos take a
@@ -17,11 +47,6 @@ in `app/version.py`, and the page header shows it.
 - **Re-read library reads every photo again.** It was answered from saved notes.
 - **A first reading of the library that is cut off goes on from where it was**, give
   or take a minute or two, instead of from the start.
-
-### Changed
-
-- **Stars, tags and phone backups write far less to the app's own files**: once in
-  half a minute, not once per photo.
 
 ## 4.4.0 - 2026-12-23
 

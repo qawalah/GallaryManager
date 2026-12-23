@@ -75,7 +75,7 @@ data class ToolResult(val done: Int, val failed: Int, val cancelled: Boolean,
  * server is in the phone app the same day, on the NAS and on the phone alike.
  */
 object Tools {
-    /** `/api/tasks`, as the groups the web page shows, settings and hidden ones after them. */
+    /** `/api/tasks`, as the groups the web page shows, and hidden ones after them. Settings have a screen of their own. */
     fun families(o: JsonObject): List<Family> {
         val all = o.list("tasks").map(::tool).associateBy { it.name }
         val out = o.list("families").mapNotNull { f ->
@@ -83,14 +83,23 @@ object Tools {
             if (tools.isEmpty()) null else Family(f.str("label"), f.str("note"), tools, f.str("tone"))
         }.toMutableList()
         val filed = out.flatMap { it.tools }.mapTo(HashSet()) { it.name }
-        val settings = o.words("settings_tasks").mapNotNull { all[it] }
-            .filterNot { it.inline || it.name in filed }
-        if (settings.isNotEmpty()) out += Family("Settings", "How this library is set up", settings, "paper")
-        filed += settings.map { it.name }
+        filed += o.words("settings_tasks")
         // Anything the server forgot to file is still a tool somebody can use.
         val rest = all.values.filterNot { it.inline || it.name in filed }
         if (rest.isNotEmpty()) out += Family("Other", "", rest)
         return out
+    }
+
+    /** What the library keeps about itself, in the server's own sections; one list from a server older than those. */
+    fun settings(o: JsonObject): List<Family> {
+        val all = o.list("tasks").map(::tool).associateBy { it.name }
+        val left = o.words("settings_tasks").mapNotNull { all[it] }.filterNot { it.inline }.toMutableList()
+        val out = o.list("settings_sections").mapNotNull { s ->
+            val tools = s.words("tasks").mapNotNull { n -> left.firstOrNull { it.name == n } }
+            left -= tools.toSet()
+            if (tools.isEmpty()) null else Family(s.str("label"), s.str("note"), tools, "paper")
+        }
+        return if (left.isEmpty()) out else out + Family(if (out.isEmpty()) "This library" else "Other", "", left, "paper")
     }
 
     fun byName(o: JsonObject): Map<String, Tool> = o.list("tasks").map(::tool).associateBy { it.name }

@@ -252,10 +252,10 @@ Warm black and bone, with five section inks and three state inks held in reserve
 - **Printed Ink** (#f1efe9 on black stock, #151514 on white stock): the accent is the page's own ink. It fills the one primary button on a screen, a filter that is on, the focus ring, the text caret and progress bars. What is written on it is `on-accent` (#121211 on bone, #ffffff on black), which `app/page.py` works out from the colour so that a label never drops under contrast whatever accent is chosen.
 
 ### Secondary
-The five section inks, one per group of tools in `core/families.py`, each with a value for each stock. A page gets its group's ink as `--sec` from `body[data-tone]` (`library/js/23-catalogue.js`).
-- **Organize Cobalt** (`tone-blue`, #7a9bff dark, #2450d6 light): Organize, and Automation, which stands apart from the five headings.
-- **Metadata Viridian** (`tone-teal`, #45c79f dark, #0d7656 light): Metadata.
-- **Review Ochre** (`tone-orange`, #f2b33d dark, #9a5b00 light): Review.
+The five section inks, shared by the seven groups of tools in `core/families.py`, each with a value for each stock. A page gets its group's ink as `--sec` from `body[data-tone]` (`library/js/23-catalogue.js`).
+- **Organize Cobalt** (`tone-blue`, #7a9bff dark, #2450d6 light): Organize, and Automation, which stands apart from the seven headings.
+- **Metadata Viridian** (`tone-teal`, #45c79f dark, #0d7656 light): Time & place, and Stars & tags: what is written onto a photo.
+- **Review Ochre** (`tone-orange`, #f2b33d dark, #9a5b00 light): Cull, and Overview: what is looked at and judged.
 - **Develop Violet** (`tone-purple`, #b89cff dark, #6a42c9 light): Develop.
 - **Maintain Warm Grey** (`tone-grey`, #aaa69e dark, #67635c light): Maintain, Settings, and anything not in a group.
 

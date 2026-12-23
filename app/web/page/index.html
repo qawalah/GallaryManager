@@ -27,7 +27,9 @@ try{ var h = document.documentElement, t = localStorage.getItem("pm-theme") || "
      h.setAttribute("data-mode", dk ? "dark" : "light");
      h.setAttribute("data-palette", localStorage.getItem("pm-palette") || "classic");
      h.setAttribute("data-accent", localStorage.getItem("pm-accent") || "ink");
-     h.setAttribute("data-chrome", localStorage.getItem("pm-chrome") || "plain"); }
+     h.setAttribute("data-chrome", localStorage.getItem("pm-chrome") || "plain");
+     h.setAttribute("data-tiles", localStorage.getItem("pm-tiles") || "medium");
+     h.setAttribute("data-motion", localStorage.getItem("pm-motion") || "device"); }
 catch(e){}
 </script>
 </head><body>
@@ -36,6 +38,7 @@ catch(e){}
 <div id="said" class="sronly" role="status" aria-live="polite"></div>
 <header>
   <button id="menu" type="button" title="Tools" aria-label="Tools"></button>
+  <button id="paneleft" type="button" aria-controls="rail" onclick="paneFlip('left')"></button>
   <button id="back" type="button" hidden title="Back (Alt and left arrow)"
     aria-label="Back"></button>
   <h1>Gallery Manager</h1>
@@ -52,6 +55,7 @@ catch(e){}
   </button>
   <button id="theme" type="button" title="Appearance">
   </button>
+  <button id="paneright" type="button" hidden aria-controls="toolside" onclick="paneFlip('right')"></button>
 </header>
 <div id="lookpop" hidden></div>
 <div id="trouble" hidden></div>

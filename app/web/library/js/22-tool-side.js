@@ -31,11 +31,20 @@ function sideRow(t, on, sub){
 /* The NAS pair is one line here as it is in the rail and on the Settings
    card, with its two tools under it while you are in one of them. */
 function sideRows(f, here){
+  /* Settings in the sections of its screen. */
+  if (f.key === "settings" && SETSECTIONS.length)
+    return SETSECTIONS.map(s => `<div class="sidesub">${esc(s.label)}</div>`
+      + sideRows(s, here)).join("");
   return f.tasks.map(name => {
     const t = byName(name);
     if (!t) return "";
     const g = typeof tabGroup === "function" ? tabGroup(name) : null;
-    if (!g) return sideRow(t, name === here, false);
+    /* Setup's headings under it while you are in it: thirty boxes is a page
+       you want to jump about in. */
+    if (!g) return sideRow(t, name === here, false)
+      + (name === "setup" && here === "setup" ? setupParts().map(p =>
+          `<button type="button" class="siderow sub" onclick="openSetup('${quoted(p)}')">
+            <span>${esc(p)}</span></button>`).join("") : "");
     const mine = f.tasks.filter(n => g.tasks.indexOf(n) >= 0 && byName(n));
     if (mine[0] !== name) return "";
     const inside = mine.indexOf(here) >= 0;

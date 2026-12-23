@@ -122,7 +122,7 @@ DEFAULTS = {
     "pinned_tools": "",
     # The tools, grouped the way you want them: JSON,
     # {"groups": [{"key", "label", "icon", "tone", "tasks": [...]}],
-    #  "hidden": [names]}. Empty means the built-in five (`core/families.py`).
+    #  "hidden": [names]}. Empty means the built-in groups (`core/families.py`).
     #
     # A person's library is not the one this app was designed around. Somebody
     # who never shoots RAW does not want four features about separating them in
@@ -286,7 +286,7 @@ DEFAULTS = {
     # overriding whatever the place table calls them. Here rather than only on the
     # sort tab so it is written once and every future run keeps it.
     "place_names": "",
-    # Shows Setup > Wording, where the text of every tool can be edited and
+    # Shows Settings > Wording, where the text of every tool can be edited and
     # exported. PM_DEVELOPER=1 turns it on too (core/wording.developer_on).
     "developer": False,
 }

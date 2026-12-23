@@ -150,10 +150,13 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
 register(Task(
     name="password",
     line="Lock the app behind one password.",
-    verb="Set the password",
     title="Password",
     parent="setup",
     tab="Password",
+    # One press. There is no list to check before a password is set, and the
+    # page asks once more before one is removed.
+    settings=True,
+    writes=False,
     summary="Locks the app behind one password. There are no accounts.",
     icon="key",
     order=95,

@@ -89,8 +89,8 @@ alternatives have and this app does not.
   internet.
 - **Tools are declared as data.** A feature declares its options in
   `app/tasks/`, and the page draws its form from them. About 50 tools sit
-  under five headings: Organize, Metadata, Review, Develop, Maintain, with
-  Settings apart (`core/families.py`). No tool or option may disappear when
+  under seven headings: Organize, Time & place, Stars & tags, Cull, Develop,
+  Overview, Maintain, with Settings apart (`core/families.py`). No tool or option may disappear when
   the page changes.
 - **Terminology is fixed** by the glossary in `core/wording.py` and tested by
   `tests/test_wording.py`. The page says photo, not photograph or image;

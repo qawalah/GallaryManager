@@ -314,15 +314,13 @@ function openAlbum(key){
    is one table with a test over it - so a feature added next month appears here
    without anybody remembering to add it. */
 
-/* Settings is a group like the others now - a card you open, with every one of
-   its features listed by icon and a line about what it does. It used to be a
-   block stuck on the bottom of All tools, which is two wrongs: "where things
-   are and what they mean" is not a tool, and a list of forty-eight features
-   with ten settings mixed into the end of it is a list you have to read twice.
-   So it has its own page, and All tools is tools. */
+/* Settings, for the places that ask which group a tool is in. It is a screen of
+   its own (28-settings.js), and none of its tools are on All tools: "where things
+   are and what they mean" is not a tool, and a list of them all with ten settings
+   mixed into the end of it is a list you have to read twice. */
 const SETFAM = {
   key: "settings", label: "Settings", icon: "gear", tone: "grey",
-  note: "Where things are, what they mean, and what this app is allowed to do",
+  get note(){ return S.setNote; },
   get tasks(){
     return (typeof SETTINGS_TASKS !== "undefined") ? SETTINGS_TASKS : [];
   },
@@ -356,11 +354,13 @@ function drawTools(){
     ${one || ARRANGETOOLS ? "" : `<div class="toolbin" id="toolbin" hidden></div>`}
     <div class="cats${one ? " one" : ""}" id="cats"${ARRANGETOOLS && !one ? " hidden" : ""}>${
       shown.map(f => catCard(f, !!one)).join("")}</div>
-    ${one ? "" : `<div class="note" style="margin-top:14px">
-      Settings - where things are and what they mean - are a group of their own,
-      in the rail under <b>Settings</b>. They are not tools and they are not in
-      this list.</div>`}`;
+    `;
   if (!one && !ARRANGETOOLS && typeof toolsBinLine === "function") toolsBinLine();
+  findBox();
+}
+
+/* The box that finds a tool, on All tools and on Settings alike. */
+function findBox(){
   const box = document.getElementById("findtool");
   box.addEventListener("input", () => toolFilter(box.value));
   box.addEventListener("keydown", e => {
@@ -393,11 +393,13 @@ function featureRow(t, wide){
 
 function catCard(f, wide){
   return `<div class="cat ${esc(f.tone || "grey")}" id="fam-${esc(f.key)}">
-    <div class="top"><span class="ring">${icon(f.icon)}</span>
+    ${/* On the group's own page its name is the heading of the page. Said
+         again on the card, it was the same two lines twice in a row. */
+      wide ? "" : `<div class="top"><span class="ring">${icon(f.icon)}</span>
       <h3>${esc(f.label)}</h3>
-      ${wide ? "" : `<button type="button" class="fchip"
-         onclick="goScreen('tools', {fam: '${quoted(f.key)}'})">Open</button>`}</div>
-    <p class="why">${esc(f.note)}</p>
+      <button type="button" class="fchip"
+         onclick="goScreen('tools', {fam: '${quoted(f.key)}'})">Open</button></div>
+    <p class="why">${esc(f.note)}</p>`}
     <div class="list">${f.tasks.map(name => groupedRow(f, name, wide)).join("")}
       </div></div>`;
 }
@@ -425,10 +427,19 @@ function toolFilter(text){
   const want = String(text || "").trim().toLowerCase();
   const said = n => {
     const t = byName(n) || {};
-    return [t.title, t.tab, t.line, t.summary].join(" ").toLowerCase();
+    /* A setting is looked for by the name on its box: "quick tags" is in App
+       settings, and "smallest set" in Setup. */
+    const boxes = SETFAM.tasks.indexOf(n) < 0 ? []
+      : (t.options || []).flatMap(o => [o.label, o.group]);
+    return [t.title, t.tab, t.line, t.summary, ...boxes].join(" ").toLowerCase();
   };
-  document.querySelectorAll("#cats .cat, #fam-settings").forEach(card => {
+  document.querySelectorAll("#cats .cat").forEach(card => {
     let any = 0;
+    /* What this browser keeps is not a list of tools: found by its own words. */
+    if (!card.querySelector(".list")){
+      card.hidden = !!want && !card.textContent.toLowerCase().includes(want);
+      return;
+    }
     card.querySelectorAll(".list > [data-t], .list > [data-g]").forEach(b => {
       const g = b.dataset.g && TABGROUPS.find(x => x.key === b.dataset.g);
       let hit;

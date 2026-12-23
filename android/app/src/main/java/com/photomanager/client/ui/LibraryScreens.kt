@@ -133,7 +133,8 @@ fun PicGrid(
     before: (LazyGridScope.() -> Unit)? = null,
     after: LazyGridScope.() -> Unit = {},
 ) {
-    LazyVerticalGrid(GridCells.Adaptive(104.dp), state = state, modifier = Modifier.fillMaxSize(),
+    val kept by model.prefs.now.collectAsStateWithLifecycle()
+    LazyVerticalGrid(GridCells.Adaptive(kept.tiles.dp.dp), state = state, modifier = Modifier.fillMaxSize(),
                      contentPadding = PaddingValues(bottom = 24.dp),
                      horizontalArrangement = Arrangement.spacedBy(3.dp),
                      verticalArrangement = Arrangement.spacedBy(3.dp)) {

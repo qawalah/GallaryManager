@@ -1,6 +1,6 @@
 """Setup > Wording: edit the text of every tool in place, and hand it back.
 
-Shown only with Setup's developer switch on (or PM_DEVELOPER=1). The tab is an
+Shown only with App settings' developer switch on (or PM_DEVELOPER=1). The tab is an
 editor drawn by the page (`library/js/21-wording.js`); this module is the
 server's half of it: the shipped text of every tool, read from the registry,
 what has been edited (`core/wording.py`), and the export that carries both
@@ -135,7 +135,7 @@ def answer(query: dict) -> tuple[dict, int]:
     """GET /api/wording. `task=` adds that tool's fields (`task=*` every
     tool's, for a search); `export=1` is the export instead."""
     if not W.developer_on():
-        return {"error": "Turn on Setup > Developer mode first."}, 403
+        return {"error": "Turn on App settings > Developer mode first."}, 403
     if query.get("export"):
         return export(), 200
     overrides = W.load()
@@ -171,7 +171,7 @@ def change(body: dict) -> tuple[dict, int]:
     the one guarded route the other writes use.
     """
     if not W.developer_on():
-        return {"error": "Turn on Setup > Developer mode first."}, 403
+        return {"error": "Turn on App settings > Developer mode first."}, 403
     table = shipped()
     overrides = W.load()
     if body.get("reset_all"):
@@ -230,7 +230,7 @@ def plan(opts) -> Plan:
         p.rows.append(Row(what="edit", name=key, detail=text,
                           cells=[text, table.get(key, "(not shipped any more)")]))
     if not overrides:
-        p.notes.append("Nothing is edited. Turn on Setup > Developer mode and "
+        p.notes.append("Nothing is edited. Turn on App settings > Developer mode and "
                        "use the Wording tab to change the text of any tool.")
     for key in W.unknown(overrides, table):
         p.skipped.append((key, "the app does not ship this text any more"))

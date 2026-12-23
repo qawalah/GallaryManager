@@ -12,7 +12,7 @@ anything looks.
 ## Build and test (from this folder)
 
 ```
-./gradlew assembleDebug testDebugUnitTest lintDebug   # 109 tests, lint 0 errors
+./gradlew assembleDebug testDebugUnitTest lintDebug   # 131 tests, lint 0 errors
 ./gradlew assembleDebug -Pemulator                    # adds x86_64, for an emulator
 PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest   # adds ScreensTest and PicturesTest
 ```
@@ -39,14 +39,19 @@ the pictures after changing one. Run both before a release: CI does not.
 **Never name a tool's options in Kotlin** except in the camera inbox steps
 (`blur`, `geotag`, `pin`) and the tools under "Then, on ..." (`OnServer`). A tool added to the server must appear by itself.
 
+Settings (`ui/SettingsScreen.kt`) holds what the app keeps on this phone
+(`data/AppPrefs.kt`: look, opening page, photo size, what Home shows) and, under it,
+the library's own settings in the sections the server sends (`settings_sections`).
+
 What Back does (`AppViewModel.back`, `toolBack`), one screen each time:
 
 | On | Goes to |
 |---|---|
 | the viewer, a selection, an album, a folder | closes or clears it, or up one folder |
 | Photos, Albums, Folders, Search, Files, Tools, Transfer | Home |
+| Settings | the page it was opened from |
 | a tool's list | its form, still filled in |
-| a tool's form or result | where it was opened from (All tools, Camera, or Card) |
+| a tool's form or result | where it was opened from (All tools, Settings, Camera, or Card) |
 | Runs, the server's page | Tools (the page first walks its own history) |
 | Camera, Card or USB camera, Phone backup | Transfer |
 | Servers | the page it was opened from |

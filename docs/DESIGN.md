@@ -185,9 +185,12 @@ tablet is the other half of sending them to it.
 
 ### Where they are now
 
-3.0 draws those forty-six under five headings on the Tools screen - **Organize,
-Metadata, Review, Develop, Maintain** - with Settings kept separate. The table is
-`core/families.py`, one place, with a test that fails if a feature is in none of
+3.0 drew those forty-six under five headings on the Tools screen, with Settings
+kept separate. Two of the five had grown to nine tools each by holding two jobs:
+Metadata was the clock and the map as well as stars and tags, and Review was
+finding the weak photos as well as looking things up. Since 4.5.0 there are seven:
+**Organize, Time & place, Stars & tags, Cull, Develop, Overview, Maintain**. The
+table is `core/families.py`, one place, with a test that fails if a feature is in none of
 them and another that fails if it is in two. Tabs are listed there too, because
 "Cull by rating" is what somebody looks for and it used to be one click inside
 something else.
@@ -203,6 +206,32 @@ from the same `families` list the rail and All tools draw
 from a tab is still one press away: a tool in no group (Put a run back, Clear
 the history) is listed under the tool it belongs to. Below 1060 pixels the list
 goes under the form, after any results, so it never pushes them down.
+
+### Settings, and whose they are
+
+"The app does not have settings of its own" (the owner, 2026-12-23) was true. The
+Settings group was a list of tools about the library, and what belonged to the
+program lay in five places: colours behind a moon in the header, one tick at the
+foot of the menu, the viewer's keys and the server's name between the folders and
+the bracket rules in Setup, and the page it opens on nowhere.
+
+So Settings is a screen (`library/js/28-settings.js`), and it asks whose a setting
+is. **This browser** comes first: colours, the screen it opens on, photo size,
+movement, notices. Those are in `localStorage` and change as they are pressed,
+because a colour is judged by looking at it. Under it are the settings on the
+server, in the sections of `families.SECTIONS`. **App settings**
+(`app/tasks/appsettings.py`) took the boxes about the program out of Setup, which
+is about the library alone now. The saved names did not change, so nothing has to
+be set again, and `setup --server_name` on the command line says which tool has it.
+
+### Home, and the panes
+
+`library/js/29-home-panes.js`. Home is a list of parts, each shown or not and in
+your order, because not everybody wants to be met by their newest photos. Only
+what was put away is remembered as away, so a part added later appears by itself.
+The menu and the list beside a tool each have a key at their own end of the header.
+The file explorer remembers its list apart from the other tools and starts without
+it below 1500 pixels: on a tablet the list left the path two letters a folder.
 
 ### The same four steps on every feature
 
@@ -736,8 +765,8 @@ other side.
 ### Wording lives in the declarations, and can be overridden
 
 Every word a tool shows is in its `Task(...)` and `Option(...)` declarations,
-and that stays the source. Setup > Wording (behind a developer switch in
-Setup, or `PM_DEVELOPER=1`) lets somebody rewrite any of it in place and read
+and that stays the source. Settings > Wording (behind a developer switch in
+App settings, or `PM_DEVELOPER=1`) lets somebody rewrite any of it in place and read
 the result on the real forms. The edits are *overrides*, kept in
 `PM_DATA/wording.json`, not edits to the code: a new release cannot lose them,
 the tests keep testing what ships, and the file holds only what changed.
@@ -900,7 +929,7 @@ on private networks, and a phone on the same wifi finds it by name.
 Every server answers a shout on UDP 8845 with its name, its port and whether it
 needs a password - and nothing else, no paths and no counts. So a client lists
 "NAS" and "the PC" instead of asking anyone to read an address off a router
-page. Setup ▸ *Network* names this machine and can turn the answering
+page. App settings ▸ *Network* names this machine and can turn the answering
 off; `core/discovery.py` is the whole of it, in forty lines of the standard
 library.
 

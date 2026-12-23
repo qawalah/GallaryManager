@@ -9,5 +9,7 @@
 .pinwrap:hover .unpin,.pinwrap:focus-within .unpin{opacity:1}
 .pinwrap .unpin:hover,.pinwrap .unpin:focus-visible{color:var(--bad);background:var(--line)}
 header .pinbtn svg{width:13px;height:13px}
-.pinbtn.on{color:var(--accent);border-color:var(--accent)}
+/* Filled with the accent like any lit mark, so the pin on it is what reads on
+   the accent. In the accent itself it was a blank disc. */
+.pinbtn.on{color:var(--on-accent);border-color:var(--accent)}
 @media (hover:none){ .pinwrap .unpin{opacity:.6} }
