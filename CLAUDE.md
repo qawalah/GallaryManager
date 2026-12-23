@@ -95,7 +95,7 @@ scripts/         check.sh (build page + JS parse), doctor.py (environment),
 android/         Android client (Kotlin, Jetpack Compose, module :app): View,
                  Tools and Transfer, on a server or on the phone itself, where
                  it runs app/ and core/ inside the APK (Chaquopy); its own
-                 CLAUDE.md, HANDOVER.md (contract, decisions not to undo),
+                 CLAUDE.md, HANDOVER.md (contract, decisions not to undo), DESIGN.md (its look),
                  LESSONS.md. Built by .github/workflows/android.yml
 tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,

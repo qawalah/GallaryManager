@@ -7,10 +7,10 @@ plugins {
 }
 
 // One place for the version: it goes in the APK's name
-// (PhotoManager-2.0.0-debug.apk) and in defaultConfig below. DevStore releases
+// (PhotoManager-3.0.0-debug.apk) and in defaultConfig below. DevStore releases
 // a new APK when versionCode goes up.
-val appVersionName = "2.0.0"
-val appVersionCode = 200
+val appVersionName = "3.0.0"
+val appVersionCode = 300
 base.archivesName.set("PhotoManager-$appVersionName")
 
 android {
@@ -50,12 +50,13 @@ android {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-            // ScreensTest drives the screens against a REAL server, and pulls a
-            // ~150 MB Android image for Robolectric the first time. It runs only
+            // ScreensTest drives the screens against a REAL server (PicturesTest
+            // draws them all to build/screens), and pulls a
+            // ~150 MB Android image for Robolectric the first time. They run only
             // when a server is named:  PM_TEST_SERVER=http://host:port
             val server = System.getenv("PM_TEST_SERVER") ?: ""
             it.systemProperty("pm.server", server)
-            if (server.isBlank()) it.exclude("**/ScreensTest*")
+            if (server.isBlank()) it.exclude("**/ScreensTest*", "**/PicturesTest*")
             it.maxHeapSize = "2g"
         }
     }
@@ -119,7 +120,6 @@ dependencies {
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
-    implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.okhttp)
     implementation(libs.coil.compose)

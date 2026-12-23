@@ -11,37 +11,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.photomanager.client.AppViewModel
 import com.photomanager.client.Entry
 import com.photomanager.client.data.Words
@@ -58,18 +44,18 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { model.up() }, enabled = folder.parent.isNotEmpty()) {
-                Icon(Icons.Filled.ArrowUpward, contentDescription = "Up one folder")
+                Icon(Ico.Up, contentDescription = "Up one folder")
             }
             Column(Modifier.weight(1f)) {
                 Text(server?.name.orEmpty(),
                      style = MaterialTheme.typography.labelMedium,
                      color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(Words.leafOf(folder.path),
-                     style = MaterialTheme.typography.titleMedium,
+                     style = MaterialTheme.typography.titleLarge,
                      maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = { model.openFolder(folder.path) }) {
-                Icon(Icons.Filled.Refresh, contentDescription = "Read it again")
+                Icon(Ico.Again, contentDescription = "Read it again")
             }
         }
 
@@ -78,9 +64,9 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         val places = if (folder.crumbs.isNotEmpty()) folder.crumbs else folder.roots
         if (places.isNotEmpty()) Pick(if (folder.crumbs.isNotEmpty()) "Go to" else "Start at",
                                       places.lastOrNull()?.first.orEmpty(), places.map { it.first to it.second },
-                                      modifier = Modifier.padding(horizontal = 12.dp)) { model.openFolder(it) }
+                                      modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { model.openFolder(it) }
 
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busy) FilmProgress(Modifier.fillMaxWidth())
 
         // After the listing, never before - it reads the front of every file in
         // the folder, and a listing that waited for it would look broken.
@@ -97,15 +83,15 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 bits.joinToString("   ·   "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
 
         LazyVerticalGrid(
             columns = GridCells.Adaptive(112.dp),
-            contentPadding = PaddingValues(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             // Folders full width, because a folder is a place and a photograph
@@ -113,36 +99,35 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             items(folder.folders, key = { it.path },
                   span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { f ->
                 Row(Modifier.fillMaxWidth().clickable { model.openFolder(f.path) }
-                        .padding(vertical = 12.dp, horizontal = 4.dp),
+                        .padding(vertical = 14.dp, horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Folder, contentDescription = null,
+                    Icon(Ico.Folder, contentDescription = null,
                          tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(12.dp))
-                    Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(f.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 
             itemsIndexed(folder.pictures) { index, p ->
                 Box(Modifier.aspectRatio(1f)
-                        .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable { model.openViewer(com.photomanager.client.Source.FILES, index) }) {
                     Thumb(model, p.path, "m", Modifier.fillMaxSize())
-                    if (p.isVideo) Icon(
-                        Icons.Filled.PlayCircle, contentDescription = "video",
-                        modifier = Modifier.align(Alignment.Center).height(34.dp),
-                        tint = androidx.compose.ui.graphics.Color.White,
-                    )
+                    if (p.isVideo) PlayMark(Modifier.align(Alignment.Center))
                 }
+            }
+            if (folder.folders.isEmpty() && folder.pictures.isEmpty() && !busy && folder.path.isNotEmpty()) item(
+                span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                Empty(Thing.ARCHIVE, "Nothing to show in this folder")
             }
 
             if (folder.others > 0) item(
                 span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
             ) {
-                Text("${folder.others} other file(s) not shown",
+                Text("${folder.others} ${if (folder.others == 1) "other file" else "other files"} not shown",
                      style = MaterialTheme.typography.bodySmall,
                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                     modifier = Modifier.padding(8.dp))
+                     modifier = Modifier.padding(16.dp))
             }
         }
     }

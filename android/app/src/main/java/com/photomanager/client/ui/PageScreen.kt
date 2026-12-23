@@ -10,7 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,7 +56,7 @@ fun PageScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     }
     Box(modifier.fillMaxSize()) {
         val r = ready
-        if (r == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (r == null) FilmProgress(Modifier.fillMaxWidth())
         else AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
             WebView(c).apply {
                 settings.javaScriptEnabled = true

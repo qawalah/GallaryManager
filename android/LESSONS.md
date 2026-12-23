@@ -36,3 +36,7 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   DSC_0001 was sent as an edit of the old one. Clearing writes that down too. (2026-12-22)
 - **Send a shot's files together and under the name the first one was given.** The server numbers a taken name, and a
   RAW sent on its own took the number of nobody. (2026-12-22)
+- **Look at a drawn graphic by night as well as by day.** Black lens blades and film were clear on the light table and
+  gone on the dark one; no test could say so, only the picture did. (2026-12-23) → DevStore
+- **A screen test on the JVM has to draw twice before photos are there**, and wait in real time: its own clock runs
+  ahead of the network, so the first pictures showed empty slides that were not a bug. (2026-12-23) → DevStore

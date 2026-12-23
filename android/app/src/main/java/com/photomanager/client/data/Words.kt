@@ -153,6 +153,12 @@ object Words {
         return if (cut <= 0) path else path.substring(0, cut)
     }
 
+    /** "2026-04-12 19:15:01" as "12 Apr 2026", or nothing when a photo has no date. */
+    fun day(taken: String): String = try {
+        java.time.LocalDate.parse(taken.take(10))
+            .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH))
+    } catch (e: java.time.DateTimeException) { "" }
+
     /** Sizes the way a disk is talked about, not in bytes. */
     fun readableSize(bytes: Long): String {
         if (bytes <= 0) return ""

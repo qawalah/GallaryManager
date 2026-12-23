@@ -1,10 +1,10 @@
 <resources>
     <!-- The colours are decided in Compose (ui/Theme.kt). This exists only so
-         the window has a sensible background before the first frame is drawn -
-         without it the app opens on a white flash on a dark phone. -->
-    <style name="Theme.PhotoManager" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0F1114</item>
-        <item name="android:statusBarColor">#0F1114</item>
-        <item name="android:navigationBarColor">#0F1114</item>
+         the window has the page's own ground before the first frame is drawn,
+         by day and by night (values-night). -->
+    <style name="Theme.PhotoManager" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#E7E7E3</item>
+        <item name="android:statusBarColor">#00000000</item>
+        <item name="android:navigationBarColor">#00000000</item>
     </style>
 </resources>

@@ -2,32 +2,23 @@ package com.photomanager.client.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -74,39 +68,38 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                contentPadding = PaddingValues(16.dp),
                verticalArrangement = Arrangement.spacedBy(10.dp)) {
 
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Servers", style = MaterialTheme.typography.headlineSmall,
-                     modifier = Modifier.weight(1f))
-                IconButton(onClick = { model.refreshAll() }) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Look again")
-                }
+        // The first time, before there is anything to list: what this is.
+        if (known.isEmpty()) item {
+            Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 20.dp)) {
+                Art(Thing.FOLDERS, Modifier.size(148.dp))
+                Text("Gallery Manager", style = MaterialTheme.typography.headlineLarge,
+                     modifier = Modifier.padding(top = 22.dp, bottom = 8.dp).semantics { heading() })
+                Text("Sort, rate and find your photos, on this phone or on your own server.",
+                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-
-        if (known.none { !it.local }) item {
-            Text("Nothing yet. Let it look on this network, or type the address " +
-                 "of the NAS or the PC.",
-                 style = MaterialTheme.typography.bodyMedium,
-                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Servers", style = MaterialTheme.typography.headlineLarge,
+                     modifier = Modifier.weight(1f).semantics { heading() })
+                IconButton(onClick = { model.refreshAll() }) {
+                    Icon(Ico.Again, contentDescription = "Look again")
+                }
+            }
         }
 
         item {
             // One of the libraries like any other, so it sits at the top of the
             // list of them - and it is the one that needs no address.
             val here = known.firstOrNull { it.local }
-            Card(Modifier.fillMaxWidth().clickable(enabled = !busy) { phone() }) {
+            Panel(Modifier.fillMaxWidth().clickable(enabled = !busy) { phone() }) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (here != null && here.id == current?.id) {
-                        Icon(Icons.Filled.CheckCircle, contentDescription = "showing now",
-                             tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(8.dp))
-                    }
+                    Machine(Thing.PHONE, here != null && here.id == current?.id)
                     Column(Modifier.weight(1f)) {
                         Text("This phone", style = MaterialTheme.typography.titleMedium)
                         Line("Rate, tag and sort the photos on this phone. No server needed.")
                     }
-                    if (busy) CircularProgressIndicator(Modifier.height(18.dp).width(18.dp), strokeWidth = 2.dp)
+                    if (busy) FilmProgress(Modifier.width(64.dp))
                 }
             }
         }
@@ -127,42 +120,39 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         }
 
         item {
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(6.dp))
+            Text("On this network", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
+            if (known.none { !it.local }) Line("The NAS or the PC this app talks to. Let it look, or type the address.",
+                                               Modifier.padding(bottom = 10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { model.lookForServers() }, enabled = !looking) {
-                    Icon(Icons.Filled.Wifi, contentDescription = null)
+                MainKey(onClick = { model.lookForServers() }, enabled = !looking) {
+                    Icon(Ico.Nearby, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(if (looking) "Looking…" else "Find on this network")
                 }
-                if (looking) {
-                    Spacer(Modifier.width(12.dp))
-                    CircularProgressIndicator(Modifier.height(18.dp).width(18.dp),
-                                              strokeWidth = 2.dp)
-                }
             }
+            if (looking) FilmProgress(Modifier.fillMaxWidth().padding(top = 10.dp))
             Text("Finds servers on this Wi-Fi only. Over a VPN or Tailscale, type the address. " +
                  "An address for a server already here is added to it.",
                  style = MaterialTheme.typography.bodySmall,
+                 modifier = Modifier.padding(top = 8.dp),
                  color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         items(found.filter { f -> known.none { it.id == f.id } }, key = { it.id }) { f ->
-            Card(Modifier.fillMaxWidth().clickable {
+            Panel(Modifier.fillMaxWidth().clickable {
                 if (f.locked) askingFor = f else model.connectTo(f, "")
             }) {
-                Column(Modifier.padding(12.dp)) {
+                Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(f.name, style = MaterialTheme.typography.titleMedium,
                              modifier = Modifier.weight(1f))
-                        if (f.locked) Icon(Icons.Filled.Lock,
+                        if (f.locked) Icon(Ico.Lock,
                                            contentDescription = "needs a password")
                     }
                     Text(f.url, style = MaterialTheme.typography.bodySmall,
                          color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (askingFor?.id == f.id) {
-                        OutlinedTextField(
+                        TextBox(
                             value = word, onValueChange = { word = it },
                             label = { Text("Password") },
                             singleLine = true,
@@ -173,7 +163,7 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         )
                         Row(Modifier.padding(top = 6.dp)) {
-                            Button(onClick = {
+                            MainKey(onClick = {
                                 model.connectTo(f, word); word = ""; askingFor = null
                             }, enabled = !busy) { Text("Connect") }
                             Spacer(Modifier.width(8.dp))
@@ -188,8 +178,8 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
 
         item {
             Spacer(Modifier.height(10.dp))
-            Text("Or type an address", style = MaterialTheme.typography.titleSmall)
-            OutlinedTextField(
+            Text("Or type an address", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 6.dp))
+            TextBox(
                 value = typed, onValueChange = { typed = it },
                 singleLine = true,
                 label = { Text("192.168.0.24:8842") },
@@ -197,7 +187,7 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                                                   imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TextBox(
                 value = word, onValueChange = { word = it },
                 singleLine = true,
                 label = { Text("Password, if it has one") },
@@ -206,7 +196,7 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                                                   imeAction = ImeAction.Go),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
-            Button(onClick = { model.connect(typed, word); typed = ""; word = "" },
+            MainKey(onClick = { model.connect(typed, word); typed = ""; word = "" },
                    enabled = !busy && typed.isNotBlank(),
                    modifier = Modifier.padding(top = 8.dp)) {
                 Text(if (busy) "Asking…" else "Connect")
@@ -219,6 +209,15 @@ fun ServersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** What the library lives on, ticked with the pencil when it is the one showing. */
+@Composable
+private fun Machine(thing: Thing, showing: Boolean) =
+    Box(Modifier.padding(end = 14.dp).size(56.dp)) {
+        Art(thing, Modifier.fillMaxSize())
+        if (showing) PencilMark(Mark.TICK, Modifier.align(Alignment.BottomEnd).size(34.dp)
+            .semantics { contentDescription = "showing now" }, width = 4.dp, under = MaterialTheme.colorScheme.surface)
+    }
 
 @Composable
 private fun ServerRow(
@@ -241,31 +240,29 @@ private fun ServerRow(
     var adding by remember { mutableStateOf(false) }
     var another by remember { mutableStateOf("") }
 
-    Card(Modifier.fillMaxWidth().clickable { onOpen() }) {
-        Column(Modifier.padding(12.dp)) {
+    Panel(Modifier.fillMaxWidth().clickable { onOpen() }) {
+        Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (current) {
-                    Icon(Icons.Filled.CheckCircle, contentDescription = "showing now",
-                         tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(8.dp))
+                Machine(if (server.platform == "windows" || server.platform == "darwin") Thing.PC else Thing.NAS, current)
+                Column(Modifier.weight(1f)) {
+                    Text(server.name, style = MaterialTheme.typography.titleMedium)
+                    if (server.release.isNotBlank()) Line("Gallery Manager ${server.release}")
                 }
-                Text(server.name, style = MaterialTheme.typography.titleMedium,
-                     modifier = Modifier.weight(1f))
                 if (server.locked && server.password.isEmpty())
-                    Icon(Icons.Filled.Lock, contentDescription = "needs a password",
+                    Icon(Ico.Lock, contentDescription = "needs a password",
                          tint = MaterialTheme.colorScheme.error)
                 IconButton(onClick = { forgetting = true }) {
-                    Icon(Icons.Filled.Delete, contentDescription = "Forget this one")
+                    Icon(Ico.Trash, contentDescription = "Forget this one")
                 }
             }
-            if (server.release.isNotBlank()) Line("Gallery Manager ${server.release}")
+            Gap()
             // Every way in, which one is carrying the connection, and how quick it was.
             server.ways.forEach { a ->
                 val p = probes[a]
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(a.removePrefix("http://").removePrefix("https://") +
-                             if (a == using) "   ✓ in use" else "",
+                             if (a == using) ", in use" else "",
                              style = MaterialTheme.typography.bodyMedium)
                         Line(com.photomanager.client.data.Words.howToReach(a).words + when {
                             p == null -> ""
@@ -277,26 +274,26 @@ private fun ServerRow(
                     if (server.ways.size > 1) TextButton(onClick = { onDrop(a) }) { Text("Remove") }
                 }
             }
-            if (!adding) TextButton(onClick = { adding = true }) { Text("Add another address") }
+            if (!adding) WordKey(onClick = { adding = true }) { Text("Add another address") }
             else {
-                OutlinedTextField(value = another, onValueChange = { another = it }, singleLine = true,
+                TextBox(value = another, onValueChange = { another = it }, singleLine = true,
                                   label = { Text("e.g. a Tailscale address") },
                                   keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                                   modifier = Modifier.fillMaxWidth())
                 Row {
-                    Button(onClick = { onAdd(another); another = ""; adding = false },
+                    MainKey(onClick = { onAdd(another); another = ""; adding = false },
                            enabled = another.isNotBlank()) { Text("Add") }
                     Spacer(Modifier.width(8.dp))
                     TextButton(onClick = { adding = false; another = "" }) { Text("Cancel") }
                 }
             }
             if (server.locked && !asking) {
-                TextButton(onClick = { asking = true }) {
+                WordKey(onClick = { asking = true }) {
                     Text(if (server.password.isEmpty()) "Enter its password" else "Change its password")
                 }
             }
             if (asking) {
-                OutlinedTextField(
+                TextBox(
                     value = word, onValueChange = { word = it },
                     label = { Text("Password") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
@@ -305,11 +302,11 @@ private fun ServerRow(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
                 Row(Modifier.padding(top = 6.dp)) {
-                    Button(onClick = { onPassword(word); word = ""; asking = false }) {
+                    MainKey(onClick = { onPassword(word); word = ""; asking = false }) {
                         Text("Save")
                     }
                     Spacer(Modifier.width(8.dp))
-                    OutlinedButton(onClick = { asking = false; word = "" }) {
+                    SideKey(onClick = { asking = false; word = "" }) {
                         Text("Cancel")
                     }
                 }
