@@ -3,6 +3,26 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## Unreleased
+
+### Fixed
+
+- **A power cut while photos move to another drive cannot lose them.** Each copy is
+  on the disk before its original is deleted, and an edited photo before it takes
+  the old one's place. Large moves between drives and edits to many photos take a
+  little longer for it.
+- **Photos no longer vanish from the page for a moment** when one folder cannot be
+  read, or when a reading of the library is stopped part way. A folder that could
+  not be read is named beside Photos and in the Checklist.
+- **Re-read library reads every photo again.** It was answered from saved notes.
+- **A first reading of the library that is cut off goes on from where it was**, give
+  or take a minute or two, instead of from the start.
+
+### Changed
+
+- **Stars, tags and phone backups write far less to the app's own files**: once in
+  half a minute, not once per photo.
+
 ## 4.4.0 - 2026-12-23
 
 A camera's card straight to the server, and locations from the phone, with Android

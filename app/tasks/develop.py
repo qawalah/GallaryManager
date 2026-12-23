@@ -43,6 +43,7 @@ from core.pairs import Match, build_index, find_partner, identity
 from core.paths import (mirror_anchor, ensure_folder, mirror,
                         safe_target, tidy_empty_folders, roots_of, under, developed_beside)
 from core.photo import kind
+from core.replace import copy_kept
 
 NEVER = -1
 
@@ -606,7 +607,7 @@ def apply(plan: Plan, progress=None, cancelled=None) -> Result:
                 if os.path.exists(new):
                     raise FileExistsError("something is there already")
                 ensure_folder(os.path.dirname(new))
-                shutil.move(old, new)
+                shutil.move(old, new, copy_function=copy_kept)
                 perms.like(new, row.data["photo"])
                 sent.moved(old, new, row.data["photo"])
                 touched.add(os.path.dirname(old))
