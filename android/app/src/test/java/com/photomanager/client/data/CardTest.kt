@@ -69,8 +69,23 @@ class CardTest {
 
     @Test fun whatWasDeletedOnTheServerSinceDoesNotComeBack() {
         put("DCIM/100MSDCF/DSC_0001.JPG", 1); send()
+        assertEquals(0, look().gone.size)
         into.deleteRecursively()
-        assertEquals(0, look().new.size)
+        val seen = look()
+        assertEquals("not by itself", 0, seen.new.size)
+        assertEquals("and never called backed up", listOf("DSC_0001.JPG"), seen.gone.map { it.name })
+        // Unless somebody says so.
+        assertEquals(1, send(seen.again()).sent)
+        assertEquals(listOf("100MSDCF/DSC_0001.JPG"), held())
+        assertEquals(0, look().run { new.size + gone.size })
+    }
+
+    @Test fun whatTheServerWasFoundToHaveLostIsNewOnACard() {
+        put("DCIM/100MSDCF/DSC_0001.JPG", 1); send()
+        ledger.lose(place, "card/100MSDCF/DSC_0001.JPG")
+        assertEquals(1, look(ask = false).new.size)
+        ledger = Ledger(File(tmp.root, "sent.jsonl"))
+        assertEquals("also after the app is opened again", 1, look(ask = false).new.size)
     }
 
     @Test fun photosFromAComputerAreKnownAfterSortingAndRating() = runBlocking {

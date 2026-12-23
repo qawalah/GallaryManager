@@ -248,6 +248,7 @@ function drawRail(){
     + `<div id="railfoot">${indexLine()}
          <div class="railhelp">
            <button type="button" class="quiet" onclick="guideOpen()">${icon("info")}Show me how</button>
+           <button type="button" class="quiet" onclick="takeTour()">${icon("play")}${esc(S.tourTake)}</button>
            <button type="button" class="quiet deskkeys" onclick="shortcutCard()"
              title="Every key this app answers to">${icon("type")}Keys</button>
          </div>

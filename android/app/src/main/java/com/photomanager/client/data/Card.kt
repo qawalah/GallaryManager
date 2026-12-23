@@ -65,16 +65,22 @@ data class Look(val all: List<CardFile> = emptyList(), val new: List<CardFile> =
                 /** For a shot sent in part before: the name the server gave it. */
                 val stems: Map<String, String> = emptyMap(),
                 /** False when the server is too old to be asked: only this phone's record was. */
-                val asked: Boolean = true)
+                val asked: Boolean = true,
+                /** Sent once, and not found on the server now. Deleted there on purpose, or not: a person says. */
+                val gone: List<CardFile> = emptyList()) {
+    /** Those too, then. */
+    fun again() = copy(new = new + gone, gone = emptyList())
+}
 
 /**
  * Backing up a camera's card straight to the server, and only what is not there.
  *
  * A card has no places to go by: it is formatted, its folders and its numbers
  * start again, and half of it may have come over Wi-Fi already. So a photo is
- * looked for by what it is. First in the phone's own record, which also knows
- * what was sent and deleted since. Then on the server, which knows what came
- * from a computer or another phone, sorted, renamed or rated since.
+ * looked for by what it is, on the server, which knows what came from a
+ * computer or another phone, sorted, renamed or rated since. The phone's own
+ * record says what was sent once, which is not the same as being there: a card
+ * is formatted on the strength of this answer.
  *
  * In doubt it is new. A photo sent twice is a nuisance; one wrongly said to be
  * safe is lost when the card is formatted.
@@ -90,6 +96,10 @@ object Card {
     fun place(path: String): String =
         path.trimStart('/').let { if (it.startsWith("DCIM/", ignoreCase = true)) it.substring(5) else it }
 
+    /** Read once while the app runs: the same card is looked at after every sending. */
+    private val prints = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun quick(f: CardFile) = prints.getOrPut("${f.rel}|${f.size}|${f.modified}") { f.quick() }
+
     private fun shotOf(f: CardFile) = Backup.shot(f.rel).lowercase()
 
     /** Cards keep time to two seconds. */
@@ -103,12 +113,13 @@ object Card {
                      tell: suspend (Int, Int) -> Unit = { _, _ -> }): Look {
         val shots = files.filter { Backup.isShot(it.name) && it.size > 0 }
         val known = HashMap<CardFile, String>()          // and its name there, if this phone gave it one
-        val ask = ArrayList<CardFile>()
+        val here = HashSet<CardFile>()                   // found on the server just now
         for (f in shots) {
             val was = ledger.like(place, f.name, f.size).lastOrNull { sameTime(it.modified, f.modified) }
-            if (was != null) known[f] = was.rel.takeIf { was.place == place }.orEmpty() else ask += f
+            if (was != null) known[f] = was.rel.takeIf { was.place == place }.orEmpty()
         }
-        var done = known.size
+        val ask = if (canAsk) shots else shots.filter { it !in known }
+        var done = shots.size - ask.size
         tell(done, shots.size)
         for ((nth, part) in ask.chunked(100).withIndex()) {
             if (stopped()) throw IOException("Stopped.")
@@ -117,9 +128,10 @@ object Card {
             val again = ArrayList<Pair<CardFile, Shot>>()
             for ((i, f) in part.withIndex()) {
                 val s = seen.getOrNull(i)
+                fun found() { here += f; if (f !in known) { found += written(place, f, "", ""); known[f] = "" } }
                 try {
                     when {
-                        s != null && s.prints.isNotEmpty() && f.quick() in s.prints -> { found += written(place, f, "", ""); known[f] = "" }
+                        s != null && s.prints.isNotEmpty() && quick(f) in s.prints -> found()
                         s != null && s.named -> f.shot()?.let { again += f to it }
                     }
                     // The same name and size as something sent before, at another
@@ -140,11 +152,14 @@ object Card {
                     // One photo that cannot be read is said when it is sent.
                 } finally { f.close() }
             }
-            val asked = again.filter { it.first !in known }
+            val asked = again.filter { it.first !in here }
             if (asked.isNotEmpty())
                 api.uploadKnown(into, asked.map { (f, s) -> Asked(f.name, f.size, s) }).forEachIndexed { i, s ->
                     val f = asked.getOrNull(i)?.first
-                    if (f != null && s.shot.isNotBlank()) { found += written(place, f, "", ""); known[f] = "" }
+                    if (f != null && s.shot.isNotBlank()) {
+                        here += f
+                        if (f !in known) { found += written(place, f, "", ""); known[f] = "" }
+                    }
                 }
             // Written down, so that the next look at this card reads none of it.
             ledger.addAll(found)
@@ -154,10 +169,10 @@ object Card {
         val new = shots.filter { it !in known }
         // What a camera puts beside a photo goes with it, and is not counted.
         val beside = files.filterNot { Backup.isShot(it.name) }.groupBy(::shotOf)
-        val wanted = new.map(::shotOf).toSet()
-        return Look(shots, new + wanted.flatMap { beside[it].orEmpty() },
+        fun whole(some: List<CardFile>) = some + some.map(::shotOf).toSet().flatMap { beside[it].orEmpty() }
+        return Look(shots, whole(new),
                     known.filter { it.value.isNotBlank() }.entries.associate { (f, rel) -> shotOf(f) to Backup.shot(rel) },
-                    asked = canAsk)
+                    asked = canAsk, gone = if (canAsk) whole(shots.filter { it in known && it !in here }) else emptyList())
     }
 
     const val PULLED = "The card or camera was disconnected. Connect it and check again: it goes on where it stopped."

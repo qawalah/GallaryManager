@@ -37,7 +37,7 @@ data class TransferSettings(
     val ftpUser: String = "camera",
     val ftpPassword: String = "",
 
-    /** Before 2.1.0 only on or off, while receiving. Still read, for whoever turned it off. */
+    /** Before 2.2.0 only on or off, while receiving. Still read, for whoever turned it off. */
     val track: Boolean = true,
     val locate: String = "",
     /** Put what was written down into new photos, whichever way they came. */
@@ -48,9 +48,34 @@ data class TransferSettings(
     /** How the last sending of each kind ended, by its name. Kept, because the
      *  one that matters ran in the night and the app has been closed since. */
     val last: Map<String, LastSent> = emptyMap(),
+
+    /** When each kind last ran to its end with nothing left over, by its name. */
+    val good: Map<String, Long> = emptyMap(),
 ) {
     val locating get() = Locate.entries.firstOrNull { it.name == locate } ?: if (track) Locate.CAMERA else Locate.NEVER
+    fun automatic(what: What) = when (what) {
+        What.PHONE -> auto
+        What.INBOX -> sendInbox
+        // Only when a card is there and somebody asks.
+        What.CARD -> false
+    }
+
+    /** Whole days a kind that sends by itself has gone without finishing, once that is too many. */
+    fun behind(what: What, now: Long = System.currentTimeMillis()): Long? {
+        val since = good[what.name] ?: return null
+        return ((now - since) / DAY).takeIf { automatic(what) && it >= PATIENCE }
+    }
+
+    /** The count of days starts when sending by itself is turned on, not in 1970. */
+    fun counting(now: Long = System.currentTimeMillis()) = copy(good = What.entries
+        .filter(::automatic).associate { it.name to (good[it.name] ?: now) })
+
     val onBlurry get() = Blurry.entries.firstOrNull { it.name == blurry } ?: Blurry.LEAVE
+
+    companion object {
+        private const val DAY = 24 * 3600_000L
+        const val PATIENCE = 3L
+    }
 }
 
 class TransferStore(private val context: Context) {

@@ -321,6 +321,21 @@ class Api(
     }
 
     /**
+     * Is what was sent still there, whole? "here", "aside" (culled or in the
+     * bin) or "" for each, in the order asked. Null from a server before 4.2.0,
+     * which cannot say. A POST that changes nothing.
+     */
+    suspend fun uploadStill(into: String, asks: List<StillAsk>): List<String>? {
+        val list = asks.joinToString(",") { a ->
+            """{"rel":${q(a.rel)},"size":${a.size},"sha":${q(a.sha)},"picture":${q(a.picture)},"text":${q(a.text)}}""" }
+        val got = try { postJson("/api/upload/still", """{"into":${q(into)},"files":[$list]}""", patient) }
+            catch (e: ApiError) { if (e.code == 404) return null; throw e }
+        val said = got.words("still")
+        // An answer that does not match the question is no answer.
+        return if (said.size == asks.size) said else throw ApiError("The server did not say what it has.")
+    }
+
+    /**
      * One file, streamed. Never tried again here: the caller asks the server
      * what it has before the next try, and the server keeps one copy anyway.
      */

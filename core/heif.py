@@ -28,7 +28,7 @@ import threading
 
 from . import meter
 
-EXTS = (".heic", ".heif")
+EXTS = (".heic", ".heif", ".hif")
 
 # What a feature says about a HEIC it could not open. The install line is the
 # whole fix, so it is in the message rather than in a guide somewhere.

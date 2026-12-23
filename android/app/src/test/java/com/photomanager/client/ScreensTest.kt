@@ -69,7 +69,15 @@ import java.util.concurrent.TimeUnit
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
 
-    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    /** Before the activity: it schedules work as it opens, and on a phone Android's start-up has seen to this by then. */
+    @get:Rule(order = 0) val work = object : org.junit.rules.ExternalResource() {
+        override fun before() {
+            if (!androidx.work.WorkManager.isInitialized()) androidx.work.WorkManager.initialize(
+                org.robolectric.RuntimeEnvironment.getApplication(), androidx.work.Configuration.Builder().build())
+        }
+    }
+
+    @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
 
     private val server = System.getProperty("pm.server").orEmpty()
     private lateinit var vm: AppViewModel

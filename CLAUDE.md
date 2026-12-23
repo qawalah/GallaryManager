@@ -101,7 +101,7 @@ tools/           dev-only: make_fixtures.py, make_icon.py (need Pillow),
                  fetch_wheels.py, mutate.sh, verify_with_pillow.py,
                  merge_wording.py (an exported wording.json into app/tasks),
                  audit_results.py (audit runs as data; compares two)
-tests/           about 3,140 unittest tests in 111 modules; fixtures/ committed
+tests/           about 3,160 unittest tests in 112 modules; fixtures/ committed
 docs/            DESIGN.md (why things are as they are), ROADMAP.md (planned),
                  AUDIT.md (the December 2026 baseline: bugs by id, first-time
                  user, leaner suggestions), audit/ (its reports, results as
@@ -117,7 +117,9 @@ CHANGELOG.md     what each release (RELEASE in app/version.py) changed
 `core/whereis.py` answers `/api/upload/known`, which photos of a camera's card are
 on the server under any name; in doubt it says no, because the card is formatted next.
 `core/receive.py` is the receiving end of `/api/upload`: it never overwrites
-and checks every file's SHA-256 as it lands. `app/` and `core/` also run inside
+and checks every file's SHA-256 as it lands; its `still` answers `/api/upload/still`,
+what the phone asks before it removes its own copies. `core/extras.py` says what a
+file holds besides its marks, so a join drops nothing. `app/` and `core/` also run inside
 the Android app (`android/app/src/main/python/pm_phone.py` starts them, with
 Python 3.13 and Pillow, no ffmpeg), so nothing they import at start may need a
 package that is not in the standard library. `tests/test_phone.py` covers it.
@@ -198,7 +200,9 @@ login.html (standalone)
   accent under Appearance.
 - What a new user needs first is in `library/js/26-first-use.js`: the one-press
   sample, photos waiting in the Inbox (`/api/waiting`), the buttons on a result,
-  ready-made flows (`RECIPES` in `core/flows.py`). `Task.opens_with` fills the
+  ready-made flows (`RECIPES` in `core/flows.py`). `library/js/27-tour.js` is the
+  tour of the sample: its steps are the table `TOURSTEPS`, each needing the one
+  before it, and `tests/test_tour.py` goes through all of them. `Task.opens_with` fills the
   page's form only, never a flow or the command line.
 - Lists of tools shown to the user (menus, selection bar, Tools cards) are
   built from the registry (`/api/tasks`), not written by hand.

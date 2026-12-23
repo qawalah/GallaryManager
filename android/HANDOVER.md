@@ -53,9 +53,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `201` |
-| `versionName` | `2.1.0` |
-| APK name | `PhotoManager-2.1.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-2.1.0.apk` |
+| `versionCode` | `220` |
+| `versionName` | `2.2.0` |
+| APK name | `PhotoManager-2.2.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-2.2.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -65,7 +65,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **100 unit tests, 0 failures; lint 0 errors**.
+  **107 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -74,7 +74,7 @@ NAS) and is **not** in this repo.
 - Optional screen tests: `PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest`
   runs `ScreensTest` (Robolectric + Compose UI test against a live server with
   the sample library).
-  11 tests, run and passing on 2026-12-23 against 4.2.0.
+  14 tests, run and passing on 2026-12-23 against 4.4.0.
 - `tools/fixtures.sh <server> <photo path> <library root>` regenerates the
   contract fixtures from a running server holding the **sample** library
   (server: Setup ▸ Sample library ▸ Point Setup at it). Needs a `#recycle`
@@ -114,22 +114,26 @@ NAS) and is **not** in this repo.
 
 ## The server contract
 
-Against server **4.1.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them). Endpoints used: `/api/client`
+Against server **4.4.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them; 4.1.0 takes
+photos but cannot say what it still has, so nothing is removed from the phone). Endpoints used: `/api/client`
 (open, the probe), `/api/dashboard`, `/api/timeline`, `/api/albums`,
 `/api/inside`, `/api/choices`, `/api/item`, `/api/photo` (GET and POST:
 stars/colour/tag/untag/delete/undo), `/api/thumb`, `/api/file`, `/api/video`,
 `/api/files`, `/api/folder-status`, `/api/values`, `/api/plan` (search),
 `/api/jobs`, `/api/cancel`, `/api/tasks`, `/api/progress`, `/api/apply`,
 `/api/save`, `/api/browse`, `/api/login` (the page inside the app), and since
-4.1.0 `/api/upload` and `/api/upload/have` (`upload` in `can`), since
-4.2.0 `/api/upload/known` and `/api/positions` (`known` and `positions` in `can`). Answers are
+4.1.0 `/api/upload` and `/api/upload/have` (`upload` in `can`), since 4.2.0 `/api/upload/still` (`still` in `can`), since
+4.4.0 `/api/upload/known` and `/api/positions` (`known` and `positions` in `can`). Answers are
 read as loose JSON (`data/Reading.kt`) — never strict classes — so a server
 that grows a field does not break the app. Ask `can`, never parse `release`.
 
 Backing up (`data/Backup.kt`): `/api/upload/have` answers `have` (`{rel: sha}`) and
 `named` (`{rel: {sha: rel it has there}}`, a copy that had to take a number).
 `/api/upload` answers `status` (`saved`, `same`, `replaced`, `joined`: marks from
-both sides), `sha256` and `rel`. **Send the next files of that shot under the stem
+both sides), `sha256`, `rel`, and `left_out` when only the marks of a sidecar were taken.
+`/api/upload/still` takes `files` of `{rel, size, sha, picture, text}` and answers `still`, one word each in
+that order: `here`, `aside` (culled or in the bin) or empty. `picture` is the SHA-256 of a JPEG from its start of
+scan (`Backup.picture`, `jpegseg.scan_start`), `text` a sidecar's own. **Send the next files of that shot under the stem
 of `rel`**, photo first, or a RAW ends up beside another photo. The camera's inbox
 goes to the `trees` entry with `key: "inbox"` when the server has one, so its own
 Sort into folders finds it. `/api/waiting` counts what waits there. Undo answers
@@ -168,14 +172,14 @@ network** by that name, so renaming that button means changing `startFind` in
   feel of the rating drag (`Marking.DEADZONE` = 28 px, five stars at
   `Marking.REACH` = 0.45 of the height) is the most likely thing to need
   tuning — both one line.
-- **2.0.0 has not been on a real phone or met a real camera.** It was driven by
+- **2.0.0, 2.1.0 and 2.2.0 have not been on a real phone or met a real camera.** 2.0.0 was driven by
   hand on an Android 8 emulator: "This phone" starting, receiving over FTP with
   the screen off, a location written into the inbox, sending, sending again
   after a change, removing what was sent. Not seen anywhere yet: Android 11 and
   later (All files access, the newer background rules), the server's page inside
   the app (that emulator has no WebView; its sign-in is unit tested), the hourly
   backup, real cameras' FTP habits, a hotspot.
-- **2.1.0 (cards and locations) was driven by hand on the same Android 8 emulator**, with a
+- **2.2.0 (cards and locations) was driven by hand on the same Android 8 emulator**, with a
   virtual card that Android mounted itself: finding what is new, sending, a renamed copy on
   the server and a photo that came over FTP both recognized, the card taken out, a location
   written on the server and on the phone, positions every 15 seconds with a camera connected.
@@ -201,7 +205,9 @@ network** by that name, so renaming that button means changing `startFind` in
 
 0. **A copy counts as sent only when the server answers with the fingerprint of
    what it wrote**, and "Remove sent photos" removes only files that still match
-   it. Nothing else in the app deletes a photo it backed up. Receiving never
+   it. **The record is not enough to delete by**: the server is asked again at
+   that moment (`Backup.check`), and a shot goes whole or stays whole
+   (`Backup.removable`). Nothing else in the app deletes a photo it backed up. Receiving never
    starts by itself, and the FTP server never offers a file for download.
 
 1. **A server is stored by its `id`, never by its address.** Same id at a new

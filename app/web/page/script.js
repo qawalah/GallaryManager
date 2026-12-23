@@ -4292,7 +4292,7 @@ function askSure(o){
     wrap.className = "sure";
     wrap.innerHTML = `<div class="surebox" role="alertdialog" aria-modal="true">
         <h3>${esc(o.title)}</h3><p>${esc(o.body || "")}</p>
-        <div class="act"><button type="button" class="ghost" data-a="0">Cancel</button>
+        <div class="act"><button type="button" class="ghost" data-a="0">${esc(o.no || "Cancel")}</button>
         <button type="button" data-a="1">${esc(o.yes || "Yes")}</button></div></div>`;
     let unhold = null;
     const no = () => end(false);

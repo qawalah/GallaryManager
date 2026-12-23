@@ -2,8 +2,10 @@ package com.photomanager.client
 
 import android.content.Context
 import com.photomanager.client.data.Api
+import com.photomanager.client.data.ApiError
 import com.photomanager.client.data.Backup
 import com.photomanager.client.data.Card
+import com.photomanager.client.data.Checked
 import com.photomanager.client.data.Link
 import com.photomanager.client.data.LocalFile
 import com.photomanager.client.data.Server
@@ -38,7 +40,13 @@ import java.io.File
 
 /** What is on the phone, and how much of it the server has confirmed. */
 data class Counted(val shots: Int = 0, val waiting: Int = 0, val waitingBytes: Long = 0,
-                   val sent: Int = 0, val sentBytes: Long = 0, val known: Boolean = false)
+                   val sent: Int = 0, val sentBytes: Long = 0, val known: Boolean = false,
+                   /** Pictures of a kind the server does not take, by their ending. */
+                   val passed: Map<String, Int> = emptyMap(), val away: List<String> = emptyList())
+
+/** Asking the server what it still has, and what it said. */
+data class Checking(val what: What, val done: Int = 0, val total: Int = 0,
+                    val missing: List<LocalFile> = emptyList(), val place: String = "", val over: Boolean = false)
 
 /** A day on a card: how many were taken, and how many of them the server lacks. */
 data class CardDay(val day: java.time.LocalDate, val shots: Int, val new: Int)
@@ -47,7 +55,9 @@ data class CardNow(val source: CardSource? = null,
                    /** Looking: what at, how far. Blank when done. */
                    val doing: String = "", val done: Int = 0, val total: Int = 0,
                    val looked: Boolean = false, val shots: Int = 0, val new: Int = 0,
-                   val days: List<CardDay> = emptyList(), val asked: Boolean = true, val error: String = "")
+                   val days: List<CardDay> = emptyList(), val asked: Boolean = true, val error: String = "",
+                   /** Sent before, and not on the server now. */
+                   val gone: Int = 0)
 
 /** Receiving from a camera and backing up: everything the Transfer pages show and press. */
 class TransferState(
@@ -68,7 +78,7 @@ class TransferState(
     val binned: StateFlow<Long> = _binned.asStateFlow()
 
     fun change(how: (TransferSettings) -> TransferSettings) = scope.launch {
-        store.change(how)
+        store.change { how(it).counting() }
         BackupWorker.schedule(context, store.now()); Whereabouts.schedule(context, store.now())
         recount()
     }
@@ -92,7 +102,13 @@ class TransferState(
             .chunked(5000).forEach { api?.positions(it) }
     }
 
-    fun ready() = scope.launch { store.withPassword(); recount() }
+    fun ready() = scope.launch {
+        store.withPassword()
+        // An app updated from before days were counted starts counting now.
+        store.change { it.counting() }
+        BackupWorker.schedule(context, store.now()); Whereabouts.schedule(context, store.now())
+        recount()
+    }
 
     fun recount() = scope.launch {
         if (!Storage.allowed(context)) return@launch
@@ -104,7 +120,9 @@ class TransferState(
                     BackupWorker.ledger(context).holds(BackupWorker.place(set, w), it) }
                 Counted(all.count { Backup.isShot(it.file.name) }, waiting.count { Backup.isShot(it.file.name) },
                         waiting.sumOf { it.size }, sent.count { Backup.isShot(it.file.name) },
-                        sent.sumOf { it.size }, known = true)
+                        sent.sumOf { it.size }, known = true,
+                        passed = Backup.passedOver(if (w == What.PHONE) BackupWorker.folders(set) else listOf(Storage.inbox)),
+                        away = if (w == What.PHONE) Backup.missing(BackupWorker.chosen(set)).map { it.name } else emptyList())
             }
             _counts.update { it + (w to c) }
         }
@@ -222,6 +240,7 @@ class TransferState(
                     fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
                     _counts.update { it + (What.CARD to Counted(found.all.size, new.size, found.new.sumOf { f -> f.size }, known = true)) }
                     _card.value = CardNow(source, looked = true, shots = found.all.size, new = new.size, asked = found.asked,
+                        gone = found.gone.count { Backup.isShot(it.name) },
                         days = found.all.groupBy { day(it.modified) }.map { (d, on) -> CardDay(d, on.size, on.count { it in fresh }) }
                             .sortedByDescending { it.day })
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -230,31 +249,104 @@ class TransferState(
         }
     }
 
+    /** What is not on the server any more is sent with the rest. */
+    fun sendGone() {
+        val all = BackupWorker.card?.again() ?: return
+        BackupWorker.card = all
+        val n = all.new.count { Backup.isShot(it.name) }
+        _card.update { it.copy(new = n, gone = 0) }
+        _counts.update { it + (What.CARD to Counted(all.all.size, n, all.new.sumOf { f -> f.size }, known = true)) }
+    }
+
     // ---------------------------------------------------------------- making room
 
+    private val _checking = MutableStateFlow<Checking?>(null)
+    val checking: StateFlow<Checking?> = _checking.asStateFlow()
+
+    /** The server's answer about everything it was sent, or null when that was said instead. */
+    private suspend fun ask(what: What, set: TransferSettings, files: List<LocalFile>): Checked? {
+        val s = Servers(context).all.first().firstOrNull { it.id == set.server && !it.local }
+        val api = s?.let { apiOf(it) }
+        if (api == null) { say("${s?.name ?: "The server"} did not answer, so nothing was removed or changed."); return null }
+        val into = if (what == What.PHONE) set.backupInto else set.inboxInto
+        val got = Backup.check(api, into, BackupWorker.place(set, what), files, BackupWorker.ledger(context)) { n ->
+            _checking.update { it?.copy(done = n) } }
+        if (got == null) say("${s.name} is too old to say what it still has. Update it to Gallery Manager 4.2.0 or later.")
+        return got
+    }
+
+    private fun checked(what: What, work: suspend (TransferSettings, List<LocalFile>) -> Checking?) = scope.launch {
+        if (_checking.value?.over == false) return@launch
+        var after: Checking? = null
+        try {
+            val set = store.now()
+            _checking.value = Checking(what)
+            after = withContext(Dispatchers.IO) {
+                val place = BackupWorker.place(set, what)
+                val files = BackupWorker.files(context, what, set)
+                _checking.value = Checking(what, 0, files.count { BackupWorker.ledger(context).holds(place, it) })
+                work(set, files)
+            }
+        } catch (e: ApiError) { say(e.message ?: "The server did not say what it has.") }
+        catch (e: java.io.IOException) { say("A file could not be read, so it stopped there.") }
+        finally { _checking.value = after }
+        recount(); changed()
+    }
+
     /**
-     * Remove from the inbox what the server has, exactly as it is here now. The
-     * server answered each with the fingerprint of what it wrote, and every one
-     * is read through and compared with it before it goes. A photo changed
-     * since then no longer matches and stays.
+     * Remove from the inbox what the server has NOW. What was written down when
+     * it was sent is not enough: the copy may have been deleted there since, or
+     * its disk lost, and this would then be the last one. So the server looks
+     * for each and reads it through, and every file here is compared with what
+     * was sent before it goes. A shot goes whole or stays whole.
      */
-    fun clearSent() = scope.launch {
-        val set = store.now()
-        val n = withContext(Dispatchers.IO) {
+    fun clearSent() = checked(What.INBOX) { set, all ->
+        val got = ask(What.INBOX, set, all)
+        if (got != null) {
+            val ledger = BackupWorker.ledger(context)
             val place = BackupWorker.place(set, What.INBOX)
             val gone = ArrayList<File>()
-            for (f: LocalFile in BackupWorker.files(context, What.INBOX, set))
-                if (BackupWorker.ledger(context).sentWhole(place, f) && f.file.delete()) {
-                    BackupWorker.ledger(context).forget(place, f.file.path)
+            val sure = got.here.filter { ledger.sentWhole(place, it) }
+            for (f in Backup.removable(all, sure))
+                // Looked at once more: a rating may have been given meanwhile.
+                if (f.file.length() == f.size && f.file.lastModified() == f.modified && f.file.delete()) {
+                    ledger.forget(place, f.file.path)
                     gone += f.file
                 }
             Storage.inbox.walkBottomUp().filter { it.isDirectory && it != Storage.inbox }.forEach { it.delete() }
             Storage.announce(context, gone)
             PhoneLibrary.changed()
-            gone.count { Backup.isShot(it.name) }
+            val n = gone.count { Backup.isShot(it.name) }
+            val kept = (got.here + got.aside + got.missing).count { Backup.isShot(it.file.name) } - n
+            say((if (n == 0) "Nothing was removed." else "$n removed from this phone. The server has them.") +
+                if (kept > 0) " $kept stay, because the server does not have all of them now." else "")
         }
-        say(if (n == 0) "Nothing to remove." else "$n removed from this phone. The server has them.")
-        recount(); changed()
+        null
+    }
+
+    /** Is everything that was sent still there? Changes nothing; what is missing is offered to be sent again. */
+    fun check(what: What) = checked(what) { set, all ->
+        val got = ask(what, set, all)
+        when {
+            got == null -> null
+            got.missing.isEmpty() -> {
+                val aside = got.aside.count { Backup.isShot(it.file.name) }
+                say("The server has all of them." + if (aside > 0) " $aside are culled or in its Recycle Bin." else "")
+                null
+            }
+            else -> Checking(what, missing = got.missing, place = BackupWorker.place(set, what), over = true)
+        }
+    }
+
+    fun forgetCheck() { if (_checking.value?.over == true) _checking.value = null }
+
+    /** Send again what the server no longer has. */
+    fun sendMissing(c: Checking) {
+        _checking.value = null
+        scope.launch {
+            withContext(Dispatchers.IO) { c.missing.forEach { BackupWorker.ledger(context).lose(c.place, it.file.path) } }
+            recount(); send(c.what)
+        }
     }
 
     fun emptyBin() = scope.launch {
