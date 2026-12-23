@@ -657,7 +657,8 @@ a.fgo:hover{color:var(--accent);border-bottom-color:var(--accent)}
 .fmwrap{display:grid;grid-template-columns:1fr;gap:10px}
 .fmwrap.two{grid-template-columns:1fr 1fr}
 .fmpane{border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--card);
-  display:flex;flex-direction:column;min-width:0;overflow:hidden}
+  display:flex;flex-direction:column;min-width:0;overflow:hidden;
+  container-type:inline-size}
 .fmwrap.two .fmpane.on{border-color:var(--accent)}
 .fmbody{display:grid;grid-template-columns:1fr;gap:10px;align-items:start}
 .fmbody.sided{grid-template-columns:minmax(0,1fr) 274px}
@@ -678,6 +679,16 @@ a.fgo:hover{color:var(--accent);border-bottom-color:var(--accent)}
 .fmwhere .crumb:hover{background:var(--wash);color:var(--accent)}
 .fmwhere .crumb.on{color:var(--accent)}
 .fmwhere .sep{color:var(--dim);font-size:12px}
+/* Where you are is read first, so the folder you are in is never the one cut:
+   the ones above it give way. And in a pane too narrow for the path and the
+   keys on one line (a tablet, a split view), the path has the top line. */
+.fmwhere .crumb:not(.on){flex:0 1 auto;min-width:5ch}
+.fmwhere .crumb.on{flex:0 0 auto;max-width:min(40ch,100%)}
+@container (max-width:820px){
+  .fmwhere{order:-1;flex:1 0 100%}
+  .fmwhere .crumb{max-width:24ch}
+  .fmsearch{flex:1 1 13ch}
+}
 .fmsearch{margin:0;padding:5px 9px;width:13ch;min-width:9ch;font-size:13px;
   border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--wash);
   color:var(--ink)}
@@ -840,9 +851,15 @@ a.fgo:hover{color:var(--accent);border-bottom-color:var(--accent)}
 .pickrow input{flex:1;min-width:0}
 .pickbtn{margin:0;padding:6px 10px;font-size:13px;white-space:nowrap;flex:0 0 auto}
 .fmweigh{font-size:12px;color:var(--dim)}
-button.fmweigh.ask{margin:0;padding:1px 7px;border-radius:var(--r-pill);font-size:12px;
-  background:transparent;border:1px dashed var(--line);color:var(--dim)}
-button.fmweigh.ask:hover{border-style:solid;border-color:var(--accent);color:var(--accent)}
+/* A column of dashed boxes asking "size?" was the loudest thing in the list.
+   Plain words now, and with a mouse only on the row it is over. */
+button.fmweigh.ask{margin:0;padding:4px 0;font-size:12px;font-weight:400;
+  background:transparent;border:0;color:var(--dim)}
+button.fmweigh.ask:hover{color:var(--accent);text-decoration:underline}
+@media (hover:hover){
+  .fmrow button.fmweigh.ask{opacity:0}
+  .fmrow:hover button.fmweigh.ask,button.fmweigh.ask:focus-visible{opacity:1}
+}
 .fmweigh.done{color:var(--ink)}
 .fmstars{color:var(--accent);font-size:12px;letter-spacing:.5px}
 .fmtags{color:var(--dim);font-size:12px;white-space:nowrap;overflow:hidden;
@@ -1060,7 +1077,7 @@ button.fmweigh.ask:hover{border-style:solid;border-color:var(--accent);color:var
   .fmwhen{display:none}
   /* Where you are gets a row of its own: squeezed in beside three buttons it
      collapsed to one letter and a slash, which is not an address. */
-  .fmwhere{order:8;flex:1 0 100%;overflow-x:auto;flex-wrap:nowrap}
+  .fmwhere{order:-1;flex:1 0 100%;overflow-x:auto;flex-wrap:nowrap}
   .fmwhere .crumb{max-width:14ch;flex:none}
   .fmsearch{width:100%;order:9}
   .fmact{gap:6px;padding:7px 8px}

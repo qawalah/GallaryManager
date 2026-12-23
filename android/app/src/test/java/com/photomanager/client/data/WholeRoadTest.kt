@@ -100,10 +100,15 @@ class WholeRoadTest {
         // Each box of tools comes in the server's own colour, and it is one the app can paint.
         Tools.families(o).forEach { assertTrue("${it.label} came in \"${it.tone}\"",
             it.tone in listOf("blue", "teal", "orange", "purple", "grey", "paper")) }
-        val tools = Tools.families(o).flatMap { it.tools }
+        val tools = (Tools.families(o) + Tools.settings(o)).flatMap { it.tools }
         assertEquals("each once", tools.size, tools.map { it.name }.toSet().size)
         val all = o.list("tasks").filterNot { it.bool("inline") }.map { it.str("name") }.toSet()
         assertEquals(all, tools.map { it.name }.toSet())
+        // The library's settings come in its own sections, and none is left lying among the tools.
+        assertEquals(o.list("settings_sections").map { it.str("label") }, Tools.settings(o).map { it.label })
+        assertTrue(Tools.families(o).flatMap { it.tools }.none { it.name in o.words("settings_tasks") })
+        assertEquals("a server without sections still lists them all", Tools.settings(o).sumOf { it.tools.size },
+                     Tools.settings(kotlinx.serialization.json.JsonObject(o - "settings_sections")).single().tools.size)
         assertEquals("no kind of box this app cannot draw", emptySet<String>(),
                      tools.flatMap { it.options }.map { it.kind }.toSet() -
                      setOf("flag", "folder", "folders", "number", "text", "choice", "file", "secret", "pattern"))

@@ -23,7 +23,8 @@ phone**, which is the same Python server running inside the app
 
 View in detail:
 
-- **Home / Photos / Albums / Folders / Search / Files** as tabs, answered from the
+- **Home / Photos / Albums / Folders / Files** as tabs, Search and Settings as keys
+  beside the library's name (3.2.0), answered from the
   server's index: dashboard tiles, meters and bar charts (tap a bar → the grid
   asks that question), a paged timeline grid with month or folder headings,
   albums, and a folder wall. Files is the raw explorer. Runs (what the server is
@@ -68,7 +69,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **109 unit tests, 0 failures; lint 0 errors**.
+  **131 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -77,7 +78,7 @@ NAS) and is **not** in this repo.
 - Optional screen tests: `PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest`
   runs `ScreensTest` (Robolectric + Compose UI test against a live server with
   the sample library).
-  14 tests, run and passing on 2026-12-23 against 4.4.0.
+  18 tests, run and passing on 2026-12-23 against 4.5.0.
 - `tools/fixtures.sh <server> <photo path> <library root>` regenerates the
   contract fixtures from a running server holding the **sample** library
   (server: Setup ▸ Sample library ▸ Point Setup at it). Needs a `#recycle`
@@ -93,6 +94,9 @@ NAS) and is **not** in this repo.
   password among them). `filesDir/sent.jsonl` is the record of what each server
   confirmed (a line with `gone` is a photo removed from the phone since), `filesDir/track.tsv` where the phone was (a year; only copies of the days asked for leave it),
   `filesDir/library/` the settings and index of "This phone".
+- `SharedPreferences` `app` (`data/AppPrefs.kt`): look, opening page, photo size, what
+  Home shows and in what order. Apart from the DataStore because it is read before the
+  first frame.
 - In shared storage: `DCIM/Inbox` (from the camera) and `#recycle` (photos
   deleted on the phone; emptied from the Transfer page).
 - Thumbnails are cached by Coil (memory + disk, app cache dir).
@@ -117,7 +121,7 @@ NAS) and is **not** in this repo.
 
 ## The server contract
 
-Against server **4.4.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them; 4.1.0 takes
+Against server **4.5.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them; 4.1.0 takes
 photos but cannot say what it still has, so nothing is removed from the phone). Endpoints used: `/api/client`
 (open, the probe), `/api/dashboard`, `/api/timeline`, `/api/albums`,
 `/api/inside`, `/api/choices`, `/api/item`, `/api/photo` (GET and POST:
@@ -130,6 +134,9 @@ stars/colour/tag/untag/delete/undo), `/api/thumb`, `/api/file`, `/api/video`,
 read as loose JSON (`data/Reading.kt`) — never strict classes — so a server
 that grows a field does not break the app. Since 4.6.0 an option in `/api/tasks` may carry `to`, `pair` and
 `common` (a range and its usual values); without them its boxes are drawn one by one. Ask `can`, never parse `release`.
+
+`/api/tasks` also sends `settings_sections` since 4.5.0. An older server sends none, and
+its settings are then one section, "This library".
 
 Backing up (`data/Backup.kt`): `/api/upload/have` answers `have` (`{rel: sha}`) and
 `named` (`{rel: {sha: rel it has there}}`, a copy that had to take a number).
@@ -179,14 +186,14 @@ network** by that name, so renaming that button means changing `startFind` in
 - **3.0.0's look ("the light table", `DESIGN.md`) has not been on a real phone.**
   Every screen was drawn by `PicturesTest` (day, night, a tablet, large words)
   and looked at; how the pencil marks and the slides move was not seen.
-- **2.0.0, 2.1.0 and 3.1.0 have not been on a real phone or met a real camera.** 2.0.0 was driven by
+- **2.0.0, 2.1.0 and 3.2.0 have not been on a real phone or met a real camera.** 2.0.0 was driven by
   hand on an Android 8 emulator: "This phone" starting, receiving over FTP with
   the screen off, a location written into the inbox, sending, sending again
   after a change, removing what was sent. Not seen anywhere yet: Android 11 and
   later (All files access, the newer background rules), the server's page inside
   the app (that emulator has no WebView; its sign-in is unit tested), the hourly
   backup, real cameras' FTP habits, a hotspot.
-- **3.1.0 (cards and locations, then still 2.2.0 and in the old look) was driven by hand on the same Android 8 emulator**, with a
+- **3.2.0 (cards and locations, then still 2.2.0 and in the old look) was driven by hand on the same Android 8 emulator**, with a
   virtual card that Android mounted itself: finding what is new, sending, a renamed copy on
   the server and a photo that came over FTP both recognized, the card taken out, a location
   written on the server and on the phone, positions every 15 seconds with a camera connected.

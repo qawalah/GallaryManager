@@ -17,7 +17,7 @@ The description belongs at the top of the feature you opened.
 
 **Related tools are listed beside each other.** Importing a timeline and
 pinning a place by hand are both "give this a location", so each one's page
-lists the other, and the rest of Metadata, down the right. The list is the
+lists the other, and the rest of Time & place, down the right. The list is the
 group as arranged on All tools, not a tab row fixed in the source, so it
 follows wherever somebody moved a tool.
 
@@ -573,13 +573,19 @@ GUIDE = [
               "Build one in Flows. Runs shows what each pass did."],
      "open": "automation"},
     {"title": "Setup", "art": "setup",
-     "body": ["The trees, the folders to skip everywhere, what each colour "
-              "means, and the password. On a Synology, Reindex refreshes its own "
-              "photo index and Permissions checks the share.",
+     "body": ["The trees, the folders to skip everywhere, and how brackets "
+              "are found. On a Synology, Reindex refreshes its own photo index "
+              "and Permissions checks the share.",
               "Get started, at the top of Setup, is the short version. "
-              "Checklist says what is missing. Backup keeps the app's own "
-              "state, but never the password."],
-     "open": "setup", "covers": ["checklist", "backup"]},
+              "Checklist says what is missing."],
+     "open": "setup", "covers": ["checklist"]},
+    {"title": "Settings", "art": "setup",
+     "body": ["Settings, at the foot of the menu, begins with this browser: "
+              "colours, the screen it opens on, what Home shows and movement.",
+              "App settings holds the server's name and the viewer's keys. "
+              "Beside it are the password and Backup, which keeps the app's "
+              "own state but never the password."],
+     "open": "app", "covers": ["backup", "password"]},
 ]
 
 for _page in GUIDE:

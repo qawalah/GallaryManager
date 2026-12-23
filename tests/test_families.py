@@ -82,7 +82,7 @@ class EveryFeatureIsFiled(unittest.TestCase):
 
     def test_the_catalogue_carries_nothing_that_is_not_there(self):
         got = families.catalogue(["library", "bydate"])
-        self.assertEqual([f["key"] for f in got], ["organize", "review"])
+        self.assertEqual([f["key"] for f in got], ["organize", "overview"])
         self.assertEqual(got[1]["tasks"], ["library"])
 
     def test_a_feature_nobody_filed_is_still_reachable(self):
@@ -94,8 +94,28 @@ class EveryFeatureIsFiled(unittest.TestCase):
 
     def test_the_order_is_the_order_you_would_work_in(self):
         self.assertEqual([f["key"] for f in families.FAMILIES],
-                         ["organize", "metadata", "review", "develop",
-                          "maintain"])
+                         ["organize", "metadata", "marks", "review", "develop",
+                          "overview", "maintain"])
+
+    def test_the_settings_sections_hold_every_setting_once(self):
+        """The Settings screen draws the sections, so one that is in none of
+        them would be a setting nobody can reach."""
+        got = families.sections(families.SETTINGS["tasks"])
+        listed = [n for s in got for n in s["tasks"]]
+        self.assertEqual(sorted(listed), sorted(families.SETTINGS["tasks"]))
+        self.assertEqual(got[0]["key"], families.SECTIONS[0]["key"])
+        self.assertIn("app", got[0]["tasks"])
+        self.assertIn("setup", got[1]["tasks"])
+
+    def test_a_setting_not_offered_is_in_no_section(self):
+        for s in families.sections(["app", "setup"]):
+            self.assertTrue(set(s["tasks"]) <= {"app", "setup"})
+            self.assertTrue(s["tasks"], "an empty heading: " + s["key"])
+
+    def test_no_group_is_longer_than_can_be_scanned(self):
+        """Metadata and Review held nine and eight, each mixing two jobs."""
+        for fam in families.FAMILIES:
+            self.assertLessEqual(len(fam["tasks"]), 7, fam["key"])
 
     def test_every_family_says_what_it_is_for(self):
         for fam in families.ALL:

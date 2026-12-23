@@ -120,6 +120,8 @@ class PicturesTest {
         vm.go(Mode.TRANSFER); shot("16-transfer")
         vm.go(Where.CAMERA); shot("17-camera"); vm.go(Where.CARD); shot("17-card"); vm.go(Where.BACKUP); shot("18-backup")
         vm.go(Where.SERVERS); shot("19-servers")
+        vm.go(Where.SETTINGS); until(20_000) { vm.tools.list.value.settings.isNotEmpty() }; shot("19-settings")
+        ui.onNodeWithTag("settings").performScrollToIndex(4); shot("19-settings-library")
         vm.go(Where.HOME); ui.runOnUiThread { vm.openLatest(0) }; until(20_000) { vm.viewer.value != null }; shot("20-viewer")
         ui.runOnUiThread { vm.setCulling(true) }; shot("21-cull")
         val on = hasTestTag("page:" + vm.home.value.latest!![0].name)

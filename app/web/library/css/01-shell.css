@@ -380,7 +380,3 @@ body.picking #picked{display:flex}
 /* Open Setup and Build a sample library, where nothing is indexed yet. */
 .firststeps{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 #railfoot .firststeps .fchip{padding:5px 12px;font-size:13px}
-
-/* The notice switch in the rail's foot: it came from the old sidebar's foot,
-   where it was a line of its own under the buttons. */
-#railfoot .railnotice{display:flex;align-items:center;gap:7px;margin:8px 0 0}

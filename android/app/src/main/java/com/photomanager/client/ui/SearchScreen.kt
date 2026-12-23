@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,6 +71,7 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
 
             item {
+                Text("Search", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
                 // The folder open under Files is offered, not assumed: a search
                 // that was quietly kept to it found nothing and did not say why.
                 if (folder.path.isBlank()) Line("In the whole library")

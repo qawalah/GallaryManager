@@ -130,6 +130,14 @@ def problems(task: R.Task, raw: dict) -> list[str]:
     for given in raw:
         if given == STRAY or given in names or given in COMMON:
             continue
+        # Setup's network, keys and developer boxes became App settings in 4.5.
+        # A script written before is told where they went.
+        moved = [t.name for t in R.all_tasks()
+                 if task.settings and t.settings and t is not task
+                 and any(o.name == given and o.setting for o in t.options)]
+        if moved:
+            out.append(f"--{given} is an option of {moved[0]!r} now")
+            continue
         near = difflib.get_close_matches(given.replace("-", "_"),
                                          sorted(names), n=1)
         hint = f" - did you mean --{near[0]}?" if near else ""

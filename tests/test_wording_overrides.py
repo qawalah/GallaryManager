@@ -184,8 +184,8 @@ class TheSwitch(Isolated):
         os.environ["PM_DEVELOPER"] = "1"
         self.assertTrue(W.developer_on())
 
-    def test_setup_has_the_switch_in_a_folded_group(self):
-        o = next(o for o in R.get("setup").options if o.name == "developer")
+    def test_app_settings_has_the_switch_in_a_folded_group(self):
+        o = next(o for o in R.get("app").options if o.name == "developer")
         self.assertEqual((o.kind, o.setting, o.group, o.advanced),
                          ("flag", "developer", "Developer", True))
         self.assertIn("Wording tab", o.help)

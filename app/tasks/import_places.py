@@ -122,8 +122,8 @@ register(Task(
     title="Import place names",
     summary="Reads a table of towns once, so photos can be sorted by country "
             "and city offline.",
-    icon="download",
-    parent="bydate",
+    icon="map",
+    parent="geotag",
     tab="Place names",
     order=21,
     options=[

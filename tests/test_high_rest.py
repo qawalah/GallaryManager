@@ -127,7 +127,7 @@ class ThePlace(Files):
 class Settings(Files):
     def test_every_emptied_box_stays_empty(self):                   # PL6, PL7
         from app.registry import Option
-        for name in ("setup", "labels"):
+        for name in ("setup", "app", "labels"):
             task = R.get(name)
             texts = [o for o in task.options
                      if o.setting and type(o).coerce is Option.coerce]

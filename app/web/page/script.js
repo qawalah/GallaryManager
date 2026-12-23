@@ -299,6 +299,8 @@ function paintTheme(){
   html.setAttribute("data-palette", readLook("pm-palette", "classic"));
   html.setAttribute("data-accent", readLook("pm-accent", "ink"));
   html.setAttribute("data-chrome", readLook("pm-chrome", "plain"));
+  html.setAttribute("data-tiles", readLook("pm-tiles", "medium"));
+  html.setAttribute("data-motion", readLook("pm-motion", "device"));
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content",
     getComputedStyle(html).getPropertyValue("--bg").trim() || "#0f0f0e");
@@ -306,8 +308,7 @@ function paintTheme(){
   if (!b) return;
   const [, ic, label] = THEMES.find(t => t[0] === THEME) || THEMES[0];
   b.innerHTML = icon(ic) + `<span>${label}</span>`;
-  const pop = document.getElementById("lookpop");
-  if (pop && !pop.hidden) drawLook();
+  drawLook();
 }
 DARKQ.addEventListener && DARKQ.addEventListener("change", paintTheme);
 function setTheme(name){
@@ -341,15 +342,24 @@ function themeButton(){
     if (e.key === "Escape"){ const p = document.getElementById("lookpop"); if (p) p.hidden = true; }
   });
 }
+/* In the header's panel and on the Settings screen, whichever is showing. */
 function drawLook(){
-  /* Three rows: the mode, the surfaces, the accent. Each is live - there is
-     no Save, because a colour is judged by looking at it. */
   const pop = document.getElementById("lookpop");
+  if (pop && !pop.hidden)
+    pop.innerHTML = `<div class="lookhead">Appearance</div>${lookBody()}
+      <button type="button" class="ghost lookmore"
+        onclick="document.getElementById('lookpop').hidden = true; goScreen('settings')"
+        >${icon("gear")} ${esc(S.setAll)}</button>`;
+  const here = document.getElementById("lookhere");
+  if (here) here.innerHTML = lookBody();
+}
+function lookBody(){
+  /* The mode, the surfaces, the accent, the bars. Each is live - there is
+     no Save, because a colour is judged by looking at it. */
   const pal = readLook("pm-palette", "classic"), acc = readLook("pm-accent", "ink");
   const chrome = readLook("pm-chrome", "plain");
   const mode = document.documentElement.getAttribute("data-mode");
-  pop.innerHTML = `<div class="lookhead">Appearance</div>
-    <div class="looklab">Mode</div>
+  return `<div class="looklab">Mode</div>
     <div class="lookmode">` + THEMES.map(([v, ic, label]) =>
       `<button type="button" class="${THEME === v ? "on" : ""}" onclick="setTheme('${v}')"
         >${icon(ic)}<span>${label}</span></button>`).join("") + `</div>
@@ -1064,7 +1074,7 @@ function controlBody(o){
      have come from. Labelling a remembered path "(from Setup)" is how Setup
      showing an empty box looks like the app losing it. */
   const said = {setup: "from Setup", recent: "last used"}[o.from] || "";
-  const from = (said && CURRENT && CURRENT.name !== "setup")
+  const from = (said && CURRENT && !CURRENT.settings)
     ? ` <span class="fromsetup">(${said})</span>` : "";
   const help = "";          // the help is a bubble now, not a panel
 
@@ -1299,7 +1309,7 @@ function group(g, fold, flat, open){
 
   if (!flat && (g.advanced || (!plain.length && extra.length && g.name)))
     return g.name
-      ? `<details class="fold"><summary>${esc(g.name)}</summary>
+      ? `<details class="fold" data-g="${esc(g.name)}"><summary>${esc(g.name)}</summary>
            <div>${controls(g.options)}</div></details>`
       : moreFold(g.options.length, controls(g.options), "");
 
@@ -1321,7 +1331,7 @@ function group(g, fold, flat, open){
      identical grey boxes is a page you have to read to use; with the colours on
      it you find the row you meant without reading anything. */
   const tint = tintOf(g.name);
-  return `<fieldset${tint ? ` class="tinted t-${tint}"` : ""}>
+  return `<fieldset data-g="${esc(g.name)}"${tint ? ` class="tinted t-${tint}"` : ""}>
     <legend>${swatch(g.name)}${esc(g.name)}</legend>${body}</fieldset>`;
 }
 
@@ -3157,8 +3167,10 @@ function shortcutCard(){
     ${groups.map(([group, keys]) => `<div class="keygroup"><b>${esc(group)}</b>
       ${keys.map(([key, said]) => `<div class="keyrow"><kbd>${esc(key)}</kbd>
         <span>${esc(said)}</span></div>`).join("")}</div>`).join("")}
-    <div class="note">The three you can change, and your quick tags, are in
-      Setup under "Keys".</div></div>`;
+    <div class="note">${esc(S.keysWhere)}
+      <button type="button" class="quiet" onclick="keysClose(); if (typeof viewerClose === 'function'
+        && document.getElementById('viewer')) viewerClose(); openFeature('app')"
+        >App settings</button></div></div>`;
   wrap.onclick = e => { if (e.target === wrap) keysClose(); };
   wrap.onkeydown = e => {
     if (e.key === "Escape"){ e.stopPropagation(); keysClose(); }
@@ -3387,6 +3399,10 @@ function closePick(){
 }
 
 async function save(){
+  /* The one Save that takes something away, so it asks. */
+  const off = CURRENT.name === "password" && document.getElementById("o_off");
+  if (off && off.checked && !await askSure({title: S.unlockAsk, body: S.unlockBody,
+                                           yes: "Remove the password"})) return;
   const btn = document.getElementById("save");
   const said = document.getElementById("saidsaved");
   if (btn) btn.disabled = true;
@@ -4647,7 +4663,7 @@ function fmWeighHtml(n, x){
       >${fmSize(got.bytes) || "empty"}</span>`;
   const q = quoted(x.path);
   return `<button class="fmweigh ask" title="Read how much is in this folder"
-    onclick="event.stopPropagation(); fmWeigh(${n}, '${q}')">size?</button>`;
+    onclick="event.stopPropagation(); fmWeigh(${n}, '${q}')">${esc(S.weigh)}</button>`;
 }
 
 function fmWeighWhy(got){
@@ -4655,6 +4671,16 @@ function fmWeighWhy(got){
   return say("weighed", {files: got.files, folders: got.folders + 1})
     + (inside > 0 ? ", " + say("weighedSplit", {here: fmSize(got.here),
                                                 below: fmSize(inside)}) : "");
+}
+
+/* Every folder in this one, one after another: a NAS disk asked for thirty
+   trees at once is slower than thirty times one. Leaving the folder stops it. */
+async function fmWeighAll(n){
+  const d = FM.panes[n].data;
+  for (const f of (d && d.folders) || []){
+    if (FM.panes[n].data !== d) return;
+    if (!FMWEIGH[f.path]) await fmWeigh(n, f.path);
+  }
 }
 
 async function fmWeigh(n, path){
@@ -5342,6 +5368,7 @@ function fmViewMenu(n, ev){
     ["-", ""],
     ["hidden", `${tick(FM.hidden)} Hidden folders`],
     ["deep", `${tick(FM.deep)} Photos below too`],
+    ["weigh", `${icon("hist")} ${esc(S.weighAll)}`],
     ["-", ""],
     /* What goes with a file when it is moved, copied or deleted. The one thing
        this manager does that File Station cannot, so it belongs where you can
@@ -5370,6 +5397,7 @@ function fmViewDo(n, what, ev){
   if (what === "info"){ FM.info = !FM.info; fmKeep(); drawFiles(); return fmAbout(); }
   if (what === "hidden") return fmHidden(!FM.hidden);
   if (what === "deep") return fmDeep(!FM.deep);
+  if (what === "weigh") return fmWeighAll(n);
   if (what === "raws" || what === "previews"){
     const box = document.getElementById(
       what === "raws" ? "o_with_raw" : "o_with_previews");

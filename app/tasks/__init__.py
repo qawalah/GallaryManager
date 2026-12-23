@@ -40,6 +40,7 @@ from . import autoruns           # noqa: F401
 from . import flows              # noqa: F401
 from . import permissions        # noqa: F401
 from . import password           # noqa: F401
+from . import appsettings        # noqa: F401
 from . import bands             # noqa: F401
 from . import backup             # noqa: F401
 from . import checklist          # noqa: F401
