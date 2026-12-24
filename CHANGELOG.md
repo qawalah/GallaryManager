@@ -3,6 +3,17 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## Android 3.7.0 - 2026-12-24
+
+The Android app alone. The server stays at 4.7.1.
+
+### Added
+
+- **A hotspot for the camera, started with receiving.** The network, its password and the
+  address (192.168.49.1) are the same every time, so the camera is set up once. It is a
+  hotspot of the app's own: Android lets no app start the phone's, and changes that one's
+  address. Wi-Fi has to be on. Turn it on under Camera, Start a hotspot for the camera.
+
 ## 4.7.1 - 2026-12-24
 
 The phone's own library shows HEIC photos, runs its flows with the app closed, and plays

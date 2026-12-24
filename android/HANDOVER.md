@@ -59,9 +59,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `360` |
-| `versionName` | `3.6.0` |
-| APK name | `PhotoManager-3.6.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.6.0.apk` |
+| `versionCode` | `370` |
+| `versionName` | `3.7.0` |
+| APK name | `PhotoManager-3.7.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.7.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -71,7 +71,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **169 unit tests, 0 failures; lint 0 errors**.
+  **176 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -182,6 +182,12 @@ anything was written into it). Then `/api/upload/known` with `{into, fresh, file
 **In doubt a photo is new.** A photo sent before and deleted on the server since counts
 as backed up, so culled photos do not come back. Nothing is ever written to a card.
 
+The camera's hotspot (`phone/Hotspot.kt`, since 3.7.0) is a Wi-Fi Direct group with this phone as its owner, **not the
+phone's own hotspot**: no app may start that one, and Android gives it a random address after a restart. A group's
+address begins at 192.168.49.1 in Android's own source (`PrivateAddressCoordinator`, read for 13 to 16) and moves
+only when the phone's Wi-Fi uses the same numbers. The page shows the one that is really there. From Android 10 the
+app sets the name and password; before that Android does. `keep` runs every three seconds and starts it again if it went.
+
 Locations (`data/Positions.kt`, `phone/Whereabouts.kt`): one log on the phone. Photos
 over FTP get theirs on the phone before they are sent. Photos from a card go straight to
 the server, so the positions of their days follow (`/api/positions`, lines as in
@@ -234,6 +240,8 @@ network** by that name, so renaming that button means changing `startFind` in
   along it. Streets are OpenStreetMap's pictures, fetched by an image loader of their own that
   carries no password, and only when *Street map* is on. Do not switch it on by default: it
   tells somebody else's server where the phone was. "Have I been here?" was not brought over.
+- **3.7.0's hotspot has not been on a real phone, and no camera has joined it.** Its logic is tested on a made-up
+  radio (`HotspotTest`). Phone makers may change the address, and a camera may not list a network named DIRECT-.
 - **3.4.0's folders for each shoot, Timeline and editors have not been on a real phone**, nor has 3.6.0's going
   through a day, nor 3.5.0's hours: those were tested against WorkManager's own test scheduler, not through a night.
 - **On Android's shared storage a rewritten photo gets a new file date.** Older

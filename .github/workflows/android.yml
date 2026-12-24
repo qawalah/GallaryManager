@@ -44,9 +44,21 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Robolectric fetches an Android image of some 150 MB while the tests run,
+      # and twice in a day Maven Central refused it: every test that needs it
+      # failed without running. Kept between runs, and from Google's mirror.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('android/gradle/libs.versions.toml') }}
+
       # ScreensTest only runs when PM_TEST_SERVER names a live server, so it
       # stays off here: CI has no Photo Manager server to drive.
       - name: Build, test and lint
+        env:
+          JAVA_TOOL_OPTIONS: >-
+            -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2
+            -Drobolectric.dependency.repo.id=mirror
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug

@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import com.photomanager.client.phone.Hotspot
 import com.photomanager.client.phone.Storage
 import com.photomanager.client.phone.Whereabouts
 
@@ -51,9 +52,12 @@ fun rememberPhotoAccess(refused: (String) -> Unit, then: () -> Unit): () -> Unit
     }
 }
 
-/** The notification, and the location if a track is kept. Both may be refused; receiving goes on without. */
+/**
+ * The notification, the location if a track is kept, and what Android wants for
+ * a hotspot. All may be refused; receiving goes on without, and says what is missing.
+ */
 @Composable
-fun rememberReceivingAccess(track: Boolean, then: () -> Unit): () -> Unit {
+fun rememberReceivingAccess(track: Boolean, hotspot: Boolean, then: () -> Unit): () -> Unit {
     val context = LocalContext.current
     val go by rememberUpdatedState(then)
     val dialog = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { go() }
@@ -61,7 +65,10 @@ fun rememberReceivingAccess(track: Boolean, then: () -> Unit): () -> Unit {
         val ask = buildList {
             if (Build.VERSION.SDK_INT >= 33 && !Storage.has(context, Manifest.permission.POST_NOTIFICATIONS))
                 add(Manifest.permission.POST_NOTIFICATIONS)
-            if (track && !Whereabouts.allowed(context)) {
+            if (hotspot && Build.VERSION.SDK_INT >= 33 && !Storage.has(context, Hotspot.permission)) add(Hotspot.permission)
+            // Before Android 13 a hotspot is started with the exact location or not at all.
+            if ((track && !Whereabouts.allowed(context)) ||
+                (hotspot && Build.VERSION.SDK_INT < 33 && !Storage.has(context, Hotspot.permission))) {
                 add(Manifest.permission.ACCESS_COARSE_LOCATION); add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
         }
