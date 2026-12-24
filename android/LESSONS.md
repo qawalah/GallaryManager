@@ -81,3 +81,5 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   on it, Android 9 ran. (2026-12-24)
 - **A check made for one way in belongs on every way in.** Cards asked the whole server what it had; the phone backup and
   the inbox asked only their own folder, and sent copies of photos sorted elsewhere. (2026-12-24) → DevStore
+- **What a person types into another device has to stay the same.** The camera page showed whatever address the phone had
+  that day, and the owner typed it into the camera again after each restart. (2026-12-24) → DevStore

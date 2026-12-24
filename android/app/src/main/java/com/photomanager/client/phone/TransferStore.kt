@@ -43,6 +43,11 @@ data class TransferSettings(
     val ftpUser: String = "camera",
     val ftpPassword: String = "",
 
+    /** A hotspot of the app's own while receiving ([Hotspot]), and its password, kept so the camera remembers it. */
+    val hotspot: Boolean = false,
+    val hotspotPassword: String = "",
+    val hotspotFast: Boolean = false,
+
     /** Before 3.1.0 only on or off, while receiving. Still read, for whoever turned it off. */
     val track: Boolean = true,
     val locate: String = "",
@@ -111,11 +116,12 @@ class TransferStore(private val context: Context) {
         }
     }
 
-    /** Six digits: a camera's keypad has no kinder way to type. Made once. */
+    /** Digits: a camera's keypad has no kinder way to type. Made once. */
     suspend fun withPassword(): TransferSettings {
         change {
-            if (it.ftpPassword.isNotBlank()) it
-            else it.copy(ftpPassword = "%06d".format(SecureRandom().nextInt(1_000_000)))
+            it.copy(ftpPassword = it.ftpPassword.ifBlank { "%06d".format(SecureRandom().nextInt(1_000_000)) },
+                    // Eight is the fewest a Wi-Fi password may have.
+                    hotspotPassword = it.hotspotPassword.ifBlank { "%08d".format(SecureRandom().nextInt(100_000_000)) })
         }
         return now()
     }

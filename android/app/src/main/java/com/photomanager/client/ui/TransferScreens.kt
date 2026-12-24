@@ -47,6 +47,7 @@ import com.photomanager.client.ToolsState
 import com.photomanager.client.Where
 import com.photomanager.client.data.Api
 import com.photomanager.client.phone.Blurry
+import com.photomanager.client.phone.Hotspot
 import com.photomanager.client.phone.Hours
 import com.photomanager.client.phone.Locate
 import com.photomanager.client.phone.PhoneService
@@ -207,7 +208,7 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     var pinning by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
 
-    val start = rememberReceivingAccess(set.locating != Locate.NEVER) { PhoneService.receive(context) }
+    val start = rememberReceivingAccess(set.locating != Locate.NEVER, set.hotspot) { PhoneService.receive(context) }
     val open = rememberPhotoAccess({ model.say(it) }) { start() }
     val inbox = counts[What.INBOX] ?: Counted()
     // And once more: a file written this moment is not counted yet.
@@ -235,11 +236,36 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 if (r.again > 0) Line("${r.again} were sent again and are here already")
                 if (set.locating != Locate.NEVER && Whereabouts.allowed(context)) Line("Positions written down: ${r.positions}")
                 if (r.placed.isNotBlank()) Line(r.placed)
-            } else Line("Put the camera on this phone's hotspot or on the same Wi-Fi, " +
-                        "and enter these in its FTP settings.")
-            if (r.on && r.addresses.isEmpty())
+            } else {
+                OnOff("Start a hotspot for the camera", set.hotspot,
+                      "The same network, password and address every time, so the camera is set up once.") { v ->
+                    t.change { it.copy(hotspot = v) } }
+                if (set.hotspot) Pick("Hotspot band", band(set.hotspotFast), listOf(false, true).map { band(it) to it }) { v ->
+                    t.change { it.copy(hotspotFast = v) } }
+                Line(if (set.hotspot) "Join this network on the camera, and enter the rest in its FTP settings."
+                     else "Put the camera on this phone's hotspot or on the same Wi-Fi, and enter these in its FTP settings.")
+            }
+            val spot = r.hotspot
+            if (spot != null) when {
+                spot.error.isNotBlank() -> Trouble(spot.error)
+                spot.address.isBlank() -> Line("Starting the hotspot")
+                spot.address != Hotspot.USUAL ->
+                    Trouble("Android gave the hotspot another address than ${Hotspot.USUAL} this time, because this phone's Wi-Fi uses the same numbers. " +
+                            "Leave that Wi-Fi and start again, or change it in the camera.")
+            } else if (r.on && r.addresses.isEmpty())
                 Trouble("This phone is on no Wi-Fi. Turn on its hotspot or join the camera's network.")
-            val at = if (r.on) r.addresses else remember { PhoneService.addresses() }
+            val own = if (r.on) spot != null else set.hotspot
+            if (own) {
+                // Before Android 10 the name is Android's to choose, and known once it is on.
+                val named = android.os.Build.VERSION.SDK_INT >= 29
+                Pair2("Network", spot?.name.orEmpty().ifBlank { if (named) Hotspot.NAME else "Shown once it is on" })
+                Pair2("Network password", spot?.password.orEmpty().ifBlank { if (named) set.hotspotPassword else "Shown once it is on" })
+            }
+            val at = when {
+                own -> listOf(spot?.address.orEmpty().ifBlank { Hotspot.USUAL })
+                r.on -> r.addresses
+                else -> remember { PhoneService.addresses() }
+            }
             Pair2("Address", at.joinToString(" or ").ifBlank { "Shown once on Wi-Fi or hotspot" })
             Pair2("Port", "${if (r.on) r.port else set.ftpPort}")
             Pair2("User", set.ftpUser)
@@ -337,6 +363,8 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         "Remove", { clearing = false }) { t.clearSent() }
 }
 
+private fun band(fast: Boolean) = if (fast) "5 GHz, faster" else "2.4 GHz, for every camera"
+
 @Composable
 private fun Pair2(what: String, value: String) =
     // Read off this screen and typed into a camera with a joystick, so it is set to be read at arm's length.
@@ -353,21 +381,25 @@ private fun Pair2(what: String, value: String) =
 @Composable
 private fun FtpLogin(set: TransferSettings, change: ((TransferSettings) -> TransferSettings) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    if (!open) { WordKey(onClick = { open = true }) { Text("Change port, user or password") }; return }
+    if (!open) { WordKey(onClick = { open = true }) { Text(if (set.hotspot) "Change port, user or passwords" else "Change port, user or password") }; return }
     var port by remember { mutableStateOf(set.ftpPort.toString()) }
     var user by remember { mutableStateOf(set.ftpUser) }
     var word by remember { mutableStateOf(set.ftpPassword) }
+    var spot by remember { mutableStateOf(set.hotspotPassword) }
     val p = port.toIntOrNull()
     // Android keeps the ports below 1024 to itself.
-    val good = p != null && p in 1024..65535 && user.isNotBlank() && word.isNotBlank()
+    val good = p != null && p in 1024..65535 && user.isNotBlank() && word.isNotBlank() &&
+        (!set.hotspot || Hotspot.goodPassword(spot))
     TextBox(port, { port = it }, label = { Text("Port, 1024 to 65535") }, singleLine = true,
                       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
     TextBox(user, { user = it }, label = { Text("User") }, singleLine = true)
     TextBox(word, { word = it }, label = { Text("Password") }, singleLine = true)
+    if (set.hotspot) TextBox(spot, { spot = it }, label = { Text("Network password, 8 to 63 characters") }, singleLine = true)
     Row {
         MainKey(enabled = good, onClick = {
             open = false
-            change { it.copy(ftpPort = p!!, ftpUser = user.trim(), ftpPassword = word.trim()) }
+            change { it.copy(ftpPort = p!!, ftpUser = user.trim(), ftpPassword = word.trim(),
+                                hotspotPassword = if (Hotspot.goodPassword(spot)) spot else it.hotspotPassword) }
         }) { Text("Save") }
         Gap()
         TextButton(onClick = { open = false }) { Text("Cancel") }

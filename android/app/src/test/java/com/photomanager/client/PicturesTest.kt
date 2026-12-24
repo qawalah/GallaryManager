@@ -129,7 +129,10 @@ class PicturesTest {
             settle(20); shot("15-$name"); ui.runOnUiThread { vm.toolBack() }
         }
         vm.go(Mode.TRANSFER); shot("16-transfer"); vm.go(Where.TIMELINE); shot("16-timeline")
-        vm.go(Where.CAMERA); shot("17-camera"); vm.go(Where.CARD); shot("17-card"); vm.go(Where.BACKUP); shot("18-backup")
+        vm.go(Where.CAMERA); shot("17-camera")
+        vm.transfer.change { it.copy(hotspot = true) }; until(20_000) { vm.transfer.settings.value.hotspot }
+        shot("17-camera-hotspot"); vm.transfer.change { it.copy(hotspot = false) }
+         vm.go(Where.CARD); shot("17-card"); vm.go(Where.BACKUP); shot("18-backup")
         val was = vm.transfer.settings.value
         vm.transfer.change { it.copy(auto = true, hours = com.photomanager.client.phone.Hours(true)) }
         until(20_000) { vm.transfer.settings.value.hours.on }
