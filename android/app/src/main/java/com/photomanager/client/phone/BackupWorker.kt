@@ -147,7 +147,10 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     private suspend fun placed(api: Api, into: String, rels: List<String>, card: Look): String = try {
         val days = card.new.mapTo(HashSet()) {
             java.time.Instant.ofEpochMilli(it.modified).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
-        val some = Whereabouts.kept(applicationContext).around(days)
+        // The phone's own photos know where it was as well, also on days nothing was written down.
+        val own = if (PhoneLibrary.start(applicationContext) == null) emptyList() else {
+            PhoneLibrary.scanPlaces(applicationContext, seconds = 60); PhoneLibrary.photoLines(days) }
+        val some = (Whereabouts.kept(applicationContext).around(days) + own).sorted().distinctBy { it.substring(0, 16) }
         if (some.isEmpty()) "" else {
             val can = (api.client()["can"] as? kotlinx.serialization.json.JsonArray).orEmpty()
                 .any { (it as? kotlinx.serialization.json.JsonPrimitive)?.content == "positions" }

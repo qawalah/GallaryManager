@@ -36,6 +36,8 @@ data class ToolRun(
     val plan: PlanView? = null, val result: ToolResult? = null, val error: String = "",
     /** Where Back goes when this was opened from somewhere other than the list. */
     val from: Where = Where.TOOLS,
+    /** On the photos of this phone, and not on a server's. */
+    val local: Boolean = false,
 )
 
 /**
@@ -51,6 +53,8 @@ class ToolsState(
     private val server: () -> Server?,
     private val say: (String) -> Unit,
     private val changed: () -> Unit,
+    /** Before a tool looks: what it needs is fetched, for the ones that need something of this phone. */
+    private val ready: suspend (String) -> Unit = {},
 ) {
     private val _list = MutableStateFlow(ToolList())
     val list: StateFlow<ToolList> = _list.asStateFlow()
@@ -83,7 +87,7 @@ class ToolsState(
         if (all.isEmpty() && !fetch()) { say("The tools did not load."); return@launch }
         val t = all[name] ?: run { say("This library does not have that tool."); return@launch }
         watch?.cancel()
-        _run.value = ToolRun(t, server()?.name.orEmpty(), t.defaults() + filled, from = from)
+        _run.value = ToolRun(t, server()?.name.orEmpty(), t.defaults() + filled, from = from, local = server()?.local == true)
         if (look) look()
     }
 
@@ -119,6 +123,7 @@ class ToolsState(
                     fetch(); changed()
                     return@launch
                 }
+                ready(r.tool.name)
                 val got = api.plan(r.tool.name, r.values)
                 failed(got.str("blocked"))
                 val id = got.str("id")

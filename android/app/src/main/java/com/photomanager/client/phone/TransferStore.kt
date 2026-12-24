@@ -1,6 +1,7 @@
 package com.photomanager.client.phone
 
 import android.content.Context
+import com.photomanager.client.data.Every
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.photomanager.client.data.store
@@ -40,6 +41,9 @@ data class TransferSettings(
     /** Before 3.1.0 only on or off, while receiving. Still read, for whoever turned it off. */
     val track: Boolean = true,
     val locate: String = "",
+    /** Which folder of the inbox photos from the camera go into ([Every]), and what the next one is called. */
+    val loads: String = Every.TIME.name,
+    val loadName: String = "",
     /** Put what was written down into new photos, whichever way they came. */
     val insert: Boolean = true,
     val blurry: String = Blurry.LEAVE.name,
@@ -70,6 +74,7 @@ data class TransferSettings(
     fun counting(now: Long = System.currentTimeMillis()) = copy(good = What.entries
         .filter(::automatic).associate { it.name to (good[it.name] ?: now) })
 
+    val every get() = Every.entries.firstOrNull { it.name == loads } ?: Every.TIME
     val onBlurry get() = Blurry.entries.firstOrNull { it.name == blurry } ?: Blurry.LEAVE
 
     companion object {

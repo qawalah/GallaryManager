@@ -110,6 +110,11 @@ class Ledger(private val file: File) {
         file.appendText(some.joinToString("") { "\n" + json.encodeToString(it) })
     }
 
+    /** Where these bytes from the camera are now, if they still are. A name of its own is another photo to the camera. */
+    @Synchronized fun here(name: String, sha: String): File? =
+        bySha[key(ARRIVED, sha)]?.takeIf { !it.gone }?.let { File(it.path) }
+            ?.takeIf { it.isFile && it.name.equals(name, true) }
+
     /** What came from the camera, as it came: its card holds the same bytes. */
     fun arrived(f: File, sha: String, size: Long) = add(Sent(ARRIVED, f.path, size, 0, sha, ""))
 

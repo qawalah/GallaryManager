@@ -58,6 +58,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import com.photomanager.client.ui.Line
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -236,27 +241,44 @@ private fun ColumnScope.Screen(model: AppViewModel, where: Where, none: Boolean,
         Where.CAMERA -> CameraScreen(model, page)
         Where.CARD -> CardScreen(model, page)
         Where.BACKUP -> BackupScreen(model, page)
+        Where.TIMELINE -> com.photomanager.client.ui.TimelineScreen(model, page)
         Where.SETTINGS -> SettingsScreen(model, page)
         Where.SERVERS -> ServersScreen(model, page)
     }
 }
 
-/** Whose photos these are, and the way to somebody else's. */
+/**
+ * Whose photos these are, and the way to somebody else's. This phone and a
+ * server look and work alike, which is the point and was also the trouble: a
+ * tool run on the wrong one is found out afterwards. So it says which of the
+ * two it is in words and with a drawing, not only by its name.
+ */
 @Composable
 private fun LibraryMenu(model: AppViewModel, showing: Server?, known: List<Server>) {
     var open by remember { mutableStateOf(false) }
     val phone = rememberPhotoAccess({ model.say(it) }) { model.openPhone() }
-    Box(Modifier.padding(start = 6.dp)) {
-        TextButton(onClick = { open = true }, shape = MaterialTheme.shapes.small,
-                   colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-                   contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(showing?.name.orEmpty(), style = MaterialTheme.typography.labelLarge)
-            Icon(Ico.Down, contentDescription = "Change library", Modifier.padding(start = 4.dp).size(18.dp))
+    val m = MaterialTheme.colorScheme
+    Box(Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)) {
+        Row(Modifier.clip(MaterialTheme.shapes.small).background(m.surfaceVariant)
+                .clickable(role = Role.DropdownList, onClickLabel = "Change library") { open = true }
+                .heightIn(min = 48.dp).padding(start = 12.dp, end = 10.dp, top = 5.dp, bottom = 5.dp).testTag("library"),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (showing?.local == true) Ico.Phone else Ico.Server, null, Modifier.size(24.dp))
+            Column(Modifier.weight(1f, fill = false).padding(horizontal = 10.dp)) {
+                Text(if (showing?.local == true) "Photos on" else "Photos on the server",
+                     style = MaterialTheme.typography.labelSmall, color = m.onSurfaceVariant)
+                Text(showing?.name.orEmpty(), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Ico.Down, contentDescription = "Change library", Modifier.size(20.dp), tint = m.onSurfaceVariant)
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text(PhoneLibrary.NAME) }, onClick = { open = false; phone() })
+            @Composable fun one(name: String, line: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, go: () -> Unit) =
+                DropdownMenuItem(text = { Column(Modifier.padding(vertical = 4.dp)) { Text(name); Line(line) } },
+                    leadingIcon = { Icon(icon, null) }, onClick = { open = false; go() },
+                    trailingIcon = if (on) ({ PencilMark(Mark.TICK, Modifier.size(18.dp), width = 2.dp) }) else null)
+            one(PhoneLibrary.NAME, "Its own photos, no network needed", Ico.Phone, showing?.local == true) { phone() }
             known.filterNot { it.local }.forEach { s ->
-                DropdownMenuItem(text = { Text(s.name) }, onClick = { open = false; model.show(s.id) })
+                one(s.name, "Server, over the network", Ico.Server, s.id == showing?.id) { model.show(s.id) }
             }
             HorizontalDivider()
             DropdownMenuItem(text = { Text("Servers…") }, onClick = { open = false; model.go(Where.SERVERS) })

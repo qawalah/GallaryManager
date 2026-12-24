@@ -3,6 +3,43 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.6.1 - 2026-12-23
+
+The Android app does its work on the phone, and Geotag says why it could not, with
+Android app 3.4.0.
+
+### Added
+
+- **Android: a Timeline made from the phone's own photos.** The locations its camera
+  wrote, with the positions the app wrote down, a day at a time. It is made by itself,
+  and Geotag on the phone uses it.
+- **Android: each shoot from the camera gets its own folder** in the inbox, by date and
+  time and a name if you give one. One folder a day or none are choices too, and a new
+  one can be started with the camera connected. The inbox buttons work on one or all.
+- **Android: a photo the camera sends a second time is recognized** in an earlier folder
+  and not kept twice.
+- **Android: Files copies, moves, renames, deletes and makes folders**, with Undo, and
+  lists every file. Press and hold to pick.
+
+### Changed
+
+- **Android: the editors are screens of the app**: flows, chart bands, camera names,
+  renaming folders, File explorer and Search. They were the web page inside the app. The
+  full page is one key away, and is where a flow's steps are edited.
+- **Android: whose photos these are is said in words and with a drawing**, on the key at
+  the top, in its menu and on every tool: this phone, or the server by name.
+- **Android: the full page opens in the app's own light or dark look.**
+
+### Fixed
+
+- **Android: Geotag on the phone was refused** with "Nothing to match against", though
+  the phone's photos had locations. It only worked for days it had written down.
+- **Android: adding locations as photos arrive says what came of it**: how many got one,
+  and why the others did not. It used to say nothing.
+- **Android: "Forget them" forgets the positions in the phone's own library too.**
+- **Geotag says how far off the closest position is** when no photo matched, and that a
+  camera clock in another time zone looks like that.
+
 ## 4.6.0 - 2026-12-23
 
 Ranges that are easy to ask for, and chart bands without the typing, with Android

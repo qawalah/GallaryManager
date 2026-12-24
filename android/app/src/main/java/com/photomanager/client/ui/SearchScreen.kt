@@ -89,14 +89,6 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
 
             item { ShotRanges(ends) { key, v -> ends = ends + (key to v) } }
 
-            item {
-                MainKey(modifier = Modifier.fillMaxWidth(), onClick = {
-                    model.search(mapOf(
-                        "camera" to camera, "lens" to lens, "tags" to tags,
-                    ) + ends, if (here) folder.path else "")
-                }, enabled = !busy) { Text(if (busy) "Looking…" else "Have a look") }
-            }
-
             if (hits.isEmpty() && !busy) item {
                 Empty(Thing.LOUPE, note.ifBlank { "Ask for any of these, or several at once" })
             } else if (note.isNotBlank()) item {
@@ -122,6 +114,12 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
+        // Under the list and not at its end: in reach whichever box was filled in last.
+        MainKey(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), onClick = {
+            model.search(mapOf(
+                "camera" to camera, "lens" to lens, "tags" to tags,
+            ) + ends, if (here) folder.path else "")
+        }, enabled = !busy) { Text(if (busy) "Looking…" else "Have a look") }
         if (busy) FilmProgress(Modifier.fillMaxWidth())
     }
 }

@@ -109,6 +109,11 @@ class PicturesTest {
         vm.go(Where.FOLDERS); until(20_000) { vm.inside.value.inside != null }; shot("08-folders")
         vm.go(Where.SEARCH); shot("09-search")
         vm.go(Where.FILES); until(20_000) { vm.folder.value.path.isNotEmpty() || vm.folder.value.roots.isNotEmpty() }; shot("10-files")
+        vm.home.value.latest!![0].path.substringBeforeLast('/').let { f ->
+            ui.runOnUiThread { vm.openFolder(f) }; until(20_000) { vm.folder.value.path == f }; settle(10)
+            ui.runOnUiThread { vm.files.pick(vm.folder.value.files.filter { it.showable }[0].path) }; shot("10-files-picked"); ui.runOnUiThread { vm.files.clear() } }
+        ui.onNodeWithTag("library").performClick(); shot("10-library-menu")
+        ui.onNodeWithText("Server, over the network").performClick(); ui.waitForIdle()
         vm.go(Mode.TOOLS); until(20_000) { vm.tools.list.value.families.isNotEmpty() }; shot("11-tools")
         ui.onNodeWithText(vm.tools.list.value.families.first().label).performClick(); shot("12-tools-open")
         vm.go(Where.RUNS); shot("13-runs"); vm.back()
@@ -117,7 +122,11 @@ class PicturesTest {
         ui.runOnUiThread { vm.tools.look() }
         until(60_000) { vm.tools.run.value?.let { it.step == Step.CHECK || it.error.isNotBlank() } == true }; shot("15-tool-list")
         ui.runOnUiThread { vm.toolBack(); vm.toolBack() }
-        vm.go(Mode.TRANSFER); shot("16-transfer")
+        for (name in listOf("bands", "cameras", "rename", "flows")) {
+            ui.runOnUiThread { vm.openTool(vm.tools.list.value.let { it.families + it.settings }.flatMap { it.tools }.first { it.name == name }) }
+            settle(20); shot("15-$name"); ui.runOnUiThread { vm.toolBack() }
+        }
+        vm.go(Mode.TRANSFER); shot("16-transfer"); vm.go(Where.TIMELINE); shot("16-timeline")
         vm.go(Where.CAMERA); shot("17-camera"); vm.go(Where.CARD); shot("17-card"); vm.go(Where.BACKUP); shot("18-backup")
         vm.go(Where.SERVERS); shot("19-servers")
         vm.go(Where.SETTINGS); until(20_000) { vm.tools.list.value.settings.isNotEmpty() }; shot("19-settings")
@@ -130,5 +139,13 @@ class PicturesTest {
         ui.onNode(on).performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(width * 0.39f, 0f)); up() }
         ui.runOnUiThread { vm.setCulling(false); vm.loadDetail(vm.home.value.latest!![0].path) }
         until(20_000) { vm.detail.value != null }; shot("23-details")
+        // This phone's own library does not run here, so its Timeline is drawn from made-up days.
+        val days = listOf(24.0 to 11.4, 23.0 to 0.0, 21.0 to 132.0).map { (d, km) ->
+            com.photomanager.client.data.PlaceDay(java.time.LocalDate.of(2026, 12, d.toInt()), 34, 120, "09:10", if (km == 0.0) "09:10" else "18:42", km,
+                (0..(km.toInt() * 2).coerceAtMost(30)).map { i -> 24.5 + kotlin.math.sin(i / 4.0) / 50 to 39.6 + i / 700.0 }) }
+        ui.activity.runOnUiThread { ui.activity.setContentView(androidx.compose.ui.platform.ComposeView(ui.activity).apply { setContent {
+            com.photomanager.client.ui.PhotoManagerTheme { androidx.compose.material3.Surface {
+                com.photomanager.client.ui.TimelineDays(com.photomanager.client.data.PhoneTimeline(812, 4301, null, 96, days), false, back = {}, scan = {}) {} } } } }) }
+        shot("24-timeline")
     }
 }

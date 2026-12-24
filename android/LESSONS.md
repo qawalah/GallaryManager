@@ -61,3 +61,14 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
 - **A web page shown inside an app has to be told so.** The server's page saw a narrow screen, took itself for a phone's
   browser and drew its own bottom bar over the app's, with a cross that would have stopped the phone's own server. Before
   hiding anything, find what it was the only way to: the bar's "More" was the only menu. (2026-12-23) → DevStore
+- **A page of the web inside the app reads as somebody else's, even when it runs on the phone.** File explorer on "This
+  phone" was taken for the server's. Draw it, and say in words whose photos a screen is about. (2026-12-23) → DevStore
+- **A step nobody watches must report.** Adding locations as photos arrived had nothing to go by on most phones, was
+  refused each time, and the refusal was dropped. Keep the count and the reason where they are seen. (2026-12-23) → DevStore
+- **A guess must not become evidence.** The phone's Timeline leaves the inbox out, because those photos got their
+  locations from it. (2026-12-23)
+- **Ask the real server what it answers before drawing it.** The bands editor was written from notes of the answer and
+  found nothing in the real one; a test against the server said so in a minute. (2026-12-23) → DevStore
+- **A screen test that hangs is asked what it waits for, before anything is changed.** It looked like a loop in the app,
+  then like a photo fading in. The test's own idle check said: a changed state nobody announced, because Compose's queue
+  outlives the main thread Robolectric gives each test (`WorkReady`). (2026-12-24) → DevStore

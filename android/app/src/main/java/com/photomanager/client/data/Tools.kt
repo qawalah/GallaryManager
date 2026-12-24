@@ -181,13 +181,14 @@ object Tools {
      * Look, then do, then say what happened - without a person in between.
      * Only for the camera inbox's own steps, which were switched on by hand.
      */
-    suspend fun runNow(api: Api, task: String, opts: Map<String, String>): ToolResult {
+    suspend fun runNow(api: Api, task: String, opts: Map<String, String>, seen: (PlanView) -> Unit = {}): ToolResult {
         val id = api.plan(task, opts).let { got ->
             got.str("blocked").takeIf { it.isNotBlank() }?.let { throw ApiError(it, 400) }
             got.str("id")
         }
         val ready = until(api, id) { it.str("phase") != "planning" }
         val p = ready["plan"] as? JsonObject
+        p?.let { seen(plan(it)) }
         p.str("blocked").takeIf { it.isNotBlank() }?.let { throw ApiError(it, 400) }
         if (p.list("rows").isEmpty()) return ToolResult(0, 0, false, emptyList(), emptyList())
         api.apply(id)

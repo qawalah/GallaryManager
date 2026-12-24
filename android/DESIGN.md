@@ -27,6 +27,8 @@ two share the typeface and the five colours of the groups of tools.
 
 - **Day or night is the phone's, unless Settings says otherwise** (3.2.0). It is
   read before the first frame, so nothing flashes white.
+- **Whose photos these are is said in words and with a drawing**, a phone or a server, on the key at the top left, in
+  its menu and in a tool's heading. The two libraries look alike, and a name alone was not read.
 - **All the pages across the top fit an ordinary phone.** With six in large type, Search and Files lay past the
   edge and nothing said so. What is wanted everywhere is a key beside the name.
 
