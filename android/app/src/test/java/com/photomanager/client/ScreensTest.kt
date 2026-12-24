@@ -1,5 +1,6 @@
 package com.photomanager.client
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.SemanticsMatcher
@@ -399,6 +400,9 @@ class ScreensTest {
         ui.onNodeWithText("Only in ${f.path}").assertExists()
         ui.onNodeWithText("Have a look").performClick()
         until(60_000) { vm.hits.value.isNotEmpty() }
+        ui.waitForIdle()
+        ui.onNodeWithText(vm.foundNote.value).assertIsDisplayed()
+        ui.onNodeWithText(vm.hits.value.first().name).assertIsDisplayed()
         assertTrue("the whole library, not the folder open under Files",
                    vm.hits.value.any { !it.path.startsWith(f.path) })
         ui.waitForIdle()

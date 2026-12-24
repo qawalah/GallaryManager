@@ -28,6 +28,7 @@ Android app 3.4.0.
   full page is one key away, and is where a flow's steps are edited.
 - **Android: whose photos these are is said in words and with a drawing**, on the key at
   the top, in its menu and on every tool: this phone, or the server by name.
+- **Search on Android goes to what it found**, which began under the whole form.
 - **Android: the full page opens in the app's own light or dark look.**
 
 ### Fixed
