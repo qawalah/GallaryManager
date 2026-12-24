@@ -117,6 +117,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) plugged(intent)
     }
 
+    override fun onStop() { super.onStop(); com.photomanager.client.phone.FlowsWorker.leaving(this) }
+
     override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); plugged(intent) }
 
     /** A camera was connected, and Android opened the app for it. */

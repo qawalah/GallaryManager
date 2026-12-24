@@ -51,6 +51,7 @@ def start(data, roots, password, name, port=0):
         if first:
             settings.save(first)
         _bin(folders)
+        _heic()
 
         from http.server import ThreadingHTTPServer
 
@@ -93,6 +94,89 @@ def _forgive_stamps():
         real = getattr(os, name)
         if not hasattr(real, "__wrapped__"):
             setattr(os, name, forgiving(real))
+
+
+# One picture at a time: twelve million pixels are fifty megabytes, twice over
+# while they change hands, and the grid asks for several at once.
+_DECODING = threading.Lock()
+# A picture with more pixels than this is halved until it has not.
+MOST_PIXELS = 16_000_000
+
+
+def _heic():
+    """Let Android open the HEIC photos, as pi-heif does on the NAS and the PC.
+
+    pi-heif is not built for Python on Android, and every phone since Android 9
+    has a decoder of its own. Nothing here on an older one, or on a PC: photos
+    then keep their dates and places, and have no picture.
+    """
+    try:
+        from java import jclass
+        reader = jclass("com.photomanager.client.phone.Heic")
+        if not reader.can():
+            return
+    except Exception:                                      # noqa: BLE001
+        return
+    from core import heif
+
+    def register():
+        from PIL import Image
+        opener = _opener(reader)
+        Image.register_open("HEIF", opener, lambda first: heif.is_heif(first))
+        Image.register_extensions("HEIF", list(heif.EXTS))
+        Image.register_mime("HEIF", "image/heif")
+
+    heif.offer("Android's own", register)
+
+
+def _opener(reader):
+    """The Pillow file class that reads its pixels from `reader`."""
+    from PIL import Image, ImageFile
+
+    from core import heif
+
+    class Heif(ImageFile.ImageFile):
+        format = "HEIF"
+        format_description = "HEIF, decoded by Android"
+
+        def _open(self):
+            self._whole = self.fp.read()
+            try:
+                wide, tall = list(reader.size(self._whole))
+            except Exception as exc:                       # noqa: BLE001
+                raise SyntaxError("Android cannot read this HEIC") from exc
+            while wide * tall > MOST_PIXELS:
+                wide, tall = wide // 2, tall // 2
+            self._size, self._mode, self.tile = (wide, tall), "RGB", []
+            self._exif_upright()
+
+        def _exif_upright(self):
+            # Android has turned the picture already, so the note that says to
+            # turn it must not reach whoever reads the EXIF next.
+            got = heif.exif_tiff("", self._whole)
+            if got is None:
+                return
+            try:
+                exif = Image.Exif()
+                exif.load(b"Exif\0\0" + got[0][got[1]:])
+                exif[0x0112] = 1
+                self.info["exif"] = exif.tobytes()
+            except Exception:                              # noqa: BLE001
+                pass
+
+        def load(self):
+            if self._whole is not None:
+                try:
+                    with _DECODING:
+                        got = bytes(reader.pixels(self._whole, *self._size))
+                        self.im = Image.frombytes("RGB", self._size, got,
+                                                  "raw", "RGBX").im
+                except Exception as exc:                   # noqa: BLE001
+                    raise OSError("Android could not decode this HEIC") from exc
+                self._whole = None
+            return super().load()
+
+    return Heif
 
 
 def _bin(folders):
@@ -285,3 +369,48 @@ if __name__ == "__main__":                 # python pm_phone.py <data> <folder>
     print(start(sys.argv[1], sys.argv[2], "word", "Test phone",
                 int(sys.argv[3]) if len(sys.argv) > 3 else 0), flush=True)
     threading.Event().wait()
+
+
+_FLOWS_STOP = threading.Event()
+
+
+def flows():
+    """When the app has to be awake for a flow: {"next": seconds since 1970,
+    "every": minutes}, both 0 when no flow runs by itself."""
+    from app import server
+    from core import flows as _f
+    seen = _f.fired()
+    mine = [(server.flow_due_at(f, seen), max(1, int(f.every or 15)))
+            for f in _f.read() if server.flow_due_at(f, seen)]
+    return json.dumps({"next": int(min((d for d, _ in mine), default=0)),
+                       "every": min((e for _, e in mine), default=0)})
+
+
+def run_flows(also=""):
+    """Run the flows that are due, and wait for them.
+
+    The server's own loop does this while the app is open. With the app closed
+    Android starts it for a few minutes now and then, and stops it again: this
+    is what it is started for, and `stop_flows` ends it between two photos.
+
+    `also` is the ids of flows cut short last time, with commas between. As JSON:
+    "cut", the ids of those cut short now, and "wrong", what failed, in words.
+    """
+    from app import server
+    from core import catalogue
+    _FLOWS_STOP.clear()
+    # Ninety seconds early: the next time Android wakes the app may be long after.
+    ran = server.run_due_flows(early=90, cancelled=_FLOWS_STOP.is_set,
+                               also=[i for i in str(also).split(",") if i])
+    if ran:
+        catalogue.touch()
+    if _FLOWS_STOP.is_set():
+        # The last one was the one going on. Being stopped is no fault of it.
+        return json.dumps({"cut": [flow.id for flow, _ in ran[-1:]], "wrong": []})
+    return json.dumps({"cut": [], "wrong": [
+        f"{flow.name}, {r.get('title')}: {r.get('said')}"
+        for flow, reports in ran for r in reports if r.get("failed")]})
+
+
+def stop_flows():
+    _FLOWS_STOP.set()

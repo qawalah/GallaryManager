@@ -386,6 +386,10 @@ and none of the GPL encoder this app would never use). It is optional on
 purpose. A NAS on an ARM chip nobody built it for still reads every HEIC's date
 and place, and only loses the thumbnail it never had.
 
+On a phone neither can be installed: nobody builds libheif for Python on Android.
+Android has a decoder of its own, so the phone app offers that one instead
+(`heif.offer`), and everything that opens a HEIC goes on asking `heif.decoder()`.
+
 Nothing here writes inside a HEIC. Locations and corrected times go to a
 sidecar, as for a RAW, and a position the phone recorded is left in place and
 named, not replaced by a sidecar that would be read second and never win.

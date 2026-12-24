@@ -3,6 +3,20 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.6.2 - 2026-12-24
+
+The phone's own library shows HEIC photos and runs its flows with the app closed, with
+Android app 3.5.0. On the NAS and the PC nothing changes.
+
+### Added
+
+- **Android: HEIC photos have a picture on "This phone".** Android's own decoder reads
+  them, so thumbnails and the viewer show them, and Find blurry, Check exposure and Make
+  previews look at them too. Needs Android 9 or later.
+- **Android: flows run with the app closed.** Android wakes the app when one is due, at most
+  every 15 minutes. One that needs more than nine minutes goes on while the phone charges.
+  A flow that fails says so once in a notification.
+
 ## 4.6.1 - 2026-12-23
 
 The Android app does its work on the phone, and Geotag says why it could not, with

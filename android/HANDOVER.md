@@ -59,9 +59,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `340` |
-| `versionName` | `3.4.0` |
-| APK name | `PhotoManager-3.4.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.4.0.apk` |
+| `versionCode` | `350` |
+| `versionName` | `3.5.0` |
+| APK name | `PhotoManager-3.5.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.5.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -71,7 +71,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **148 unit tests, 0 failures; lint 0 errors**.
+  **151 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -207,10 +207,22 @@ network** by that name, so renaming that button means changing `startFind` in
   differ in what they answer), a real card reader, the folder chosen through Android's own
   screen, a card on Android 11 and later (its path comes another way there), a whole day of
   positions, and the "Allow all the time" question.
+- **3.5.0's HEIC pictures and flows were tried on an Android 9 emulator, not a phone**: photos from
+  real phones, upright and turned, and a flow that ran after the app had been ended. A photo of 48 or
+  200 million pixels has not been seen decoded: that emulator's own decoder refuses them.
 - **3.4.0's folders for each shoot, Timeline and editors have not been on a real phone.**
 - **On Android's shared storage a rewritten photo gets a new file date.** Older
   Androids refuse to set the old one (`pm_phone._forgive_stamps`). The date
   taken, inside the photo, is untouched.
+- **HEIC on "This phone" is decoded by Android** (`phone/Heic.kt`, handed to Pillow by
+  `pm_phone._heic` through `core/heif.offer`), one picture at a time for the memory, and
+  halved above 16 million pixels. Android 8 has no decoder that turns the picture, so
+  there a HEIC keeps its date and place and has no picture.
+- **Flows with the app closed** are `phone/FlowsWorker.kt`: planned as the app leaves the
+  screen, it starts the library only when a flow is due, and `pm_phone.run_flows` runs what
+  is due through the server's own `run_due_flows`, so the open app and the worker cannot
+  run one twice. Android gives it ten minutes; the rest is done while charging. Some makers'
+  battery savers stop all such work, and nothing here can tell.
 - Tools on "This phone" that need ffmpeg (video times) do without, as on a PC
   that lacks it.
 - **Server bug, not fixed here** (client-only work): a delete through

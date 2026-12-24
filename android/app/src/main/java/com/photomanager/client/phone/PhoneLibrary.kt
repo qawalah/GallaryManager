@@ -98,6 +98,24 @@ object PhoneLibrary {
 
     suspend fun busy(): Boolean = quietly { glue().callAttr("busy").toBoolean() } ?: false
 
+    /** What the flows need of Android. Null when the library is not running. */
+    suspend fun flowTimes(): FlowTimes? = quietly {
+        val o = Json.parseToJsonElement(glue().callAttr("flows").toString()) as JsonObject
+        FlowTimes(o.str("next").toLongOrNull() ?: 0, o.int("every"))
+    }
+
+    data class Flows(val cut: List<String>, val wrong: List<String>)
+
+    /** The flows that are due, and [rest], one after the other. Returns when they are done or [stopFlows] is called. */
+    suspend fun runFlows(rest: String): Flows? = quietly {
+        val o = Json.parseToJsonElement(glue().callAttr("run_flows", rest).toString()) as JsonObject
+        fun words(k: String) = (o[k] as? kotlinx.serialization.json.JsonArray).orEmpty()
+            .mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+        Flows(words("cut"), words("wrong"))
+    }
+
+    fun stopFlows() { try { glue().callAttr("stop_flows") } catch (e: PyException) { } }
+
     /**
      * Everything this phone knows about where it was, ready for its own Geotag:
      * the positions it wrote down, and those its photos carry. Null when the

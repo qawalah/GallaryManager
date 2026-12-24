@@ -272,7 +272,7 @@ private fun FlowsEditor(model: AppViewModel, r: ToolRun, modifier: Modifier) {
     fun keep(rows: List<FlowRow>, said: String = "") { val b = book ?: return
         d.ask { api -> try { Editors.keepFlows(api, b, rows); if (said.isNotBlank()) model.say(said) } finally { book = Editors.flows(api) } } }
     Page(model, r, d, modifier) {
-        if (r.local) item { Line("On this phone a flow runs only while the app is open.") }
+        if (r.local) item { Line("With the app closed, Android chooses the moment: at most every 15 minutes, and later while the phone sleeps or its battery is low.") }
         val b = book ?: return@Page
         if (b.flows.isEmpty()) item { Empty(Thing.REEL, "No flows yet", "A flow runs your tools by itself, one after the other. Start with a ready-made one below.") }
         items(b.flows, key = { it.id }) { f ->

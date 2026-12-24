@@ -16,6 +16,7 @@ look is "the light table": `DESIGN.md`.
 apply, what happened. On **This phone** they run on the phone itself. The tools
 that are an editor (flows, chart bands, camera names, renaming) have screens of
 their own; the library's full page is one key away.
+Flows on this phone also run with the app closed, when Android wakes it for one.
 
 **Transfer** — *Camera*: the phone becomes an FTP server. Put the camera on the
 phone's hotspot or the same Wi-Fi, enter the address, port, user and password

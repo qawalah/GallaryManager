@@ -302,6 +302,19 @@ def exif_tiff(path: str, buf: bytes) -> tuple[bytes, int] | None:
 # picture at all.
 _OPENER_LOCK = threading.Lock()
 _OPENER: str | None = None                  # None: not tried yet; "": not there
+_OFFERED: list = []                         # [(name, what registers it)]
+
+
+def offer(name: str, register) -> None:
+    """A decoder this machine has already, tried before the two that install.
+
+    Android decodes HEIC itself, and no libheif is built for Python there: the
+    phone app hands its own in. `register` teaches Pillow, on first need.
+    """
+    global _OPENER
+    with _OPENER_LOCK:
+        _OFFERED.insert(0, (name, register))
+        _OPENER = None
 
 
 def decoder() -> str:
@@ -316,6 +329,13 @@ def decoder() -> str:
         if _OPENER is not None:
             return _OPENER
         _OPENER = ""
+        for name, register in _OFFERED:
+            try:
+                register()
+            except Exception:                              # noqa: BLE001
+                continue
+            _OPENER = name
+            return _OPENER
         for module, name in (("pi_heif", "pi-heif"), ("pillow_heif", "pillow-heif")):
             try:
                 got = __import__(module)

@@ -14,14 +14,24 @@ import tempfile
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GLUE = os.path.join(HERE, "android", "app", "src", "main", "python")
 FIX = os.path.join(HERE, "tests", "fixtures")
 
+# Android's own HEIC decoder, as `Heic.kt` answers. {android} is its version.
 SCRIPT = """
-import os, sys, threading
+import os, sys, threading, types
+class Heic:
+    def can(): return {android} >= 9
+    def size(file): return [400, 200]
+    def pixels(file, wide, tall):
+        half = wide // 2
+        return (bytes([250, 0, 0, 255]) * half
+                + bytes([0, 0, 250, 255]) * (wide - half)) * tall
+sys.modules["java"] = types.SimpleNamespace(jclass=lambda name: Heic)
 sys.path[:0] = [{here!r}, {glue!r}]
 
 # Android's shared storage: no file there takes a time or a permission.
@@ -42,6 +52,8 @@ for line in sys.stdin:
 
 
 class OnThePhone(unittest.TestCase):
+    android = 11
+
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="phone-")
         self.top = os.path.join(self.dir, "storage")
@@ -51,7 +63,7 @@ class OnThePhone(unittest.TestCase):
         self.run = subprocess.Popen(
             [sys.executable, "-W", "ignore", "-c", SCRIPT.format(
                 here=HERE, glue=GLUE, data=os.path.join(self.dir, "data"),
-                top=self.top)],
+                top=self.top, android=self.android)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, cwd=self.dir)
         self.said = json.loads(self.run.stdout.readline())
@@ -124,6 +136,88 @@ class OnThePhone(unittest.TestCase):
         got = read_gps(photo)
         self.assertAlmostEqual(24.5, got.lat, 4)
         self.assertAlmostEqual(39.6, got.lon, 4)
+
+    def picture(self, path):
+        r = urllib.request.Request(self.base + "thumb?size=s&path="
+                                   + urllib.parse.quote(path))
+        r.add_header("Authorization", "Basic "
+                     + base64.b64encode(b"photos:word").decode())
+        with urllib.request.urlopen(r, timeout=20) as f:
+            return f.read()
+
+    def _heic(self):
+        where = os.path.join(self.top, "DCIM", "Camera", "IMG_2.heic")
+        os.makedirs(os.path.dirname(where), exist_ok=True)
+        shutil.copy(os.path.join(FIX, "phone_doha.heic"), where)
+        return where
+
+    def test_a_heic_is_shown_by_androids_own_decoder(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+        import io
+        with Image.open(io.BytesIO(self.picture(self._heic()))) as im:
+            self.assertEqual(2, im.width // im.height)
+            im = im.convert("RGB")
+            left = im.getpixel((5, 5))
+            right = im.getpixel((im.width - 5, 5))
+        self.assertGreater(left[0], 200)
+        self.assertGreater(right[2], 200)
+
+    def test_the_tools_that_look_at_a_picture_read_a_heic(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+        photo = self._heic()
+        out = os.path.join(self.top, "Previews")
+        library = os.path.join(self.top, "DCIM")
+        self.tool("previews", {"library": library, "folder": library,
+                               "previews": out})
+        made = [os.path.join(d, f) for d, _, fs in os.walk(out) for f in fs
+                if f.startswith("IMG_2")]
+        self.assertEqual(1, len(made))
+        with Image.open(made[0]) as im:
+            self.assertEqual((400, 200), im.size)
+            # Its date came along, and nothing that would turn it twice.
+            self.assertEqual("iPhone 15 Pro", im.getexif()[0x0110])
+            self.assertIn(im.getexif().get(0x0112, 1), (1, None))
+        for tool in ("blur", "exposure"):
+            plan = self.tool(tool, {"folder": os.path.dirname(photo)},
+                             apply=False)["plan"]
+            self.assertEqual("", plan["blocked"])
+            self.assertFalse(plan["errors"], tool)
+            self.assertNotIn("could not", json.dumps(plan).lower(), tool)
+
+    def _flow(self, folder, words="holiday", on=True):
+        flow = {"id": "tag", "name": "Tag them", "on": on, "every": 60,
+                "steps": [{"task": "tags", "on": True, "do": "run",
+                           "opts": {"folder": folder, "words": words}}]}
+        return self.ask("flows", {"flows": [flow]})
+
+    def test_a_flow_runs_when_android_wakes_the_app_for_it(self):
+        self.assertEqual({"next": 0, "every": 0}, json.loads(self.tell("flows")))
+        self._flow(self.inbox)
+        due = json.loads(self.tell("flows"))
+        self.assertEqual(60, due["every"])
+        self.assertLess(due["next"], time.time())
+        self.assertEqual({"cut": [], "wrong": []}, json.loads(self.tell("run_flows")))
+        with open(os.path.join(self.inbox, "aeb1.jpg"), "rb") as fh:
+            self.assertIn(b"holiday", fh.read())
+        due = json.loads(self.tell("flows"))
+        self.assertAlmostEqual(time.time() + 3600, due["next"], delta=30)
+
+    def test_a_flow_that_cannot_run_says_which_and_why(self):
+        self._flow(self.inbox, words="")
+        said = json.loads(self.tell("run_flows"))["wrong"]
+        self.assertEqual(1, len(said), said)
+        self.assertIn("Tag them", said[0])
+        self.assertIn("Type some tags", said[0])
+
+    def test_no_flow_no_waking(self):
+        self._flow(self.inbox, on=False)
+        self.assertEqual({"next": 0, "every": 0}, json.loads(self.tell("flows")))
 
     def _taken_by_the_phone(self, name="IMG_1.jpg", at=(24.5, 39.6)):
         """A photo in the phone's own camera folder, with its location in it."""
@@ -218,6 +312,21 @@ class OnThePhone(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as no:
             self.ask("file?path=" + os.path.join(FIX, "aeb1.jpg"))
         self.assertEqual(403, no.exception.code)
+
+
+class OnAnOldPhone(OnThePhone):
+    """Android 8 has no decoder this can use: what was, stays."""
+    android = 8
+
+    def test_a_heic_is_shown_by_androids_own_decoder(self):
+        with self.assertRaises(urllib.error.HTTPError):
+            self.picture(self._heic())
+
+    def test_the_tools_that_look_at_a_picture_read_a_heic(self):
+        photo = self._heic()
+        plan = self.tool("blur", {"folder": os.path.dirname(photo)},
+                         apply=False)["plan"]
+        self.assertEqual("", plan["blocked"])
 
 
 if __name__ == "__main__":
