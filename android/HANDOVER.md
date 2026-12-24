@@ -71,7 +71,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **162 unit tests, 0 failures; lint 0 errors**.
+  **163 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -80,7 +80,7 @@ NAS) and is **not** in this repo.
 - Optional screen tests: `PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest`
   runs `ScreensTest` (Robolectric + Compose UI test against a live server with
   the sample library).
-  22 tests, run and passing on 2026-12-24 against 4.6.1.
+  22 tests, run and passing on 2026-12-24 against 4.7.0.
 - `tools/fixtures.sh <server> <photo path> <library root>` regenerates the
   contract fixtures from a running server holding the **sample** library
   (server: Setup ▸ Sample library ▸ Point Setup at it). Needs a `#recycle`
@@ -123,7 +123,7 @@ NAS) and is **not** in this repo.
 
 ## The server contract
 
-Against server **4.5.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them; 4.1.0 takes
+Against server **4.7.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them; 4.1.0 takes
 photos but cannot say what it still has, so nothing is removed from the phone). Endpoints used: `/api/client`
 (open, the probe), `/api/dashboard`, `/api/timeline`, `/api/albums`,
 `/api/inside`, `/api/choices`, `/api/item`, `/api/photo` (GET and POST:
@@ -164,8 +164,13 @@ servers before 4.4.0. **A copy found this way is not enough to delete by**: `Che
 When it may run by itself (`phone/Hours.kt`, `BackupWorker`): Wi-Fi and charging are WorkManager's constraints, the
 hours are the worker's own, because WorkManager has none. Outside them it arranges one more run for the opening and
 leaves; at the end it stops between two files. Send now waits for none of it. Cut off by the network after a press
-of Send, the rest is arranged under the same conditions. A file cut off in the middle starts over: continuing one
-needs the server to keep the first part, which it does not yet.
+of Send, the rest is arranged under the same conditions.
+
+A file of 16 MB or more goes on where it was cut off, from server 4.7.0 (`held` in `can`; `Backup.deliver`, for
+cards too). `/api/upload/held` with `{into, rel, size, sha256}` answers `held`, the bytes kept, and ends whatever
+connection was still writing them. `/api/upload` with `from=N` then takes the file from that byte; `sha256` is
+always the whole file's. A 409 to a `from` above 0 means the parts do not fit: send it once more with `from=0`.
+Without `from` nothing of a lost upload is kept, as before.
 
 A card (`data/Card.kt`, `phone/Cards.kt`): the phone's record is asked first
 (`Ledger.like`, by name, size and time; what came over FTP is in it as it came, before

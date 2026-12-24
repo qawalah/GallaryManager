@@ -3,6 +3,7 @@ package com.photomanager.client.data
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
 import java.io.File
 import java.security.MessageDigest
 
@@ -223,8 +224,8 @@ object Backup {
     /**
      * The order to send in: oldest first, and the long videos after everything
      * else, the smallest of them first. Android may stop a run after ten
-     * minutes, and a video that needs longer is begun again each time; at the
-     * front it kept every photo behind it on the phone.
+     * minutes, and a video that needs longer takes several runs; at the front
+     * it kept every photo behind it on the phone.
      */
     fun order(files: List<LocalFile>): List<LocalFile> {
         val (large, rest) = files.groupBy { shot(it.file.path).lowercase() }.values
@@ -437,6 +438,42 @@ object Backup {
         return base.trimEnd('/', '\\') + sep + name
     }
 
+    /** Shorter than this is sent again quicker than it is asked about. */
+    const val LONG = 16L * 1024 * 1024
+
+    /**
+     * One file to the server. A long one goes on from what the server kept of
+     * it when it was cut off; the fingerprint is of the whole file either way,
+     * so parts that do not fit are refused there and it goes from the start.
+     */
+    suspend fun deliver(api: Api, into: String, rel: String, modified: Long, size: Long, sha: String, replaces: String,
+                        open: () -> java.io.InputStream, broken: () -> Boolean): kotlinx.serialization.json.JsonObject {
+        val from = if (size < LONG) null else api.uploadHeld(into, rel, size, sha)
+        suspend fun send(at: Long?) = api.upload(into, rel, modified, From(open, size, at ?: 0), sha, replaces, at, broken)
+        return try { send(from) } catch (e: ApiError) {
+            if (e.code == 409 && (from ?: 0) > 0) send(0) else throw e
+        }
+    }
+
+    /** A file from one byte of it to its end. */
+    class From(private val open: () -> java.io.InputStream, private val size: Long, private val at: Long) : okhttp3.RequestBody() {
+        override fun contentType() = "application/octet-stream".toMediaType()
+        override fun contentLength() = size - at
+        override fun writeTo(sink: okio.BufferedSink) {
+            open().use { s ->
+                var skip = at
+                while (skip > 0) {
+                    val n = s.skip(skip)
+                    if (n > 0) skip -= n
+                    else if (s.read() < 0) throw java.io.IOException("it is shorter than it was")
+                    else skip--
+                }
+                val block = ByteArray(1 shl 18)
+                while (true) { val n = s.read(block); if (n < 0) break; sink.write(block, 0, n) }
+            }
+        }
+    }
+
     /**
      * Send what is due, in [order], and only what the server has nowhere yet:
      * it is asked a batch at a time, just before that batch goes. Each file is
@@ -486,7 +523,10 @@ object Backup {
                             val shot = ledger.shotName(place, f.file.path)
                             val rel = before?.rel ?: if (shot == null) f.rel else
                                 shot + f.file.path.removePrefix(shot(f.file.path))
-                            val got = api.upload(into, rel, f, sha, before?.sha.orEmpty())
+                            val got = deliver(api, into, rel, f.modified, f.size, sha, before?.sha.orEmpty(), { f.file.inputStream() }) {
+                                // A file that grew or went while it was read breaks the request the
+                                // same way a lost network does. It is the file that has to wait.
+                                f.file.length() != f.size || f.file.lastModified() != f.modified }
                             if (got.str("sha256") != sha)
                                 throw ApiError("the server did not confirm it")
                             if (got.str("status") == "same") already++ else sent++

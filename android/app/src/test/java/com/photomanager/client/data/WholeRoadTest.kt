@@ -408,4 +408,42 @@ class WholeRoadTest {
         val r = Backup.send(nas.api, into, "nas", scan(), ledger) { if (it.done == 1) nas.close() }
         assertTrue(r.cut && r.offline); assertEquals(1, r.sent)
     }
+
+    /** Cut off at twenty of forty megabytes, the rest is all that goes, and only as long as it fits. */
+    @Test fun aLongVideoGoesOnWhereItStopped() = runBlocking {
+        val bytes = ByteArray(40 shl 20) { (it * 31 + it / 977).toByte() }
+        val f = File(inbox, "CLIP.MP4").apply { writeBytes(bytes) }
+        val sha = Backup.fingerprint(f)
+        fun torn() = object : java.io.FilterInputStream(f.inputStream()) {
+            var left = 20 shl 20
+            override fun read(b: ByteArray, at: Int, n: Int): Int {
+                if (left <= 0) throw java.io.IOException("out of range")
+                return super.read(b, at, minOf(n, left)).also { left -= it }
+            }
+        }
+        nas.link.again()
+        suspend fun held() = nas.api.uploadHeld(into, "CLIP.MP4", f.length(), sha)!!
+        suspend fun cut() = try {
+            Backup.deliver(nas.api, into, "CLIP.MP4", f.lastModified(), f.length(), sha, "", ::torn) { false }
+            error("it was cut off")
+        } catch (e: ApiError) { assertEquals(0, e.code) }
+        cut()
+        val had = held()
+        assertTrue("$had", had in (15L shl 20)..(20L shl 20))
+        assertTrue("nothing to see of it yet", File(into).walkTopDown().none { it.isFile && !it.name.startsWith(".") })
+        var read = 0L
+        val counted = { object : java.io.FilterInputStream(f.inputStream()) {
+            override fun read(b: ByteArray, at: Int, n: Int) = super.read(b, at, n).also { if (it > 0) read += it } } }
+        Backup.deliver(nas.api, into, "CLIP.MP4", f.lastModified(), f.length(), sha, "", counted) { false }
+        assertEquals("only the rest was sent", f.length() - had, read)
+        assertArrayEquals(bytes, File(into, "CLIP.MP4").readBytes())
+        assertEquals(listOf("CLIP.MP4"), this@WholeRoadTest.held())
+
+        // A first part damaged on the server's disk does not end up in a photo library.
+        File(into, "CLIP.MP4").delete(); cut()
+        File(into).listFiles()!!.single { it.name.endsWith(".held.part") }.let { p ->
+            java.io.RandomAccessFile(p, "rw").use { it.seek(5); it.write(0); it.write(1) } }
+        assertEquals(1, send().sent)
+        assertArrayEquals(bytes, File(into, "CLIP.MP4").readBytes())
+    }
 }
