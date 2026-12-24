@@ -168,7 +168,7 @@ class CardTest {
             assertEquals(whole.quick(), stream.quick())
             File(into, "clip.mp4").apply { parentFile!!.mkdirs(); writeBytes(f.readBytes()) }
             val seen = runBlocking { nas.api.uploadKnown(into.path, listOf(Asked("X.MP4", f.length())), fresh = true) }
-            assertEquals("and the server makes the same", setOf(whole.quick()), seen.single().prints)
+            assertEquals("and the server makes the same", setOf(whole.quick()), seen.single().prints.keys)
         }
     }
 

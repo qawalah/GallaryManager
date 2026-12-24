@@ -33,6 +33,11 @@ data class TransferSettings(
     val auto: Boolean = false,
     val wifiOnly: Boolean = true,
     val chargingOnly: Boolean = false,
+    val hours: Hours = Hours(),
+    /** The same three for the camera's inbox. */
+    val inboxWifiOnly: Boolean = true,
+    val inboxChargingOnly: Boolean = false,
+    val inboxHours: Hours = Hours(),
 
     val ftpPort: Int = 2121,
     val ftpUser: String = "camera",
@@ -57,6 +62,10 @@ data class TransferSettings(
     val good: Map<String, Long> = emptyMap(),
 ) {
     val locating get() = Locate.entries.firstOrNull { it.name == locate } ?: if (track) Locate.CAMERA else Locate.NEVER
+    fun wifi(what: What) = if (what == What.INBOX) inboxWifiOnly else wifiOnly
+    fun charging(what: What) = if (what == What.INBOX) inboxChargingOnly else chargingOnly
+    fun hours(what: What) = if (what == What.INBOX) inboxHours else hours
+
     fun automatic(what: What) = when (what) {
         What.PHONE -> auto
         What.INBOX -> sendInbox

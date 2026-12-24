@@ -347,4 +347,103 @@ class WholeRoadTest {
         val away = File(inbox, "no card")
         assertEquals(listOf(away), Backup.missing(listOf(inbox, away)))
     }
+
+    private fun nasFile(rel: String, bytes: ByteArray) =
+        File(nas.top, rel).apply { parentFile!!.mkdirs(); writeBytes(bytes) }
+
+    /** Copied by a computer, renamed and sorted: found by what it is, and not sent. */
+    @Test fun aPhotoTheServerHasSomewhereElseIsNotSent() = runBlocking {
+        nasFile("DCIM/2022/06/2022-06-01_DSC1_a.JPG", RealServer.photo())
+        nasFile("DCIM/_Culled/DSC2.JPG", RealServer.photo(2))
+        File(inbox, "100/DSC1.JPG").apply { parentFile!!.mkdirs(); writeBytes(RealServer.photo()) }
+        File(inbox, "DSC2.JPG").writeBytes(RealServer.photo(2))
+        File(inbox, "DSC3.JPG").writeBytes(RealServer.later())
+        val r = send()
+        assertEquals("only the one it lacks", 1 to 2, r.sent to r.already)
+        assertEquals(listOf("DSC3.JPG"), held())
+        assertTrue(Backup.due(scan(), ledger, "nas").isEmpty())
+        val got = Backup.check(nas.api, into, "nas", scan(), ledger)!!
+        assertEquals("and Check the server's copies agrees", 0, got.missing.size)
+        // The RAW of that shot, arriving later, goes under the name the shot has there.
+        File(inbox, "100/DSC1.RW2").writeText("raw")
+        assertEquals(1, send().sent)
+        assertEquals(listOf("100/2022-06-01_DSC1_a.RW2", "DSC3.JPG"), held())
+    }
+
+    /** Same name, same size, another picture: in doubt it is sent. */
+    @Test fun aLookalikeOnTheServerDoesNotStopAPhoto() {
+        val other = RealServer.photo().also { it[it.size - 5] = (it[it.size - 5] + 1).toByte() }
+        nasFile("DCIM/2022/DSC1.JPG", other)
+        File(inbox, "DSC1.JPG").writeBytes(RealServer.photo())
+        assertEquals(1, send().sent)
+        assertArrayEquals(RealServer.photo(), File(into, "DSC1.JPG").readBytes())
+    }
+
+    /** Its stars are in a sidecar, which would belong to nothing in a folder without the photo. */
+    @Test fun aShotWithASidecarStaysWhole() {
+        nasFile("DCIM/2022/DSC1.JPG", RealServer.photo())
+        File(inbox, "DSC1.JPG").writeBytes(RealServer.photo())
+        File(inbox, "DSC1.xmp").writeText("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>")
+        assertEquals(2, send().sent)
+        assertEquals(listOf("DSC1.JPG", "DSC1.xmp"), held())
+    }
+
+    /** Cut off anywhere, the next run sends the others and nothing twice. */
+    @Test fun aSendingThatWasStoppedGoesOnWhereItWas() = runBlocking {
+        val all = listOf(RealServer.photo(), RealServer.photo(2), RealServer.later())
+        all.forEachIndexed { n, b -> File(inbox, "DSC$n.JPG").writeBytes(b) }
+        nas.link.again()
+        var looks = 0
+        val first = Backup.send(nas.api, into, "nas", scan(), ledger, stopped = { ++looks > 3 })
+        assertEquals("Stopped.", first.stopped); assertTrue(first.sent in 1..2)
+        ledger = Ledger(File(tmp.root, "sent.jsonl"))
+        val second = send()
+        assertEquals(3, first.sent + second.sent); assertEquals(0, second.already)
+        assertEquals(3, held().size)
+    }
+
+    @Test fun aServerThatGoesAwayInTheMiddleIsSaidToHaveBeenCutOff() = runBlocking {
+        File(inbox, "DSC1.JPG").writeBytes(RealServer.photo()); File(inbox, "DSC2.JPG").writeBytes(RealServer.photo(2))
+        nas.link.again()
+        val r = Backup.send(nas.api, into, "nas", scan(), ledger) { if (it.done == 1) nas.close() }
+        assertTrue(r.cut && r.offline); assertEquals(1, r.sent)
+    }
+
+    /** Cut off at twenty of forty megabytes, the rest is all that goes, and only as long as it fits. */
+    @Test fun aLongVideoGoesOnWhereItStopped() = runBlocking {
+        val bytes = ByteArray(40 shl 20) { (it * 31 + it / 977).toByte() }
+        val f = File(inbox, "CLIP.MP4").apply { writeBytes(bytes) }
+        val sha = Backup.fingerprint(f)
+        fun torn() = object : java.io.FilterInputStream(f.inputStream()) {
+            var left = 20 shl 20
+            override fun read(b: ByteArray, at: Int, n: Int): Int {
+                if (left <= 0) throw java.io.IOException("out of range")
+                return super.read(b, at, minOf(n, left)).also { left -= it }
+            }
+        }
+        nas.link.again()
+        suspend fun held() = nas.api.uploadHeld(into, "CLIP.MP4", f.length(), sha)!!
+        suspend fun cut() = try {
+            Backup.deliver(nas.api, into, "CLIP.MP4", f.lastModified(), f.length(), sha, "", ::torn) { false }
+            error("it was cut off")
+        } catch (e: ApiError) { assertEquals(0, e.code) }
+        cut()
+        val had = held()
+        assertTrue("$had", had in (15L shl 20)..(20L shl 20))
+        assertTrue("nothing to see of it yet", File(into).walkTopDown().none { it.isFile && !it.name.startsWith(".") })
+        var read = 0L
+        val counted = { object : java.io.FilterInputStream(f.inputStream()) {
+            override fun read(b: ByteArray, at: Int, n: Int) = super.read(b, at, n).also { if (it > 0) read += it } } }
+        Backup.deliver(nas.api, into, "CLIP.MP4", f.lastModified(), f.length(), sha, "", counted) { false }
+        assertEquals("only the rest was sent", f.length() - had, read)
+        assertArrayEquals(bytes, File(into, "CLIP.MP4").readBytes())
+        assertEquals(listOf("CLIP.MP4"), this@WholeRoadTest.held())
+
+        // A first part damaged on the server's disk does not end up in a photo library.
+        File(into, "CLIP.MP4").delete(); cut()
+        File(into).listFiles()!!.single { it.name.endsWith(".held.part") }.let { p ->
+            java.io.RandomAccessFile(p, "rw").use { it.seek(5); it.write(0); it.write(1) } }
+        assertEquals(1, send().sent)
+        assertArrayEquals(bytes, File(into, "CLIP.MP4").readBytes())
+    }
 }

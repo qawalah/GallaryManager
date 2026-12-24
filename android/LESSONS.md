@@ -72,3 +72,5 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
 - **A screen test that hangs is asked what it waits for, before anything is changed.** It looked like a loop in the app,
   then like a photo fading in. The test's own idle check said: a changed state nobody announced, because Compose's queue
   outlives the main thread Robolectric gives each test (`WorkReady`). (2026-12-24) → DevStore
+- **A check made for one way in belongs on every way in.** Cards asked the whole server what it had; the phone backup and
+  the inbox asked only their own folder, and sent copies of photos sorted elsewhere. (2026-12-24) → DevStore

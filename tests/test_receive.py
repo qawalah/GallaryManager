@@ -4,7 +4,9 @@ import hashlib
 import io
 import json
 import os
+import socket
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -363,6 +365,122 @@ class Uploading(Served):
     def test_a_camera_heif_is_taken(self):
         self.assertEqual("saved", self.send(b"heif", rel="Camera/DSC1.HIF")[1]["status"])
 
+    # ---------------------------------------------- a long file, in parts
+
+    CLIP = bytes(range(256)) * 12288            # three megabytes
+
+    def ask(self, data=None, rel="Camera/V.mp4", **more):
+        data = self.CLIP if data is None else data
+        r = urllib.request.Request(self.base + "api/upload/held", data=json.dumps(
+            {"into": self.into, "rel": rel, "size": len(data),
+             "sha256": sha(data), **more}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(r, timeout=20) as f:
+            return json.load(f)["held"]
+
+    def cut(self, data=None, sent=2_000_000, start=0, close=True):
+        """Send the beginning of it and go."""
+        data = self.CLIP if data is None else data
+        where = urllib.parse.urlparse(self.base)
+        s = socket.create_connection((where.hostname, where.port), timeout=20)
+        q = urllib.parse.urlencode({"into": self.into, "rel": "Camera/V.mp4",
+                                    "sha256": sha(data), "from": start})
+        s.sendall(f"POST /api/upload?{q} HTTP/1.1\r\nHost: {where.netloc}\r\n"
+                  f"Content-Length: {len(data) - start}\r\n\r\n".encode()
+                  + data[start:start + sent])
+        if not close:
+            return s
+        s.shutdown(socket.SHUT_WR)
+        s.recv(4096)                    # it has noticed
+        s.close()
+
+    def rest(self, start, data=None):
+        data = self.CLIP if data is None else data
+        return self.send(data[start:], "Camera/V.mp4", sha256=sha(data),
+                         **{"from": start})
+
+    def test_a_long_file_goes_on_where_it_stopped(self):
+        self.assertEqual(0, self.ask())
+        self.cut()
+        had = self.ask()
+        self.assertGreaterEqual(had, 1024 * 1024)
+        self.cut(start=had, sent=1_100_000)     # and is cut off again
+        more = self.ask()
+        self.assertGreater(more, had)
+        for forgotten in (False, True):
+            if forgotten:                       # the server was restarted
+                self.cut()
+                more = self.ask()
+                receive._READ.clear()
+            code, got = self.rest(more)
+            self.assertEqual((200, "saved", sha(self.CLIP), len(self.CLIP)),
+                             (code, got["status"], got["sha256"], got["size"]))
+            self.assertEqual(self.CLIP, self.held("Camera/V.mp4"))
+            self.assertEqual(["Camera/V.mp4"], self.files())
+            os.remove(got["path"])
+        self.assertEqual(0, self.ask())
+
+    def test_all_of_it_came_but_the_answer_did_not(self):
+        self.cut()
+        part = receive._part_of(os.path.join(self.into, "Camera", "V.mp4"),
+                                sha(self.CLIP))
+        with open(part, "wb") as fh:
+            fh.write(self.CLIP)
+        self.assertEqual(len(self.CLIP), self.ask())
+        self.assertEqual("saved", self.rest(len(self.CLIP))[1]["status"])
+        self.assertEqual(self.CLIP, self.held("Camera/V.mp4"))
+
+    def test_a_part_that_does_not_fit_is_thrown_away(self):
+        self.cut()
+        had = self.ask()
+        part = receive._part_of(os.path.join(self.into, "Camera", "V.mp4"),
+                                sha(self.CLIP))
+        with open(part, "r+b") as fh:
+            fh.write(b"damaged")
+        self.assertEqual(had, self.ask())
+        self.assertEqual(409, self.rest(had)[0])
+        self.assertEqual([], self.files())
+        self.assertEqual("saved", self.rest(0)[1]["status"])
+
+    def test_a_part_that_is_gone_is_not_guessed_at(self):
+        self.assertEqual(409, self.rest(1000)[0])
+        self.assertEqual([], self.files())
+
+    def test_a_connection_nobody_closed_does_not_hold_it_up(self):
+        """The phone is back a minute before this side notices it had gone."""
+        old = self.cut(close=False)
+        self.addCleanup(old.close)
+        for _try in range(100):
+            if receive._PARTS and next(iter(receive._PARTS.values())).at:
+                break
+            time.sleep(0.05)
+        had = self.ask()
+        self.assertGreater(had, 0)
+        self.assertEqual("saved", self.rest(had)[1]["status"])
+        old.sendall(self.CLIP[2_000_000:])      # and the old one wakes up
+        old.recv(4096)
+        self.assertEqual(self.CLIP, self.held("Camera/V.mp4"))
+        self.assertEqual(["Camera/V.mp4"], self.files())
+
+    def test_a_first_part_waits_two_weeks_and_no_longer(self):
+        self.send(A)
+        old, new = (os.path.join(self.into, "Camera", "." + c * 32 + ".held.part")
+                    for c in "ab")
+        for path, days in ((old, 15), (new, 3)):
+            open(path, "wb").close()
+            when = time.time() - days * 86400
+            os.utime(path, (when, when))
+        self.send(B)
+        self.assertFalse(os.path.exists(old))
+        self.assertTrue(os.path.exists(new))
+
+    def test_parts_are_asked_about_only_where_photos_may_go(self):
+        self.assertEqual(0, self.ask(rel="../../x.mp4"))
+        self.assertEqual(0, self.ask(sha256="../../../etc/passwd"))
+        self.assertEqual(409, self.send(A, sha256="x", **{"from": 0})[0])
+        with self.assertRaises(urllib.error.HTTPError):
+            self.ask(into=os.path.dirname(self.lib) + "-other")
+
     # ---------------------------------------------- is it still here?
 
     def still(self, *files, into=None):
@@ -451,7 +569,7 @@ class Uploading(Served):
         self.assertEqual(403, e.exception.code)
 
     def test_a_client_is_told_this_server_takes_uploads(self):
-        self.assertLessEqual({"upload", "still"}, set(self.get("api/client")["can"]))
+        self.assertLessEqual({"upload", "still", "held"}, set(self.get("api/client")["can"]))
 
 
 if __name__ == "__main__":

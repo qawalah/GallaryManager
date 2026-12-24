@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
@@ -128,6 +129,11 @@ class PicturesTest {
         }
         vm.go(Mode.TRANSFER); shot("16-transfer"); vm.go(Where.TIMELINE); shot("16-timeline")
         vm.go(Where.CAMERA); shot("17-camera"); vm.go(Where.CARD); shot("17-card"); vm.go(Where.BACKUP); shot("18-backup")
+        val was = vm.transfer.settings.value
+        vm.transfer.change { it.copy(auto = true, hours = com.photomanager.client.phone.Hours(true)) }
+        until(20_000) { vm.transfer.settings.value.hours.on }
+        ui.waitForIdle(); ui.onNodeWithText("Send now does not wait for these.").performScrollTo(); shot("18-backup-hours")
+        vm.transfer.change { was }
         vm.go(Where.SERVERS); shot("19-servers")
         vm.go(Where.SETTINGS); until(20_000) { vm.tools.list.value.settings.isNotEmpty() }; shot("19-settings")
         ui.onNodeWithTag("settings").performScrollToIndex(4); shot("19-settings-library")

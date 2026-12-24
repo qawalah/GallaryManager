@@ -47,6 +47,7 @@ import com.photomanager.client.ToolsState
 import com.photomanager.client.Where
 import com.photomanager.client.data.Api
 import com.photomanager.client.phone.Blurry
+import com.photomanager.client.phone.Hours
 import com.photomanager.client.phone.Locate
 import com.photomanager.client.phone.PhoneService
 import com.photomanager.client.phone.Storage
@@ -307,9 +308,11 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             Pick("Blurry photos", set.onBlurry.words, Blurry.entries.map { it.words to it }) { v ->
                 t.change { it.copy(blurry = v.name) }
             }
-            OnOff("Send to the server", set.sendInbox, "On Wi-Fi, once the camera has been quiet for a moment.") { v ->
+            OnOff("Send to the server", set.sendInbox, "Once the camera has been quiet for a moment, and every hour after.") { v ->
                 t.change { it.copy(sendInbox = v) }
             }
+            if (set.sendInbox) Conditions(set, What.INBOX, { v -> t.change { it.copy(inboxWifiOnly = v) } },
+                { v -> t.change { it.copy(inboxChargingOnly = v) } }) { v -> t.change { it.copy(inboxHours = v) } }
         }
         Gap()
     }
@@ -601,6 +604,24 @@ private fun Destination(model: AppViewModel, set: TransferSettings, what: What) 
     }
 }
 
+/** When something may be sent by itself. A press of Send waits for none of it. */
+@Composable
+private fun Conditions(set: TransferSettings, what: What, wifi: (Boolean) -> Unit, charging: (Boolean) -> Unit, hours: (Hours) -> Unit) {
+    val h = set.hours(what)
+    OnOff("Only on Wi-Fi", set.wifi(what), set = wifi)
+    OnOff("Only while charging", set.charging(what), set = charging)
+    OnOff("Only during certain hours", h.on) { hours(h.copy(on = it)) }
+    if (h.on) {
+        val every = (0..23).map { Hours.clock(it) to it }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Pick("From", Hours.clock(h.from), every, Modifier.weight(1f)) { hours(h.copy(from = it)) }
+            Pick("Until", Hours.clock(h.until), every, Modifier.weight(1f)) { hours(h.copy(until = it)) }
+        }
+        if (h.from == h.until) Line("The same hour twice means all day.")
+    }
+    Line("Send now does not wait for these.")
+}
+
 @Composable
 fun BackupScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val t = model.transfer
@@ -626,7 +647,7 @@ fun BackupScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             if (c != null && c.away.isNotEmpty())
                 Trouble("Not readable now, so not backed up: ${c.away.joinToString(", ")}")
             Destination(model, set, What.PHONE)
-            Line("Each copy is checked as it arrives. Nothing is removed from this phone. " +
+            Line("What the server has already, in any folder, is not sent again. Each copy is checked as it arrives. Nothing is removed from this phone. " +
                  "A photo you change here later updates its own copy.")
         }
         Section("From these folders") {
@@ -644,10 +665,8 @@ fun BackupScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         Section("By itself") {
             OnOff("Back up every hour", set.auto) { v -> t.change { it.copy(auto = v) } }
             // Nothing to decide about something that is off.
-            if (set.auto) {
-                OnOff("Only on Wi-Fi", set.wifiOnly) { v -> t.change { it.copy(wifiOnly = v) } }
-                OnOff("Only while charging", set.chargingOnly) { v -> t.change { it.copy(chargingOnly = v) } }
-            }
+            if (set.auto) Conditions(set, What.PHONE, { v -> t.change { it.copy(wifiOnly = v) } },
+                { v -> t.change { it.copy(chargingOnly = v) } }) { v -> t.change { it.copy(hours = v) } }
         }
         Gap()
     }

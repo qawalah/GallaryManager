@@ -234,7 +234,7 @@ class PhoneService : Service() {
         }
         doing("")
         Storage.announce(this, new.filter { it.isFile && Backup.isShot(it.name) })
-        if (set.sendInbox) BackupWorker.now(this, What.INBOX, byHand = false)
+        if (set.sendInbox) BackupWorker.now(this, What.INBOX, byHand = false, set = set)
     }
 
     /** Another folder from here on, with the camera still connected. */
