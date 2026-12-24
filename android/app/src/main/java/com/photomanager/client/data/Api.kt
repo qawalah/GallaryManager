@@ -281,6 +281,26 @@ class Api(
     suspend fun makeFolder(into: String, name: String): JsonObject =
         postJson("/api/files", """{"do":"mkdir","into":${q(into)},"name":${q(name)}}""")
 
+    /** Copy or move files. It answers with an id to ask [carried] about. */
+    suspend fun carry(paths: List<String>, into: String, move: Boolean): JsonObject =
+        postJson("/api/files", """{"do":"${if (move) "move" else "copy"}","into":${q(into)},"paths":${these(paths)}}""", patient)
+
+    suspend fun carried(id: String): JsonObject = getJson("/api/files/progress", "id" to id)
+    suspend fun carryStop(id: String): JsonObject = postJson("/api/files", """{"do":"cancel","id":${q(id)}}""")
+    suspend fun renameFile(path: String, name: String): JsonObject =
+        postJson("/api/files", """{"do":"rename","path":${q(path)},"name":${q(name)}}""", patient)
+    suspend fun deleteFiles(paths: List<String>): JsonObject =
+        postJson("/api/files", """{"do":"delete","paths":${these(paths)}}""", patient)
+    suspend fun undoFiles(moves: List<Pair<String, String>>): JsonObject = postJson("/api/files",
+        """{"do":"undo","moves":[${moves.joinToString(",") { "[${q(it.first)},${q(it.second)}]" }}]}""", patient)
+
+    private fun these(paths: List<String>) = paths.joinToString(",", "[", "]") { q(it) }
+
+    /** For the editors (data/Editors.kt), which build their own questions. */
+    suspend fun get(path: String, query: List<Pair<String, String?>>): JsonObject = getJson(path, *query.toTypedArray())
+    suspend fun post(path: String, body: JsonObject, slow: Boolean = false): JsonObject =
+        postJson(path, body.toString(), if (slow) patient else client)
+
     /**
      * Into the server's own page: its address, and the cookie it gives a
      * browser that signs in. The password itself never reaches the browser.

@@ -32,7 +32,10 @@ from core.photo import is_picture, kind, read_gps
 from core.places import coordinates_of
 from core.store import store_path
 
-ORPHAN_PAD_MINUTES = 60
+# How far around the photos the record is read. Further than any match may be:
+# a camera set to another time zone is hours off, and the only way to say so is
+# to have seen the positions it missed.
+LOOK_AROUND_MINUTES = 26 * 60
 
 
 # "The photographs" means the folder named below when there is one, and
@@ -57,7 +60,7 @@ def _references(opts, since, until, notes):
     store = store_path("timeline.tsv")
     info = timeline.store_info(store) if want_timeline else None
     if info is not None and info.ok and info.count:
-        pad = dt.timedelta(minutes=max(ORPHAN_PAD_MINUTES, int(opts["max_gap"]) * 2))
+        pad = dt.timedelta(minutes=max(LOOK_AROUND_MINUTES, int(opts["max_gap"]) * 2))
         fixes = timeline.read_store(store, since - pad if since else None,
                                     until + pad if until else None)
         line = geo.Index(fixes)
@@ -81,7 +84,7 @@ def _references(opts, since, until, notes):
         built = store_path("timeline-photos.tsv")
         made = timeline.store_info(built)
         if made.ok and made.count:
-            pad = dt.timedelta(minutes=max(ORPHAN_PAD_MINUTES,
+            pad = dt.timedelta(minutes=max(LOOK_AROUND_MINUTES,
                                            int(opts["max_gap"]) * 2))
             fixes = timeline.read_store(built, since - pad if since else None,
                                         until + pad if until else None)
@@ -112,6 +115,23 @@ UNDO = ("Strip location takes the location out again. Turn on Keep originals "
         "to keep an untouched copy as well.")
 UNDO_KEPT = (f"Each photo is copied into {NO_LOCATION} first, so putting those "
              f"back is the undo.")
+
+
+def _away(minutes: float) -> str:
+    """How far off in time, in the largest unit that says it."""
+    if minutes < 120:
+        return f"{minutes:.0f} minutes"
+    if minutes < 48 * 60:
+        return f"{int(minutes // 60)} h {int(minutes % 60)} min"
+    return f"{minutes / 1440:.0f} days"
+
+
+def _closest(when, *indexes) -> float | None:
+    """Minutes from this moment to the nearest position there is, any distance."""
+    got = [abs((f.local - when).total_seconds()) / 60
+           for index in indexes if index is not None
+           for f in index.around(when) if f]
+    return min(got, default=None)
 
 
 def plan(opts) -> Plan:
@@ -179,6 +199,7 @@ def plan(opts) -> Plan:
     gap = int(opts["max_gap"])
     interpolate = not opts["no_interpolate"]
     too_far = rough = 0
+    closest = None
     by_source: dict[str, int] = {}
 
     for path, g in seen:
@@ -193,6 +214,9 @@ def plan(opts) -> Plan:
             came_from = second_name
         if not hit.ok:
             too_far += 1
+            off = _closest(when, main, fallback)
+            if off is not None and (closest is None or off < closest):
+                closest = off
             p.skipped.append((path,
                               f"{hit.why} of {when:%Y-%m-%d %H:%M}"))
             continue
@@ -230,6 +254,17 @@ def plan(opts) -> Plan:
     if by_source:
         p.notes.append("where the positions came from: "
                        + ", ".join(f"{k} x{v}" for k, v in sorted(by_source.items())))
+    if too_far and not p.rows:
+        # "Nothing to do" with every photo listed under it says that it failed
+        # and not why, and a camera left on home time is the usual why.
+        if closest is None:
+            p.notes.append("There is no position within a day of these photos.")
+        else:
+            p.notes.append(f"The closest position is {_away(closest)} from any of "
+                           f"these photos.")
+            if gap < closest <= 14 * 60 + gap:
+                p.notes.append("A camera clock set to another time zone looks like "
+                               "this. Set Clock fast by, or run Fix the clock first.")
     if rough:
         p.notes.append(f"{rough} are approximate - the nearest fix was more than "
                        f"{geo.ROUGH_AFTER_MINUTES} minutes away, or the two fixes "

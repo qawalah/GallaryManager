@@ -174,14 +174,15 @@ private fun ToolRunScreen(model: AppViewModel, r: ToolRun, modifier: Modifier) {
             SignKey(Ico.Back, "Back", tint = ink) { model.toolBack() }
             Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
                 Text(r.tool.title, style = MaterialTheme.typography.headlineSmall, color = ink)
-                Text("On ${r.on}", style = MaterialTheme.typography.bodySmall, color = ink, modifier = Modifier.padding(top = 2.dp))
+                Text(if (r.local) "On this phone's own photos" else "On the server ${r.on}", style = MaterialTheme.typography.bodySmall, color = ink, modifier = Modifier.padding(top = 2.dp))
             }
             Art(if (f?.tone == "paper") Thing.DIAL else thingFor(f?.label.orEmpty()), Modifier.padding(vertical = 8.dp).size(56.dp), boxPaint(f?.tone.orEmpty()))
         }
-        if (!r.tool.settings) Steps(r.step)
+        val editor = r.tool.editor in setOf("bands", "cameras", "rename", "flows")
+        if (!r.tool.settings && !(editor && r.step == Step.SET_UP)) Steps(r.step)
         if (r.error.isNotBlank()) Trouble(r.error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         when (r.step) {
-            Step.SET_UP -> Form(model, r, Modifier.weight(1f))
+            Step.SET_UP -> if (editor) Editor(model, r, Modifier.weight(1f)) else Form(model, r, Modifier.weight(1f))
             Step.LOOKING, Step.APPLYING -> Column(Modifier.padding(16.dp),
                                                   verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (r.step == Step.LOOKING) "Making the list. Nothing is changed yet."
@@ -209,7 +210,7 @@ private fun Form(model: AppViewModel, r: ToolRun, modifier: Modifier) {
     LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             if (r.tool.summary.isNotBlank()) Text(r.tool.summary, style = MaterialTheme.typography.bodyMedium)
-            WordKey(onClick = { model.fullPage(r.tool.name) }) { Text("Open on the server's page") }
+            WordKey(onClick = { model.fullPage(r.tool.name) }) { Text(fullPageOf(r)) }
         }
         // Keyed by the tool: one form's open groups are not the next one's.
         items(r.tool.groups, key = { r.tool.name + "/" + it.name }) { g ->
@@ -241,7 +242,7 @@ private fun Form(model: AppViewModel, r: ToolRun, modifier: Modifier) {
 
 /** The boxes of one group. Two that are the ends of one range are drawn as that range. */
 @Composable
-private fun Fields(model: AppViewModel, shown: List<ToolOption>, values: Map<String, String>) {
+internal fun Fields(model: AppViewModel, shown: List<ToolOption>, values: Map<String, String>) {
     val ends = shown.filter { it.to.isNotBlank() }.map { it.to }.toSet()
     shown.forEach { o ->
         val end = shown.firstOrNull { it.name == o.to }
@@ -357,6 +358,11 @@ private fun PlanList(model: AppViewModel, r: ToolRun, p: PlanView, modifier: Mod
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (p.blocked.isNotBlank()) Trouble(p.blocked)
+                // Nothing known about where the phone was is no dead end: it can start now, or be told.
+                if (r.local && r.tool.name == "geotag" && (p.blocked.isNotBlank() || nothing)) {
+                    SideKey(onClick = { model.tools.open("pin", mapOf("folder" to r.values["folder"].orEmpty()), from = r.from) }) { Text("Put them all in one place") }
+                    SideKey(onClick = { model.go(Where.TIMELINE) }) { Text("See where this phone was") }
+                }
                 else if (p.writes) {
                     Text(if (nothing) "Nothing to do." else p.headline, style = MaterialTheme.typography.headlineSmall)
                     if (!nothing) {
@@ -370,14 +376,22 @@ private fun PlanList(model: AppViewModel, r: ToolRun, p: PlanView, modifier: Mod
                 p.notes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 p.errors.forEach { Trouble(it) }
                 if (p.moreOnPage) WordKey(onClick = { model.fullPage(r.tool.name) }) {
-                    Text("See the charts on the server's page")
+                    Text(if (r.local) "See the rest on the full page" else "See the rest on the full page of ${r.on}")
                 }
             }
         }
         items(p.rows.take(many)) { row ->
             Column(Modifier.fillMaxWidth()) {
-                Text(row.name, style = MaterialTheme.typography.titleSmall)
-                if (row.detail.isNotBlank()) Line(row.detail)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Which photo it is, seen: DSC_4711 says nothing on a phone.
+                    if (com.photomanager.client.data.Backup.isShot(com.photomanager.client.data.Words.leafOf(row.source))) {
+                        Thumb(model, row.source, "s", Modifier.size(56.dp).clip(MaterialTheme.shapes.small)); Gap(12.dp)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(row.name, style = MaterialTheme.typography.titleSmall)
+                        if (row.detail.isNotBlank()) Line(row.detail)
+                    }
+                }
                 row.act?.let { a ->
                     WordKey(onClick = { model.tools.open(a.task, mapOf(a.option to a.value), look = true) }) { Text(a.label) }
                 }

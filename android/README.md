@@ -1,10 +1,10 @@
-# Gallery Manager: Android app 3.3.0
+# Gallery Manager: Android app 3.4.0
 
 Photo Manager on a phone: on the photos of a server (release 2.0.0 or later;
 4.1.0 or later to send photos to it, 4.2.0 to remove sent ones, 4.4.0 to recognize what is on a card) or on the phone's own.
 
-    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-3.3.0-debug.apk
-    ./gradlew testDebugUnitTest    → 109 JVM tests (needs python3)
+    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-3.4.0-debug.apk
+    ./gradlew testDebugUnitTest    → 148 JVM tests (needs python3)
     ./gradlew lintDebug
 
 ## What it does
@@ -13,15 +13,19 @@ Three modes, one seat each on the bottom bar (down the side on a tablet). The
 look is "the light table": `DESIGN.md`.
 
 **Tools** — everything the library can do, as forms: set up, check the list,
-apply, what happened.
+apply, what happened. On **This phone** they run on the phone itself. The tools
+that are an editor (flows, chart bands, camera names, renaming) have screens of
+their own; the library's full page is one key away.
 
 **Transfer** — *Camera*: the phone becomes an FTP server. Put the camera on the
 phone's hotspot or the same Wi-Fi, enter the address, port, user and password
-the page shows (plain FTP), and photos land in `DCIM/Inbox`. From there: rate
+the page shows (plain FTP), and photos land in `DCIM/Inbox`, each shoot in a
+folder of its own (`2026-12-23 14.05 Name`). From there: rate
 them, add locations (from where the phone was, or one place for all), find the
 blurry ones, and send them to a server. Each step can also run by itself as
 photos arrive. *Phone backup*: chosen folders to a server, now or every hour.
-Every copy is checked after it lands.
+Every copy is checked after it lands. *Timeline*: where this phone was, a day at a
+time, from the locations in its own photos and the positions it wrote down.
 
 **View** — the photos of the library chosen at the top, a server or **This
 phone**, on these tabs:
@@ -29,7 +33,8 @@ phone**, on these tabs:
 **Home, Photos, Albums, Folders** — the library as the server's index sees it
 (`/api/dashboard`, `/api/timeline`, `/api/albums`, `/api/inside`), with a
 filter sheet whose every choice comes from what the library holds
-(`/api/choices`). **Search** and **Files** (the raw explorer) are tabs beside
+(`/api/choices`). **Search** and **Files** (the raw explorer: press and hold to
+pick, then copy, move, rename or delete) are tabs beside
 them, **Runs** is under Tools and **Servers** in the menu at the top.
 
 **Rating with a thumb.** In the viewer, drag up to rate (further = more stars,
@@ -56,6 +61,7 @@ Choices are drop-downs throughout — no chips, pills or segmented controls.
 - `PasswordGateTest` — two loopback servers, one claiming to be somebody
   else; every header each one received is checked.
 - `FtpServerTest` — the camera's side of FTP, over real sockets.
+- `EditorsTest` — what the native editors and Files ask, asked of the real server.
 - `WholeRoadTest` — camera inbox → geotag → verified upload, between two real
   copies of the Python server.
 - `CardTest` — a camera's card against a real server: formatted, pulled out,

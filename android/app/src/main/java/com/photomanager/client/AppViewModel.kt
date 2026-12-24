@@ -55,6 +55,7 @@ enum class Where(val mode: Mode?) {
     SEARCH(Mode.VIEW), FILES(Mode.VIEW),
     TOOLS(Mode.TOOLS), RUNS(Mode.TOOLS), PAGE(Mode.TOOLS),
     TRANSFER(Mode.TRANSFER), CAMERA(Mode.TRANSFER), CARD(Mode.TRANSFER), BACKUP(Mode.TRANSFER),
+    TIMELINE(Mode.TRANSFER),
     SETTINGS(null), SERVERS(null),
 }
 
@@ -247,7 +248,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var netJob: kotlinx.coroutines.Job? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
 
-    val tools = ToolsState(app, viewModelScope, { api() }, { _server.value }, { say(it) }) { stale() }
+    val tools = ToolsState(app, viewModelScope, { api() }, { _server.value }, { say(it) }, { stale() }) { tool ->
+        // Geotag on this phone goes by where the phone was, whichever way it was opened.
+        if (_server.value?.local == true && tool in setOf("geotag", "timeline")) PhoneLibrary.scanPlaces(app)
+    }
+    val files = FilesState(viewModelScope, { api() }, { words, undo -> say(words, undo) }) {
+        if (_folder.value.path.isNotEmpty()) openFolder(_folder.value.path)
+        stale()
+    }
     val transfer = TransferState(app, viewModelScope, { say(it) }) { if (_server.value?.local == true) stale() }
     /** The page each mode was left on, so its seat goes back there. */
     private val left = HashMap<Mode, Where>()
@@ -321,11 +329,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Show the phone's inbox in Folders. */
-    fun seeInbox() = viewModelScope.launch {
+    fun seeInbox(at: String = Storage.inbox.path) = viewModelScope.launch {
         val s = PhoneLibrary.start(getApplication()) ?: run { openPhone(); return@launch }
         servers.rememberPhone(s, andShow = true)
         _server.first { it?.url == s.url }
-        openInside(Storage.inbox.path)
+        openInside(at)
         go(Where.FOLDERS)
     }
 
@@ -343,8 +351,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = PhoneLibrary.start(getApplication()) ?: run { openPhone(); return@launch }
         servers.rememberPhone(s, andShow = true)
         _server.first { it?.url == s.url }
-        if (tool == "geotag") PhoneLibrary.takePositions(getApplication(), PhoneService.days(
-            Storage.inbox.walkTopDown().filter { it.isFile }.toList()))
         tools.open(tool, mapOf("folder" to Storage.inbox.path) + filled, look = true, from = Where.CAMERA).join()
         go(Where.TOOLS)
     }
@@ -390,9 +396,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }, back = true)
     }
 
-    /** Some tools are an editor of their own, which only the server's page can draw. */
+    /**
+     * Every tool is drawn here, the editors too (`ui/Editors.kt`). The library's
+     * own page is for an editor this app does not know yet, and one key away
+     * from every tool besides.
+     */
     fun openTool(t: com.photomanager.client.data.Tool) {
-        if (t.editor.isNotBlank()) { fullPage(t.name); return }
+        if (t.editor == "files") { go(Where.FILES); return }
+        if (t.editor.isNotBlank() && t.editor !in com.photomanager.client.data.Editors.here) { fullPage(t.name); return }
         val from = if (_where.value == Where.SETTINGS) Where.SETTINGS else Where.TOOLS
         viewModelScope.launch { tools.open(t.name, from = from).join(); if (from != Where.TOOLS) go(Where.TOOLS) }
     }
@@ -455,7 +466,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A different server: look for it, learn what it is, then open the library. */
     private fun arrive(s: Server) = viewModelScope.launch {
         _home.value = Home(); _grid.value = Grid(); _albums.value = emptyList()
-        _inside.value = FolderView(); _folder.value = Folder(); _choices.value = emptyMap()
+        _inside.value = FolderView(); _folder.value = Folder(); files.clear(); _choices.value = emptyMap()
         _marks.value = emptyMap(); _selected.value = emptySet(); _viewer.value = null
         _quick.value = emptyList(); _fresh.value = emptyList()
         tools.forget()
@@ -1142,6 +1153,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } finally {
             _busy.value = false
         }
+    }
+
+    /** The photos this phone took on one day, from the Timeline. */
+    fun photosOf(day: String) = viewModelScope.launch {
+        val s = PhoneLibrary.start(getApplication()) ?: run { openPhone(); return@launch }
+        servers.rememberPhone(s, andShow = true)
+        _server.first { it?.url == s.url }
+        go(Where.SEARCH); search(mapOf("since" to day, "until" to day))
     }
 
     suspend fun valuesFor(dim: String): List<Pair<String, Int>> =

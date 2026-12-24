@@ -53,6 +53,8 @@ import com.photomanager.client.phone.Storage
 import com.photomanager.client.phone.TransferSettings
 import com.photomanager.client.phone.What
 import com.photomanager.client.phone.Whereabouts
+import com.photomanager.client.data.Every
+import com.photomanager.client.data.Loads
 
 private fun size(bytes: Long): String = when {
     bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1e9)
@@ -90,6 +92,17 @@ fun TransferScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             if (sending.what == What.PHONE) "Sending ${sending.progress.done} of ${sending.progress.total}"
             else "Copy this phone's photos and videos to a server",
             counts[What.PHONE], "on this phone", { Art(Thing.PHONE, it) }) { model.go(Where.BACKUP) }
+        val found by model.transfer.timeline.collectAsStateWithLifecycle()
+        Panel(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { model.go(Where.TIMELINE) }) {
+            Row(Modifier.padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Timeline", style = MaterialTheme.typography.headlineSmall)
+                    Line(found?.takeIf { it.total > 0 }?.let { "${it.total} days, from this phone's photos and positions" }
+                         ?: "Where this phone was, from its own photos", Modifier.padding(top = 4.dp))
+                }
+                Icon(Ico.Forward, null)
+            }
+        }
         if (binned > 0) Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Art(Thing.CANISTER, Modifier.size(52.dp))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -186,6 +199,10 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val set by t.settings.collectAsStateWithLifecycle()
     val r by t.receiving.collectAsStateWithLifecycle()
     val counts by t.counts.collectAsStateWithLifecycle()
+    val loads by t.loads.collectAsStateWithLifecycle()
+    var chosen by rememberSaveable { mutableStateOf("") }
+    val load = loads.firstOrNull { it.path == chosen }
+    val at = load?.path ?: Storage.inbox.path
     var pinning by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
 
@@ -213,7 +230,10 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                     Text("${r.count}", style = MaterialTheme.typography.displayLarge)
                     Line("received" + if (r.last.isNotBlank()) ", last ${r.last}" else "", Modifier.padding(start = 10.dp, bottom = 10.dp))
                 }
+                if (r.load.isNotBlank()) Line("Into the folder ${r.load}")
+                if (r.again > 0) Line("${r.again} were sent again and are here already")
                 if (set.locating != Locate.NEVER && Whereabouts.allowed(context)) Line("Positions written down: ${r.positions}")
+                if (r.placed.isNotBlank()) Line(r.placed)
             } else Line("Put the camera on this phone's hotspot or on the same Wi-Fi, " +
                         "and enter these in its FTP settings.")
             if (r.on && r.addresses.isEmpty())
@@ -225,22 +245,45 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             Pair2("Password", set.ftpPassword)
             Line("Plain FTP, not FTPS or SFTP.")
             if (r.error.isNotBlank()) Trouble(r.error)
-            if (r.on) SideKey(onClick = { PhoneService.stop(context) }) { Text("Stop receiving") }
-            else MainKey(onClick = open) { Text("Start receiving") }
+            var called by remember { mutableStateOf("") }
+            var naming by remember { mutableStateOf(false) }
+            if (r.on) {
+                SideKey(onClick = { called = ""; naming = true }) { Text("Start a new folder") }
+                SideKey(onClick = { PhoneService.stop(context) }) { Text("Stop receiving") }
+            } else {
+                Pick("Folders in the inbox", set.every.words, Every.entries.map { it.words to it }) { v -> t.change { it.copy(loads = v.name) } }
+                if (set.every != Every.NONE) {
+                    TextBox(called, { called = it }, Modifier.fillMaxWidth(), label = { Text("Name of this shoot, if you like") }, singleLine = true)
+                    Line("Photos go into ${Loads.folder(Storage.inbox, set.every, called).name}")
+                }
+                MainKey(onClick = {
+                    // Kept first and read by the service, which starts a moment later.
+                    t.startNamed(called) { open() }
+                }) { Text("Start receiving") }
+            }
+            if (naming) AlertDialog(onDismissRequest = { naming = false }, title = { Text("A new folder from here") },
+                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextBox(called, { called = it }, label = { Text("Name, if you like") }, singleLine = true)
+                    Line("The camera stays connected. Photos it sends from now on go into the new folder.")
+                } },
+                confirmButton = { TextButton(onClick = { naming = false; t.nextLoad(called) }) { Text("Start it") } },
+                dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } })
             if (!r.on) FtpLogin(set) { how -> t.change(how) }
         }
 
         Section("Inbox") {
             Line(waiting(inbox, "in the inbox").ifBlank { "Nothing in the inbox yet." })
             if (inbox.shots > 0) {
-                SideKey(onClick = { model.seeInbox() }) { Text("See and rate them") }
-                SideKey(onClick = { model.onInbox("geotag", mapOf(
-                    // This phone's track first, then its own photos of the same hour.
-                    "phone" to Storage.camera.path.takeIf { Storage.camera.isDirectory }.orEmpty())) }) {
-                    Text("Add locations")
+                if (loads.size > 1) {
+                    fun words(l: com.photomanager.client.data.Load) = "${l.name}, ${l.shots}"
+                    Pick("Work on", load?.let(::words) ?: "All ${loads.size} folders",
+                         listOf("All ${loads.size} folders" to "") + loads.map { words(it) to it.path }, Modifier.fillMaxWidth()) { chosen = it }
+                    if (load != null) Line(if (load.waiting == 0) "All of it is sent" else "${load.waiting} of ${load.shots} not sent")
                 }
+                SideKey(onClick = { model.seeInbox(at) }) { Text("See and rate them") }
+                SideKey(onClick = { model.onInbox("geotag", mapOf("folder" to at)) }) { Text("Add locations") }
                 SideKey(onClick = { pinning = true }) { Text("Put them all in one place") }
-                SideKey(onClick = { model.onInbox("blur", emptyMap()) }) { Text("Find blurry photos") }
+                SideKey(onClick = { model.onInbox("blur", mapOf("folder" to at)) }) { Text("Find blurry photos") }
             }
         }
 
@@ -283,7 +326,7 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 }
             },
             confirmButton = { TextButton(enabled = place.isNotBlank(), onClick = {
-                pinning = false; model.onInbox("pin", mapOf("link" to place)) }) { Text("Check the list") } },
+                pinning = false; model.onInbox("pin", mapOf("link" to place, "folder" to at)) }) { Text("Check the list") } },
             dismissButton = { TextButton(onClick = { pinning = false }) { Text("Cancel") } })
     }
     if (clearing) Sure("Remove ${inbox.sent} sent photos?",
@@ -452,6 +495,7 @@ private fun Locations(model: AppViewModel, set: TransferSettings) {
             t.change { it.copy(insert = v) } }
         Line(if (kept.first == 0) "None written down yet." else "${"%,d".format(kept.first)} kept on this phone, since ${kept.second}. " +
              "Only the days of the photos you send go to the server with them.")
+        SideKey(onClick = { model.go(Where.TIMELINE) }) { Text("See the Timeline") }
         if (kept.first > 0) WordKey(onClick = { forgetting = true }) { Text("Forget them") }
     }
     if (forgetting) Sure("Forget where this phone was?", "${"%,d".format(kept.first)} positions are removed from this phone. Photos keep the locations they have.",

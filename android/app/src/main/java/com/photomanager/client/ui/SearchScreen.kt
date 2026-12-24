@@ -44,6 +44,9 @@ import com.photomanager.client.Source
 import com.photomanager.client.data.Ranges
 import com.photomanager.client.data.Words
 
+/** How many items the form is, before what was found. */
+private const val FORM = 5
+
 /**
  * Find photographs by what they are, not by what they are called.
  *
@@ -65,8 +68,12 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     var ends by remember { mutableStateOf(emptyMap<String, String>()) }
     var here by rememberSaveable { mutableStateOf(false) }
 
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    // What was found begins under the whole form, below the edge of a phone: go there.
+    androidx.compose.runtime.LaunchedEffect(hits) { if (hits.isNotEmpty()) list.scrollToItem(FORM) }
+
     Column(modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f),
+        LazyColumn(Modifier.weight(1f), state = list,
                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
 
@@ -88,14 +95,6 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             item { Picked(model, "tag", "Tags", tags) { tags = it } }
 
             item { ShotRanges(ends) { key, v -> ends = ends + (key to v) } }
-
-            item {
-                MainKey(modifier = Modifier.fillMaxWidth(), onClick = {
-                    model.search(mapOf(
-                        "camera" to camera, "lens" to lens, "tags" to tags,
-                    ) + ends, if (here) folder.path else "")
-                }, enabled = !busy) { Text(if (busy) "Looking…" else "Have a look") }
-            }
 
             if (hits.isEmpty() && !busy) item {
                 Empty(Thing.LOUPE, note.ifBlank { "Ask for any of these, or several at once" })
@@ -122,6 +121,12 @@ fun SearchScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
+        // Under the list and not at its end: in reach whichever box was filled in last.
+        MainKey(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), onClick = {
+            model.search(mapOf(
+                "camera" to camera, "lens" to lens, "tags" to tags,
+            ) + ends, if (here) folder.path else "")
+        }, enabled = !busy) { Text(if (busy) "Looking…" else "Have a look") }
         if (busy) FilmProgress(Modifier.fillMaxWidth())
     }
 }

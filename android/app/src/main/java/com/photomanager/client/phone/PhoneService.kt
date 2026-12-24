@@ -18,7 +18,10 @@ import android.os.Looper
 import android.os.PowerManager
 import com.photomanager.client.R
 import com.photomanager.client.data.Backup
+import com.photomanager.client.data.Every
 import com.photomanager.client.data.FtpServer
+import com.photomanager.client.data.Loads
+import com.photomanager.client.data.Placing
 import com.photomanager.client.data.Tools
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,14 +39,14 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
-import java.time.Instant
-import java.time.ZoneId
 import java.util.concurrent.ConcurrentLinkedQueue
 
 data class Receiving(
     val on: Boolean = false, val port: Int = 0, val addresses: List<String> = emptyList(),
     val cameras: Int = 0, val count: Int = 0, val now: String = "", val last: String = "",
     val error: String = "", val doing: String = "", val positions: Int = 0,
+    /** The folder photos go into now, sent again and here already, and what adding locations came to. */
+    val load: String = "", val again: Int = 0, val placed: String = "",
 )
 
 /**
@@ -74,6 +77,7 @@ class PhoneService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
         when (intent?.action) {
             RECEIVE -> receive()
+            NEXT -> nextLoad(intent.getStringExtra("name").orEmpty())
             STOP -> { shut(); finishIfIdle() }
             WORK -> { working = true; show(); watchWork() }
             else -> { show(); finishIfIdle() }
@@ -126,22 +130,32 @@ class PhoneService : Service() {
                 _state.update { Receiving(error = "Gallery Manager may not save photos on this phone yet.") }
                 opening = false; finishIfIdle(); return@launch
             }
-            val f = FtpServer(Storage.inbox, set.ftpUser, set.ftpPassword, Ears())
+            val into = Loads.folder(Storage.inbox, set.every, set.loadName)
+            val f = FtpServer(into, set.ftpUser, set.ftpPassword, Ears(), top = Storage.inbox)
             try { f.start(set.ftpPort) } catch (e: Exception) {
                 _state.update { Receiving(error = "Port ${set.ftpPort} is taken by another app. Choose another.") }
                 opening = false; finishIfIdle(); return@launch
             }
             ftp = f; opening = false
-            _state.update { Receiving(on = true, port = f.port, addresses = addresses()) }
+            // The name was for this load. The next one is not that wedding again.
+            if (set.loadName.isNotBlank()) TransferStore(this@PhoneService).change { it.copy(loadName = "") }
+            _state.update { Receiving(on = true, port = f.port, addresses = addresses(), load = loadName(into)) }
             stayAwake()
             if (set.locating != Locate.NEVER) launch(Dispatchers.Main) { writeTrack(IDLE); show() } else launch(Dispatchers.Main) { show() }
             var near = 0L
+            var today = java.time.LocalDate.now()
             while (ftp === f) {             // the hotspot comes on, the Wi-Fi changes
                 delay(3000)
                 // Cameras come and go with every photo, so "connected" lasts a while.
                 if (state.value.cameras > 0) near = System.currentTimeMillis()
                 val pace = if (System.currentTimeMillis() - near < 10 * 60_000) CLOSE else IDLE
                 if (listener != null && pace != every) launch(Dispatchers.Main) { if (ftp === f) writeTrack(pace) }
+                // Past midnight, a folder a day means the next one.
+                if (set.every == Every.DAY && java.time.LocalDate.now() != today) {
+                    today = java.time.LocalDate.now()
+                    f.root = Loads.folder(Storage.inbox, Every.DAY)
+                    _state.update { it.copy(load = loadName(f.root)) }
+                }
                 val now = addresses()
                 if (now != state.value.addresses) { _state.update { it.copy(addresses = now) }; show() }
             }
@@ -160,6 +174,10 @@ class PhoneService : Service() {
         }
         override fun arrived(file: File, sha: String, size: Long) =
             BackupWorker.ledger(this@PhoneService).arrived(file, sha, size)
+        override fun already(name: String, sha: String, size: Long) = BackupWorker.ledger(this@PhoneService).here(name, sha)
+        override fun again(file: File) {
+            _state.update { it.copy(now = "", last = file.name, again = it.again + 1, error = "") }; show()
+        }
         override fun renamed(from: File, to: File) {
             BackupWorker.ledger(this@PhoneService).renamed(from, to)
             arrived -= from; arrived += to
@@ -198,15 +216,17 @@ class PhoneService : Service() {
             val api = PhoneLibrary.api(this)
             if (api != null) {
                 PhoneLibrary.changed()
+                val folders = new.map { Loads.of(Storage.inbox, it).path }.distinct()
                 if (set.onBlurry != Blurry.LEAVE) {
                     doing("Looking for blurry photos")
-                    Tools.runNow(api, "blur", mapOf("folder" to Storage.inbox.path,
+                    for (f in folders) Tools.runNow(api, "blur", mapOf("folder" to f,
                         "do" to if (set.onBlurry == Blurry.TAG) "tag" else "aside"))
                 }
-                if (set.insert && PhoneLibrary.takePositions(this, days(new)) > 0) {
+                if (set.insert) {
                     doing("Adding locations")
-                    Tools.runNow(api, "geotag", mapOf("folder" to Storage.inbox.path,
-                                                      "order" to "timeline_only"))
+                    PhoneLibrary.scanPlaces(this, seconds = 45)
+                    val got = Placing.here(api, folders)
+                    _state.update { it.copy(placed = got.words) }
                 }
             }
         } catch (e: Exception) {
@@ -216,6 +236,22 @@ class PhoneService : Service() {
         Storage.announce(this, new.filter { it.isFile && Backup.isShot(it.name) })
         if (set.sendInbox) BackupWorker.now(this, What.INBOX, byHand = false)
     }
+
+    /** Another folder from here on, with the camera still connected. */
+    private fun nextLoad(named: String) {
+        val f = ftp ?: return finishIfIdle()
+        scope.launch {
+            val every = TransferStore(this@PhoneService).now().every.takeIf { it != Every.NONE } ?: Every.TIME
+            var to = Loads.folder(Storage.inbox, every, named)
+            // Twice in one minute, or twice in a day of one folder: still a new one.
+            var n = 2
+            while (to == f.root || to.exists()) to = Loads.folder(Storage.inbox, every, "$named ${n++}")
+            f.root = to
+            _state.update { it.copy(load = loadName(to)) }
+        }
+    }
+
+    private fun loadName(f: File) = if (f == Storage.inbox) "" else f.name
 
     private fun doing(what: String) { _state.update { it.copy(doing = what) }; show() }
 
@@ -278,15 +314,12 @@ class PhoneService : Service() {
     companion object {
         private const val RECEIVE = "receive"
         private const val STOP = "stop"
+        private const val NEXT = "next"
         private const val WORK = "work"
         private const val QUIET = 8000L
         /** Between positions: while waiting for a camera, and with one about. */
         private const val IDLE = 60_000L
         private const val CLOSE = 15_000L
-
-        /** When photos were taken, near enough, by their files' dates; and today, for a camera that sets none. */
-        fun days(files: List<File>): Set<java.time.LocalDate> = files.mapTo(HashSet()) {
-            Instant.ofEpochMilli(it.lastModified()).atZone(ZoneId.systemDefault()).toLocalDate() } + java.time.LocalDate.now()
 
         private val _state = MutableStateFlow(Receiving())
         val state: StateFlow<Receiving> = _state.asStateFlow()
@@ -297,6 +330,10 @@ class PhoneService : Service() {
         fun receive(context: Context) = go(context, RECEIVE)
         /** Nothing to stop when it is not running, and starting it to stop it would show a notification. */
         fun stop(context: Context) { if (state.value.on) go(context, STOP) }
+        fun next(context: Context, named: String) {
+            if (state.value.on) context.startForegroundService(
+                Intent(context, PhoneService::class.java).setAction(NEXT).putExtra("name", named))
+        }
         fun work(context: Context) { try { go(context, WORK) } catch (e: IllegalStateException) { } }
 
         /** The newest position the phone has, as "lat, lon". It does not wake the GPS for it. */

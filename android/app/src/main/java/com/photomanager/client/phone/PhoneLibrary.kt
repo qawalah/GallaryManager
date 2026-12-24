@@ -11,6 +11,8 @@ import com.photomanager.client.data.Link
 import com.photomanager.client.data.Server
 import com.photomanager.client.data.str
 import com.photomanager.client.data.int
+import com.photomanager.client.data.bool
+import com.photomanager.client.data.PhoneTimeline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -96,9 +98,34 @@ object PhoneLibrary {
 
     suspend fun busy(): Boolean = quietly { glue().callAttr("busy").toBoolean() } ?: false
 
-    /** Hand over the positions of these days. The phone keeps its own. */
-    suspend fun takePositions(context: Context, days: Set<java.time.LocalDate>): Int {
-        val some = withContext(Dispatchers.IO) { Whereabouts.kept(context).around(days) }
+    /**
+     * Everything this phone knows about where it was, ready for its own Geotag:
+     * the positions it wrote down, and those its photos carry. Null when the
+     * library did not start. The first of [Scan] is how many photos had one.
+     */
+    suspend fun scanPlaces(context: Context, seconds: Int = 120): Scan? {
+        takePositions(context)
+        return quietly {
+            val o = Json.parseToJsonElement(glue().callAttr("places", Storage.inbox.path, "$seconds").toString()) as JsonObject
+            Scan(o.int("photos"), o.bool("ready"))
+        }
+    }
+
+    data class Scan(val photos: Int, val whole: Boolean)
+
+    suspend fun timeline(): PhoneTimeline? = quietly {
+        PhoneTimeline.read(Json.parseToJsonElement(glue().callAttr("days").toString()) as JsonObject) }
+
+    /** What the phone's photos say of these days, as the lines a server takes. */
+    suspend fun photoLines(days: Set<java.time.LocalDate>): List<String> = quietly {
+        glue().callAttr("photo_lines", days.joinToString(",")).toString().lines().filter { it.isNotBlank() } }.orEmpty()
+
+    /** Out of the phone's own library as well: "gone" has to mean it. */
+    suspend fun forgetPositions(context: Context) { if (start(context) != null) quietly { glue().callAttr("forget_track") } }
+
+    /** Hand what was written down to the phone's own library, which is on the phone too. The log stays as it is. */
+    private suspend fun takePositions(context: Context): Int {
+        val some = withContext(Dispatchers.IO) { Whereabouts.kept(context).everything() }
         if (some.isEmpty()) return 0
         val file = File.createTempFile("positions", ".tsv", context.cacheDir)
         return try {

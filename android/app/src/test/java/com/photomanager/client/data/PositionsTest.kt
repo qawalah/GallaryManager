@@ -77,4 +77,32 @@ class PositionsTest {
     }
 
     private companion object { val TAKEN: LocalDateTime = LocalDateTime.parse("2022-07-14T18:03:22") }
+
+    /** Arrivals with no location said nothing for a week: now it says how many, and why not. */
+    @Test fun whatWasNotPlacedIsSaidAndWhy() = runBlocking {
+        RealServer(tmp.newFolder("phone")).use { p ->
+            p.link.again()
+            val load = File(p.top, "DCIM/Inbox/2026-12-23 14.05").apply { mkdirs() }
+            File(load, "A.JPG").writeBytes(RealServer.photo(1))
+            val none = Placing.here(p.api, listOf(load.path))
+            assertEquals(0 to 1, none.done to none.left)
+            assertTrue(none.words, "no positions yet" in none.words)
+            p.api.positions(listOf("2022-07-14T11:03:22\t180\t24.5\t39.6\t8.0"))      // seven hours off
+            val far = Placing.here(p.api, listOf(load.path))
+            assertEquals(0 to 1, far.done to far.left)
+            assertTrue(far.words, "time zone" in far.words)
+            p.api.positions(listOf("2022-07-14T18:03:22\t180\t24.5\t39.6\t8.0"))
+            assertEquals("1 got a location.", Placing.here(p.api, listOf(load.path)).words)
+            assertEquals("already there is not a failure", "", Placing.here(p.api, listOf(load.path)).words)
+        }
+    }
+
+    @Test fun theTimelineIsReadADayAtATime() {
+        val t = PhoneTimeline.read(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"photos":3,"written":2,"first":"2026-01-02","total":9,"days":[{"day":"2026-12-23","photos":3,"written":2,
+               "from":"09:10","to":"18:00","km":11.4,"path":[[24.5,39.6],[24.6,39.7]]},{"day":"not a day"}]}""") as kotlinx.serialization.json.JsonObject)
+        assertEquals(9 to 1, t.total to t.days.size)
+        assertEquals(listOf(24.5 to 39.6, 24.6 to 39.7), t.days[0].path)
+        assertEquals(11.4, t.days[0].km, 0.0)
+    }
 }

@@ -16,6 +16,7 @@ import json
 import os
 import sys
 import threading
+import time
 
 _LOCK = threading.Lock()
 _ON = {}
@@ -149,6 +150,133 @@ def take_track(path):
         n = timeline.add_positions(store_path("timeline.tsv"), fh, "this phone")
     os.remove(taken)
     return n
+
+
+_PLACES = threading.Lock()
+
+
+def _photos_store():
+    from app.tasks.timeline import PHOTOS
+    from core.store import store_path
+    return store_path(PHOTOS)
+
+
+def _under(path, folder):
+    folder = os.path.normcase(os.path.abspath(folder))
+    path = os.path.normcase(os.path.abspath(path))
+    return path == folder or path.startswith(folder + os.sep)
+
+
+def places(leave_out="", seconds="120"):
+    """Build the Timeline out of the photos on this phone.
+
+    A phone writes where it was into every photo it takes, so its camera roll is
+    a record of where its owner was. This is what Location timeline does on its
+    page, done here without being asked: Geotag had nothing to go by on a phone
+    until somebody found that tool, and only said so.
+
+    `leave_out` is the camera's inbox. A photo in there got its location from
+    this same record, and a guess must not become the evidence for the next one.
+
+    The index is asked which photos have a location, so it looks at the disk
+    first: the phone's own camera tells nobody that it took a photo. A first
+    look over a large phone takes minutes; `ready` says whether it was over
+    within `seconds`, and what was found by then is used.
+    """
+    from app.tasks.timeline import _located
+    from core import catalogue, geo, timeline
+    with _PLACES:
+        index = catalogue.shared()
+        roots = catalogue.wanted_roots()
+        if roots:
+            until = time.monotonic() + float(seconds)
+            # A look that is on its way may have passed the newest photo already.
+            index.wait(float(seconds))
+            index.start(roots)
+            index.wait(max(0.0, until - time.monotonic()))
+        found = [p for p in _located([])
+                 if not (leave_out and _under(p, leave_out))]
+        fixes = geo.fixes_from_photos(found)
+        timeline.write_store(_photos_store(), fixes, "the photos on this phone")
+        return json.dumps({"photos": len(fixes), "ready": not index.busy()})
+
+
+def days(most="400"):
+    """Where this phone was, a day at a time, newest first: from its photos and
+    from the positions it wrote down (or a Timeline imported here)."""
+    from core import geo, timeline
+    from core.store import store_path
+    by_day = {}
+    count = {"photos": 0, "written": 0}
+    for what, path in (("photos", _photos_store()),
+                       ("written", store_path("timeline.tsv"))):
+        if not timeline.store_info(path).ok:
+            continue
+        for f in timeline.read_store(path):
+            count[what] += 1
+            by_day.setdefault(f.local.date(), []).append((f.local, what, f))
+    out = []
+    for day in sorted(by_day, reverse=True)[:int(most)]:
+        here = sorted(by_day[day], key=lambda one: one[0])
+        # A phone lying still wanders by some metres; that is not a journey.
+        path, metres = [here[0][2]], 0.0
+        for _, _, f in here[1:]:
+            step = geo.distance_m(path[-1].lat, path[-1].lon, f.lat, f.lon)
+            if step >= 100:
+                metres += step
+                path.append(f)
+        every = max(1, -(-len(path) // 60))
+        drawn = path[::every] + ([path[-1]] if (len(path) - 1) % every else [])
+        out.append({"day": day.isoformat(),
+                    "photos": sum(1 for one in here if one[1] == "photos"),
+                    "written": sum(1 for one in here if one[1] == "written"),
+                    "from": f"{here[0][0]:%H:%M}", "to": f"{here[-1][0]:%H:%M}",
+                    "km": round(metres / 1000, 1),
+                    "path": [[round(f.lat, 6), round(f.lon, 6)] for f in drawn]})
+    return json.dumps(dict(count, first=min(by_day).isoformat() if by_day else "",
+                           total=len(by_day), days=out))
+
+
+def photo_lines(wanted):
+    """The positions of the phone's photos on these days (2026-12-23, commas
+    between them) and the day either side, as the lines a server is sent. No
+    more than one a minute, like the log the phone writes."""
+    import datetime as dt
+
+    from core import timeline
+    near = set()
+    for one in str(wanted).split(","):
+        if one.strip():
+            day = dt.date.fromisoformat(one.strip())
+            near |= {day + dt.timedelta(days=n) for n in (-1, 0, 1)}
+    path = _photos_store()
+    if not near or not timeline.store_info(path).ok:
+        return ""
+    got = {}
+    for f in timeline.read_store(path):
+        if f.local.date() in near:
+            got.setdefault(f"{f.local:%Y-%m-%dT%H:%M}",
+                           f"{f.local:%Y-%m-%dT%H:%M:%S}\t{f.offset_minutes}\t"
+                           f"{f.lat:.7f}\t{f.lon:.7f}\t10.0")
+    return "\n".join(got.values())
+
+
+def forget_track():
+    """Take what the phone wrote down out of its own library's Timeline too. An
+    imported Google Timeline and the photos' own positions stay."""
+    from core import timeline
+    from core.store import store_path
+    path = store_path("timeline.tsv")
+    info = timeline.store_info(path)
+    if not info.ok:
+        return 0
+    held = timeline.read_store(path)
+    left = [f for f in held if f.kind != timeline.PHONE]
+    if left:
+        timeline.write_store(path, left, info.source)
+    else:
+        os.remove(path)
+    return len(held) - len(left)
 
 
 if __name__ == "__main__":                 # python pm_phone.py <data> <folder>

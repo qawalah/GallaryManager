@@ -21,6 +21,8 @@ class FtpServerTest {
     private lateinit var inbox: File
     private lateinit var ftp: FtpServer
     private val got = CopyOnWriteArrayList<File>()
+    private val known = HashMap<Pair<String, String>, File>()
+    private val twice = CopyOnWriteArrayList<File>()
     private val lost = CopyOnWriteArrayList<String>()
 
     @Before fun open() {
@@ -30,6 +32,8 @@ class FtpServerTest {
             override fun arrived(file: File, sha: String, size: Long) = Thread.sleep(150)
             override fun received(file: File) { got += file }
             override fun failed(name: String, why: String) { lost += name }
+            override fun already(name: String, sha: String, size: Long) = known[name to sha]
+            override fun again(file: File) { twice += file }
         })
         ftp.start(0)
     }
@@ -160,5 +164,51 @@ class FtpServerTest {
         fun near(a: String) = FtpServer.isNear(InetAddress.getByName(a))
         assertTrue(near("192.168.1.9") && near("10.0.0.2") && near("172.16.3.4") && near("fd00::1"))
         assertFalse(near("8.8.8.8") || near("172.32.0.1") || near("2001:4860::1"))
+    }
+
+    /** Two shoots in one evening: each in a folder of its own, with the camera connected all the while. */
+    @Test fun everyLoadGoesIntoItsOwnFolder() {
+        ftp.root = File(inbox, "one")
+        Camera().use { c ->
+            assertEquals("a load that is still empty is a folder to the camera", 250, c.say("CWD /"))
+            assertFalse("and no folder on the phone before its first photo", File(inbox, "one").exists())
+            assertEquals(226, c.store("P1.JPG", RealServer.photo(1)))
+            ftp.root = File(inbox, "two")
+            assertEquals(226, c.store("P1.JPG", RealServer.photo(2)))
+        }
+        assertArrayEquals(RealServer.photo(1), File(inbox, "one/P1.JPG").readBytes())
+        assertArrayEquals(RealServer.photo(2), File(inbox, "two/P1.JPG").readBytes())
+    }
+
+    /** A camera told to send its card again does not fill the next load with the last one. */
+    @Test fun whatAnEarlierLoadHoldsIsNotKeptTwice() {
+        val first = RealServer.photo(1)
+        val old = File(inbox, "one/P1.JPG").apply { parentFile!!.mkdirs(); writeBytes(first + ByteArray(40)) }   // geotagged since
+        known["P1.JPG" to Backup.fingerprint(first.inputStream())] = old
+        ftp.root = File(inbox, "two")
+        Camera().use { c ->
+            assertEquals(226, c.store("P1.JPG", first))
+            assertEquals("the size the camera sent, or it sends it again", 213, c.say("SIZE P1.JPG"))
+            assertEquals("213 ${first.size}", c.last)
+        }
+        assertEquals(listOf(old), twice.toList())
+        assertEquals(1, inbox.walkTopDown().count { it.isFile })
+        old.delete()
+        Camera().use { c -> assertEquals("gone from the phone, so it is taken in", 226, c.store("P1.JPG", first)) }
+        assertTrue(File(inbox, "two/P1.JPG").isFile)
+    }
+
+    @Test fun aLoadIsNamedByItsTimeAndWhatItWas() {
+        val at = java.time.LocalDateTime.of(2026, 12, 23, 14, 5)
+        fun name(e: Every, n: String = "") = Loads.folder(inbox, e, n, at).path.removePrefix(inbox.path)
+        assertEquals("/2026-12-23 14.05", name(Every.TIME))
+        assertEquals("/2026-12-23 14.05 Sara and Ali", name(Every.TIME, " Sara/and: Ali. "))
+        assertEquals("/2026-12-23", name(Every.DAY))
+        assertEquals("", name(Every.NONE, "unused"))
+        fun f(p: String, m: Long) = LocalFile(File(inbox, p), p, 1, m, m)
+        val got = Loads.list(inbox, listOf(f("a.jpg", 1), f("2026-12-22 10.00/b.jpg", 2), f("2026-12-22 10.00/100/c.jpg", 3),
+                                           f("2026-12-23 14.05/d.jpg", 4), f("2026-12-23 14.05/d.xmp", 4)), setOf(File(inbox, "a.jpg").path))
+        assertEquals(listOf("2026-12-23 14.05" to 1, "2026-12-22 10.00" to 2, "Not in a folder" to 1), got.map { it.name to it.shots })
+        assertEquals(listOf(0, 0, 1), got.map { it.waiting })
     }
 }

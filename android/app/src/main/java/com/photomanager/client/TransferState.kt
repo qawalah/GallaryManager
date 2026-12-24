@@ -1,6 +1,9 @@
 package com.photomanager.client
 
 import android.content.Context
+import com.photomanager.client.data.Load
+import com.photomanager.client.data.Loads
+import com.photomanager.client.data.PhoneTimeline
 import com.photomanager.client.data.Api
 import com.photomanager.client.data.ApiError
 import com.photomanager.client.data.Backup
@@ -92,13 +95,47 @@ class TransferState(
 
     fun forgetPositions() = scope.launch {
         withContext(Dispatchers.IO) { Whereabouts.kept(context).forget() }
-        say("The positions on this phone are gone."); countPositions()
+        PhoneLibrary.forgetPositions(context)
+        say("The positions on this phone are gone."); countPositions(); showTimeline()
     }
+
+    private val _timeline = MutableStateFlow<PhoneTimeline?>(null)
+    /** Where this phone was, a day at a time. Null until it was asked for. */
+    val timeline: StateFlow<PhoneTimeline?> = _timeline.asStateFlow()
+    private val _scanning = MutableStateFlow(false)
+    val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
+
+    private suspend fun showTimeline() { if (_timeline.value != null) _timeline.value = PhoneLibrary.timeline() }
+
+    /** Look through the phone's photos for where they were taken. The first time takes a while; what is known shows at once. */
+    fun scanPlaces() = scope.launch {
+        if (_scanning.value || !Storage.allowed(context)) return@launch
+        _scanning.value = true
+        try {
+            if (PhoneLibrary.start(context) == null) { say("The library on this phone did not start."); return@launch }
+            _timeline.value = PhoneLibrary.timeline()
+            // A phone with years of photos on it is read in parts, and shows each as it is done.
+            do {
+                val got = PhoneLibrary.scanPlaces(context, seconds = 20) ?: break
+                _timeline.value = PhoneLibrary.timeline()
+            } while (!got.whole)
+        } finally { _scanning.value = false }
+    }
+
+    /** The loads in the inbox, newest first. */
+    private val _loads = MutableStateFlow<List<Load>>(emptyList())
+    val loads: StateFlow<List<Load>> = _loads.asStateFlow()
+
+    fun startNamed(named: String, then: () -> Unit) = scope.launch { store.change { it.copy(loadName = named.trim()) }; then() }
+    fun nextLoad(named: String) = PhoneService.next(context, named)
 
     /** The last month's, for photos on the server that were sent before. */
     suspend fun handOver(api: Api?) = withContext(Dispatchers.IO) {
         val today = java.time.LocalDate.now()
-        Whereabouts.kept(context).around((0L..30L).mapTo(HashSet()) { today.minusDays(it) })
+        val days = (0L..30L).mapTo(HashSet()) { today.minusDays(it) }
+        val own = if (PhoneLibrary.start(context) == null) emptyList() else {
+            PhoneLibrary.scanPlaces(context, seconds = 60); PhoneLibrary.photoLines(days) }
+        (Whereabouts.kept(context).around(days) + own).sorted().distinctBy { it.substring(0, 16) }
             .chunked(5000).forEach { api?.positions(it) }
     }
 
@@ -118,6 +155,7 @@ class TransferState(
                 val all = BackupWorker.files(context, w, set)
                 val (sent, waiting) = all.partition { set.server.isNotBlank() &&
                     BackupWorker.ledger(context).holds(BackupWorker.place(set, w), it) }
+                if (w == What.INBOX) _loads.value = Loads.list(Storage.inbox, all, waiting.mapTo(HashSet()) { it.file.path })
                 Counted(all.count { Backup.isShot(it.file.name) }, waiting.count { Backup.isShot(it.file.name) },
                         waiting.sumOf { it.size }, sent.count { Backup.isShot(it.file.name) },
                         sent.sumOf { it.size }, known = true,

@@ -8,13 +8,15 @@ the three modes he asked for on 2026-12-22, one seat each on the bottom bar:
 
 1. **View**: look, rate, colour, tag, cull, delete with undo.
 2. **Tools**: every tool the library has, as native forms: set up, check the
-   list, apply, what happened. Tools that are an editor (flows, rename...) and
-   charts open on the server's own page inside the app, signed in. The page is told
+   list, apply, what happened. Tools that are an editor (flows, chart bands,
+   camera names, renaming) have screens of their own since 3.4.0 (`ui/Editors.kt`),
+   and File explorer and Search are Files and Search. A flow's steps and a tool's
+   charts are on the library's full page inside the app, signed in. The page is told
    where it is (`GalleryManagerApp` in the browser's name, `IN_APP` in
    `ui/PageScreen.kt`) and leaves out its bottom bar, Sign out and Quit; an
    older server's page has them hidden by the app (`NO_BAR`).
 3. **Transfer**: an FTP server a camera sends to, with an inbox
-   (`DCIM/Inbox`) that can be geotagged, checked for blur, rated and sent to a
+   (`DCIM/Inbox`, a folder in it for each shoot) that can be geotagged, checked for blur, rated and sent to a
    server; and a backup of the phone's own folders, by hand or hourly.
 
 View and Tools work on the library chosen at the top: a saved server, or **This
@@ -57,9 +59,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `330` |
-| `versionName` | `3.3.0` |
-| APK name | `PhotoManager-3.3.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.3.0.apk` |
+| `versionCode` | `340` |
+| `versionName` | `3.4.0` |
+| APK name | `PhotoManager-3.4.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.4.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -69,7 +71,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **131 unit tests, 0 failures; lint 0 errors**.
+  **148 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -128,7 +130,8 @@ photos but cannot say what it still has, so nothing is removed from the phone). 
 stars/colour/tag/untag/delete/undo), `/api/thumb`, `/api/file`, `/api/video`,
 `/api/files`, `/api/folder-status`, `/api/values`, `/api/plan` (search),
 `/api/jobs`, `/api/cancel`, `/api/tasks`, `/api/progress`, `/api/apply`,
-`/api/save`, `/api/browse`, `/api/login` (the page inside the app), and since
+`/api/save`, `/api/browse`, since 3.4.0 of the app `/api/files` (POST) with `/api/files/progress`,
+`/api/bands`, `/api/cameras`, `/api/rename-list`, `/api/rename` and `/api/flows` (`EditorsTest`), `/api/login` (the page inside the app), and since
 4.1.0 `/api/upload` and `/api/upload/have` (`upload` in `can`), since 4.2.0 `/api/upload/still` (`still` in `can`), since
 4.4.0 `/api/upload/known` and `/api/positions` (`known` and `positions` in `can`). Answers are
 read as loose JSON (`data/Reading.kt`) — never strict classes — so a server
@@ -164,7 +167,10 @@ as backed up, so culled photos do not come back. Nothing is ever written to a ca
 Locations (`data/Positions.kt`, `phone/Whereabouts.kt`): one log on the phone. Photos
 over FTP get theirs on the phone before they are sent. Photos from a card go straight to
 the server, so the positions of their days follow (`/api/positions`, lines as in
-`track.tsv`) and the server's own `geotag` runs on the folders just filled. Never send
+`track.tsv`) and the server's own `geotag` runs on the folders just filled. On this
+phone they are also put into its own library, all of them, with the locations of the
+phone's photos (`pm_phone.places`, before every Geotag and after arrivals). **The inbox
+is left out of that**: its photos got their locations from it. Never send
 the whole log: it is where somebody was all year. All day needs Android's "Allow all the
 time", asked for only when it is chosen.
 
@@ -201,6 +207,7 @@ network** by that name, so renaming that button means changing `startFind` in
   differ in what they answer), a real card reader, the folder chosen through Android's own
   screen, a card on Android 11 and later (its path comes another way there), a whole day of
   positions, and the "Allow all the time" question.
+- **3.4.0's folders for each shoot, Timeline and editors have not been on a real phone.**
 - **On Android's shared storage a rewritten photo gets a new file date.** Older
   Androids refuse to set the old one (`pm_phone._forgive_stamps`). The date
   taken, inside the photo, is untouched.
@@ -212,8 +219,7 @@ network** by that name, so renaming that button means changing `startFind` in
   guards against the symptom (pages are de-duplicated, paging counts what was
   asked). Also `POST /api/index` in 3.7.0 throws (`body` used before assigned).
 - Not built yet: a notification when a run on a server ends (left out for the
-  battery), native copy/move/rename screens (use Tools, or the server's page),
-  iOS (no Mac).
+  battery), editing the steps of a flow (on the full page), iOS (no Mac).
 
 ## Important decisions — do not undo
 

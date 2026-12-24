@@ -125,6 +125,75 @@ class OnThePhone(unittest.TestCase):
         self.assertAlmostEqual(24.5, got.lat, 4)
         self.assertAlmostEqual(39.6, got.lon, 4)
 
+    def _taken_by_the_phone(self, name="IMG_1.jpg", at=(24.5, 39.6)):
+        """A photo in the phone's own camera folder, with its location in it."""
+        from core.exifwrite import write_gps
+        camera = os.path.join(self.top, "DCIM", "Camera")
+        os.makedirs(camera, exist_ok=True)
+        path = os.path.join(camera, name)
+        shutil.copy(os.path.join(FIX, "aeb2.jpg"), path)
+        write_gps(path, *at)
+        return path
+
+    def test_the_phones_own_photos_are_a_timeline_to_geotag_from(self):
+        """Geotag said "Nothing to match against" on a phone full of photos
+        with a location in each."""
+        from core.photo import read_gps
+        photo = os.path.join(self.inbox, "aeb1.jpg")
+        state = self.tool("geotag", {"folder": self.inbox}, apply=False)
+        self.assertIn("Nothing to match", state["plan"]["blocked"])
+        self._taken_by_the_phone()                  # the index was not told
+        got = json.loads(self.tell("places " + self.inbox))
+        self.assertEqual({"photos": 1, "ready": True}, got)
+        self.tool("geotag", {"folder": self.inbox})
+        self.assertAlmostEqual(24.5, read_gps(photo).lat, 4)
+        # What was placed by the timeline does not become part of it.
+        self.assertEqual(1, json.loads(self.tell("places " + self.inbox))["photos"])
+
+    def test_a_camera_on_another_time_zone_is_told_so(self):
+        """Every photo was "left alone", and nothing said what to do about it."""
+        track = os.path.join(self.dir, "track.tsv")
+        for when in ("2022-07-14T11:03:22", "2022-05-14T11:03:22"):
+            self.tell("forget_track")
+            with open(track, "w", encoding="utf-8") as fh:
+                fh.write(when + "\t180\t24.5\t39.6\t8.0\n")
+            self.tell("take_track " + track)
+            plan = self.tool("geotag", {"folder": self.inbox, "max_gap": "720"
+                             if "05-14" in when else "60"}, apply=False)["plan"]
+            self.assertEqual([], plan["rows"])
+            notes = " ".join(plan["notes"])
+            if "05-14" in when:                    # out of the range it looks in
+                self.assertIn("no position within a day of these photos", notes)
+            self.assertEqual("05-14" not in when, "Clock fast by" in notes)
+
+    def test_the_timeline_a_day_at_a_time(self):
+        self.assertEqual([], json.loads(self.tell("days"))["days"])
+        self._taken_by_the_phone()
+        self.tell("places " + self.inbox)
+        track = os.path.join(self.dir, "track.tsv")
+        with open(track, "w", encoding="utf-8") as fh:
+            fh.write("2022-07-14T18:30:00\t180\t24.6\t39.6\t8.0\n")
+            fh.write("2022-07-14T18:31:00\t180\t24.60001\t39.6\t8.0\n")
+            fh.write("2022-07-16T09:00:00\t180\t24.6\t39.6\t8.0\n")
+        self.tell("take_track " + track)
+        got = json.loads(self.tell("days"))
+        self.assertEqual((1, 3, "2022-07-14", 2), (got["photos"], got["written"],
+                                                   got["first"], got["total"]))
+        self.assertEqual(["2022-07-16", "2022-07-14"], [d["day"] for d in got["days"]])
+        day = got["days"][1]
+        self.assertEqual((1, 2, "18:03", "18:31"),
+                         (day["photos"], day["written"], day["from"], day["to"]))
+        self.assertAlmostEqual(11.1, day["km"], 0)
+        self.assertEqual(2, len(day["path"]), "a metre of drift is no journey")
+        # For a server, only the days asked for.
+        self.assertIn("\t24.5000000\t39.6000000\t10.0",
+                      self.tell("photo_lines 2022-07-15"))
+        self.assertEqual("", self.tell("photo_lines 2024-01-01"))
+        # Forgetting is of what was written down; the photos still know.
+        self.assertEqual("3", self.tell("forget_track"))
+        got = json.loads(self.tell("days"))
+        self.assertEqual((1, 0), (got["photos"], got["written"]))
+
     def test_storage_that_refuses_old_timestamps_is_not_a_failure(self):
         """It was: "0 done, 3 failed", for three photos that were written."""
         link = {"folder": self.inbox, "link": "24.5, 39.6"}

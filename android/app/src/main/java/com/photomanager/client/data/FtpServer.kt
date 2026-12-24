@@ -42,13 +42,17 @@ import kotlin.concurrent.thread
  * Plain Kotlin and sockets, no Android, so it is tested by talking FTP to it.
  */
 class FtpServer(
-    private val root: File,
+    root: File,
     private val user: String,
     private val password: String,
     private val events: Events,
     private val idleMillis: Int = 5 * 60_000,
     private val slowest: Long = 15_000,
+    /** Everything the camera ever sent is under here; [root] may be one folder in it. */
+    private val top: File = root,
 ) {
+    /** Where photos go now. Another folder can take its place between two photos, with the camera connected. */
+    @Volatile var root: File = root
     interface Events {
         fun connected(who: String) {}
         fun left(who: String) {}
@@ -59,6 +63,9 @@ class FtpServer(
         /** One that had arrived already, under the name the camera meant for it. */
         fun renamed(from: File, to: File) {}
         fun failed(name: String, why: String) {}
+        /** The file these bytes are in already, whatever folder it came into and whatever was written into it since. */
+        fun already(name: String, sha: String, size: Long): File? = null
+        fun again(file: File) {}
     }
 
     private var door: ServerSocket? = null
@@ -70,9 +77,9 @@ class FtpServer(
 
     /** Open the door. Throws when the port is taken, which the caller says out loud. */
     fun start(port: Int) {
-        root.mkdirs()
+        top.mkdirs()
         // A half-file from a phone that died in the middle of one.
-        root.walkTopDown().filter { it.isFile && isTemp(it.name) }.forEach { it.delete() }
+        top.walkTopDown().filter { it.isFile && isTemp(it.name) }.forEach { it.delete() }
         val s = ServerSocket()
         s.reuseAddress = true
         s.bind(InetSocketAddress(port))
@@ -108,6 +115,9 @@ class FtpServer(
         private var active: InetSocketAddress? = null
         private var moving: File? = null
         private val mine = HashSet<File>()
+        /** Sent now, here since an earlier load: asked about under the name it was sent by. */
+        private val lengths = HashMap<File, Long>()
+        private val before = HashMap<File, File>()
 
         private fun say(line: String) {
             out.write("$line\r\n".toByteArray(Charsets.UTF_8)); out.flush()
@@ -176,7 +186,8 @@ class FtpServer(
                 "CDUP", "XCUP" -> { cwd = cwd.dropLast(1); say("250 OK") }
                 "CWD", "XCWD" -> {
                     val to = place(rest)
-                    if (to != null && fileAt(to).isDirectory) { cwd = to; say("250 OK") }
+                    // The folder of a load is made by its first photo, so its top may not be there yet.
+                    if (to != null && (to.isEmpty() || fileAt(to).isDirectory)) { cwd = to; say("250 OK") }
                     else say("550 No such folder")
                 }
                 "MKD", "XMKD" -> {
@@ -195,11 +206,12 @@ class FtpServer(
                 "STOR", "APPE", "STOU" -> store(if (word == "STOU" && rest.isBlank()) "photo.jpg" else rest)
                 "LIST", "NLST" -> list(rest, word == "NLST")
                 "SIZE" -> {
-                    val f = place(rest)?.let { fileAt(it) }
-                    if (f != null && f.isFile) say("213 ${f.length()}") else say("550 No such file")
+                    val f = place(rest)?.let { fileAt(it) }?.let { before[it] ?: it }
+                    // As long as what was sent: a location written into it since made it longer.
+                    if (f != null && f.isFile) say("213 ${lengths[f] ?: f.length()}") else say("550 No such file")
                 }
                 "MDTM" -> {
-                    val f = place(rest)?.let { fileAt(it) }
+                    val f = place(rest)?.let { fileAt(it) }?.let { before[it] ?: it }
                     if (f != null && f.exists()) say("213 " + stamp().format(Date(f.lastModified())))
                     else say("550 No such file")
                 }
@@ -288,6 +300,8 @@ class FtpServer(
             val temp = File(wanted.parentFile, "." + UUID.randomUUID() + TEMP)
             var got = 0L
             val print = java.security.MessageDigest.getInstance("SHA-256")
+            val sha: String
+            var old: File? = null
             val kept = try {
                 s.use { road ->
                     val from = road.getInputStream()
@@ -303,17 +317,25 @@ class FtpServer(
                     }
                 }
                 if (got == 0L) throw IOException("it was empty")
-                synchronized(placing) { settle(temp, wanted) }
+                sha = print.digest().joinToString("") { "%02x".format(it) }
+                // A camera sends its whole card again when asked to. In a new
+                // load those would all be there a second time.
+                old = if (wanted.isFile) null else events.already(wanted.name, sha, got)?.takeIf { it.isFile }
+                old?.also { temp.delete() } ?: synchronized(placing) { settle(temp, wanted) }
             } catch (e: IOException) {
                 temp.delete()
                 events.failed(wanted.name, e.message ?: "the connection was lost")
                 say("426 It did not all arrive. Send it again")
                 return
             }
+            if (old != null) {
+                before[wanted] = kept; lengths[kept] = got
+                events.again(kept); say("226 Got it"); return
+            }
             mine += kept
             // Written down first and answered after: a camera that has its answer
             // may be switched off, and Stop may be pressed, that same moment.
-            try { events.arrived(kept, print.digest().joinToString("") { "%02x".format(it) }, got) }
+            try { events.arrived(kept, sha, got) }
             catch (e: IOException) { }          // the photo is here all the same
             events.received(kept)
             say("226 Got it")

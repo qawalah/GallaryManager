@@ -1,5 +1,6 @@
 package com.photomanager.client
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.SemanticsMatcher
@@ -399,6 +400,9 @@ class ScreensTest {
         ui.onNodeWithText("Only in ${f.path}").assertExists()
         ui.onNodeWithText("Have a look").performClick()
         until(60_000) { vm.hits.value.isNotEmpty() }
+        ui.waitForIdle()
+        ui.onNodeWithText(vm.foundNote.value).assertIsDisplayed()
+        ui.onNodeWithText(vm.hits.value.first().name).assertIsDisplayed()
         assertTrue("the whole library, not the folder open under Files",
                    vm.hits.value.any { !it.path.startsWith(f.path) })
         ui.waitForIdle()
@@ -501,5 +505,45 @@ class ScreensTest {
         ui.onNodeWithContentDescription("Forget this one").performClick()
         ui.onNodeWithText("Cancel").performClick()
         assertTrue(vm.known.value.any { !it.local })
+    }
+
+    /** The editors were the web page inside the app, with the web page's own bar at its foot. */
+    @Test fun everyEditorIsAScreenOfTheAppsOwn() {
+        vm.go(Mode.TOOLS)
+        until(15_000) { vm.tools.list.value.families.isNotEmpty() }
+        val all = vm.tools.list.value.let { it.families + it.settings }.flatMap { it.tools }
+        for (name in listOf("bands", "cameras", "rename", "flows")) {
+            ui.runOnUiThread { vm.openTool(all.first { it.name == name }) }
+            until(5_000) { vm.tools.run.value?.tool?.name == name }
+            ui.waitForIdle()
+            assertEquals(Where.TOOLS, vm.where.value)
+            ui.onNodeWithText("On the server ${vm.server.value!!.name}").assertExists()
+            ui.onNodeWithText("Open the full page of ${vm.server.value!!.name}").assertExists()
+            ui.runOnUiThread { vm.toolBack() }
+        }
+        ui.runOnUiThread { vm.openTool(all.first { it.name == "files" }) }
+        until(5_000) { vm.where.value == Where.FILES }
+        assertEquals(null, vm.tools.run.value)
+    }
+
+    @Test fun aFileIsCopiedToAnotherFolderFromFiles() {
+        page("Files")
+        until(15_000) { vm.folder.value.path.isNotBlank() }
+        val top = vm.folder.value.path
+        ui.runOnUiThread { vm.openFolder(vm.grid.value.items.firstOrNull()?.path?.substringBeforeLast('/') ?: vm.home.value.latest!![0].path.substringBeforeLast('/')) }
+        until(15_000) { vm.folder.value.path != top && vm.folder.value.files.filter { it.showable }.isNotEmpty() }
+        val here = File(vm.folder.value.path); val one = vm.folder.value.files.filter { it.showable }.first()
+        ui.onNodeWithContentDescription(one.name).performTouchInput { down(center); advanceEventTime(800); up() }
+        until(5_000) { vm.files.picked.value == setOf(one.path) }
+        ui.onNodeWithText("1 picked").assertExists()
+        val to = File(here, "copied here")
+        ui.runOnUiThread { vm.files.newFolder(here.path, to.name) }
+        until(15_000) { to.isDirectory }
+        try {
+            ui.runOnUiThread { vm.files.carry(to.path, move = false) }
+            until(30_000) { File(to, one.name).isFile && vm.files.carrying.value == null }
+            assertEquals("done with, so nothing stays picked", emptySet<String>(), vm.files.picked.value)
+            assertTrue(File(one.path).isFile)
+        } finally { to.deleteRecursively() }
     }
 }
