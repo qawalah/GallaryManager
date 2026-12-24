@@ -3,6 +3,24 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## Android 3.5.0 - 2026-12-24
+
+The Android app alone. The server stays at 4.6.1.
+
+### Added
+
+- **A photo the server already has is not sent again, whatever folder or name it has there.**
+  Phone backup and the camera inbox now ask before copying, as a card always did. Both
+  sides read two megabytes of a possible match, where the server used to read all of it.
+- **Backup during certain hours only**, such as 23:00 to 07:00. Phone backup and the camera
+  inbox each have their own hours, Wi-Fi and charging choices.
+- **Send picks up by itself** when the connection was lost in the middle of it.
+
+### Changed
+
+- **The inbox can be sent on mobile data or only while charging.** It was always any time
+  on Wi-Fi, and still is until you change it.
+
 ## 4.6.1 - 2026-12-23
 
 The Android app does its work on the phone, and Geotag says why it could not, with

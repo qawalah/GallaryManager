@@ -355,9 +355,9 @@ class TransferState(
             Storage.announce(context, gone)
             PhoneLibrary.changed()
             val n = gone.count { Backup.isShot(it.name) }
-            val kept = (got.here + got.aside + got.missing).count { Backup.isShot(it.file.name) } - n
+            val kept = (got.here + got.aside + got.elsewhere + got.missing).count { Backup.isShot(it.file.name) } - n
             say((if (n == 0) "Nothing was removed." else "$n removed from this phone. The server has them.") +
-                if (kept > 0) " $kept stay, because the server does not have all of them now." else "")
+                if (kept > 0) " $kept stay, because the server could not confirm all of each." else "")
         }
         null
     }

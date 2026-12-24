@@ -11,7 +11,8 @@ import java.security.MessageDigest
 data class Shot(val taken: String, val camera: String)
 
 data class Asked(val name: String, val size: Long, val shot: Shot? = null)
-data class Seen(val prints: Set<String>, val named: Boolean, val shot: String)
+/** `prints`: each fingerprint found, and the path it was found at. */
+data class Seen(val prints: Map<String, String>, val named: Boolean, val shot: String)
 
 /**
  * A photo on something plugged into the phone: a card in a reader, a drive, or

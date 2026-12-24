@@ -56,27 +56,43 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result {
         val what = What.entries.firstOrNull { it.name == inputData.getString("what") } ?: What.PHONE
         val byHand = inputData.getBoolean("by_hand", false)
+        val rest = inputData.getBoolean("rest", false)
+        val set = TransferStore(applicationContext).now()
+        if (!byHand) {
+            // Turned off since this one was arranged. What is left of a press of Send goes all the same.
+            if (!rest && !set.automatic(what)) return Result.success()
+            if (closed(set, what)) { atOpening(applicationContext, set, what, rest, tags); return Result.success() }
+        }
+        var ended = false
+        fun follows(r: BackupResult) = byHand && r.cut && !stop && what != What.CARD
         val r = turn.withLock {
             stop = false                 // a Stop pressed for the one before is not for this one
             _sending.value = _sending.value.copy(what = what, progress = BackupProgress(),
                                                  said = _sending.value.said - what)
             var words = "Stopped."
             try {
-                val got = try { send(what, byHand) }
+                val got = try { send(what) { (!byHand && closed(set, what)).also { if (it) ended = true } } }
                     catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { BackupResult(0, 0, emptyList(), e.message ?: "It did not run.") }
-                words = say(got)
-                remember(what, words, trouble = !got.offline && !stop && (got.failed.isNotEmpty() || got.stopped.isNotBlank()),
+                // Its hours are over, which is what was asked for and no trouble.
+                words = if (ended) say(got.copy(stopped = "The rest goes from ${Hours.clock(set.hours(what).from)}")) else say(got) + if (follows(got)) " The rest follows by itself." else ""
+                remember(what, words, trouble = !got.offline && !stop &&
+                             (got.failed.isNotEmpty() || (got.stopped.isNotBlank() && !ended)),
                          tell = !byHand, whole = got.failed.isEmpty() && got.stopped.isBlank())
                 got
             } finally {
                 _sending.value = _sending.value.copy(what = null, said = _sending.value.said + (what to words))
             }
         }
+        if (ended) atOpening(applicationContext, set, what, rest, tags)
+        // Walked out of the Wi-Fi in the middle of it. The rest follows by
+        // itself, on Wi-Fi and in the hours chosen, without another press.
+        if (follows(r)) finish(applicationContext, set, what)
         // By hand, a server out of reach is said now. By itself, it is ordinary
         // - the phone is out - and the next hour will do. The first few minutes
         // are tried closer together, for a camera that has just gone quiet.
-        return if (r.offline && !byHand && what == What.INBOX && runAttemptCount < 5) Result.retry()
+        val tries = if (rest) 12 else if (what == What.INBOX) 5 else 0
+        return if (r.offline && !byHand && runAttemptCount < tries) Result.retry()
                else Result.success()
     }
 
@@ -101,7 +117,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         return if (bits.isEmpty()) "Nothing new to send." else bits.joinToString(". ").trimEnd('.') + "."
     }
 
-    private suspend fun send(what: What, byHand: Boolean): BackupResult = withContext(Dispatchers.IO) {
+    private suspend fun send(what: What, over: () -> Boolean): BackupResult = withContext(Dispatchers.IO) {
         val app = applicationContext
         fun no(why: String) = BackupResult(0, 0, emptyList(), why)
         val card = card.takeIf { what == What.CARD }
@@ -136,7 +152,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
         }
         val api = Api(target, http, link)
-        val enough = { isStopped || stop }
+        val enough = { isStopped || stop || over() }
         if (card != null) Card.send(api, into, place(set, what), card, ledger(app), enough, tell).let {
             if (set.insert && it.rels.isNotEmpty() && !it.offline) it.copy(placed = placed(api, into, it.rels, card)) else it }
         else Backup.send(api, into, place(set, what), files, ledger(app), enough, tell)
@@ -202,14 +218,42 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
         fun stop() { if (_sending.value.what != null) stop = true }
 
-        fun now(context: Context, what: What, byHand: Boolean) {
+        fun closed(set: TransferSettings, what: What) = !set.hours(what).open(java.time.LocalTime.now())
+
+        private fun conditions(set: TransferSettings, what: What) = Constraints.Builder()
+            .setRequiredNetworkType(if (set.wifi(what)) NetworkType.UNMETERED else NetworkType.CONNECTED)
+            .setRequiresCharging(set.charging(what)).build()
+
+        private fun later(set: TransferSettings, what: What, rest: Boolean, wait: Long) =
+            OneTimeWorkRequestBuilder<BackupWorker>()
+                .setInputData(workDataOf("what" to what.name, "rest" to rest))
+                .setConstraints(conditions(set, what))
+                .setInitialDelay(wait, TimeUnit.MILLISECONDS)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 60, TimeUnit.SECONDS)
+
+        /** Once more when its hours begin: the hourly one alone could miss a short night. */
+        private fun atOpening(context: Context, set: TransferSettings, what: What, rest: Boolean, mine: Set<String>) {
+            val name = "hours-$what-$rest"
+            val wait = set.hours(what).wait(java.time.ZonedDateTime.now()).toMillis()
+            // One that arranges its own next turn stands in line behind itself; any other finds it arranged.
+            WorkManager.getInstance(context).enqueueUniqueWork(name,
+                if (name in mine) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
+                later(set, what, rest, wait).addTag(name).build())
+        }
+
+        /** The rest of what was sent by hand, once the server can be reached again. */
+        private fun finish(context: Context, set: TransferSettings, what: What) {
+            WorkManager.getInstance(context).enqueueUniqueWork("rest-$what", ExistingWorkPolicy.REPLACE,
+                later(set, what, rest = true, wait = 60_000).build())
+        }
+
+        fun now(context: Context, what: What, byHand: Boolean, set: TransferSettings = TransferSettings()) {
             val ask = OneTimeWorkRequestBuilder<BackupWorker>()
                 .setInputData(workDataOf("what" to what.name, "by_hand" to byHand))
                 // By hand, no waiting: Android calls a network connected only when
                 // it reaches the internet, and a NAS on a hotspot needs none. The
                 // worker looks for the server itself and says if it is not there.
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(
-                    if (byHand) NetworkType.NOT_REQUIRED else NetworkType.UNMETERED).build())
+                .setConstraints(if (byHand) Constraints.NONE else conditions(set, what))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 60, TimeUnit.SECONDS).build()
             // By itself: one more behind the one running, for what arrived
             // meanwhile. By hand: now, whatever an earlier press is waiting for.
@@ -219,20 +263,18 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
         fun schedule(context: Context, set: TransferSettings) {
             val w = WorkManager.getInstance(context)
-            fun hourly(name: String, what: What, on: Boolean, wifi: Boolean, charging: Boolean) {
-                if (!on) { w.cancelUniqueWork(name); return }
+            fun hourly(name: String, what: What) {
+                if (!set.automatic(what)) { w.cancelUniqueWork(name); return }
                 w.enqueueUniquePeriodicWork(name, ExistingPeriodicWorkPolicy.UPDATE,
                     PeriodicWorkRequestBuilder<BackupWorker>(1, TimeUnit.HOURS)
                         .setInputData(workDataOf("what" to what.name))
-                        .setConstraints(Constraints.Builder()
-                            .setRequiredNetworkType(if (wifi) NetworkType.UNMETERED else NetworkType.CONNECTED)
-                            .setRequiresCharging(charging).build())
+                        .setConstraints(conditions(set, what))
                         .build())
             }
-            hourly("backup", What.PHONE, set.auto, set.wifiOnly, set.chargingOnly)
+            hourly("backup", What.PHONE)
             // Asked again every hour too: a day out on a hotel's Wi-Fi used up
             // the few tries there were, and the photos never left the phone.
-            hourly("inbox", What.INBOX, set.sendInbox, wifi = true, charging = false)
+            hourly("inbox", What.INBOX)
             // With no conditions at all: the hourly one says nothing when Android
             // never starts it, and that is the failure nobody hears of.
             if (set.auto || set.sendInbox)

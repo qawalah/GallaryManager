@@ -390,7 +390,8 @@ class Api(
         val got = postJson("/api/upload/known", """{"into":${q(into)},"fresh":$fresh,"files":[$list]}""", patient)["files"]
         return (got as? kotlinx.serialization.json.JsonArray).orEmpty().map { one ->
             val o = one as? JsonObject ?: JsonObject(emptyMap())
-            Seen((o["prints"] as? JsonObject)?.keys.orEmpty(), o.bool("named"), o.str("shot"))
+            Seen((o["prints"] as? JsonObject).orEmpty()
+                     .mapValues { (_, at) -> (at as? JsonPrimitive)?.contentOrNull.orEmpty() }, o.bool("named"), o.str("shot"))
         }
     }
 
