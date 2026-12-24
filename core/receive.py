@@ -12,6 +12,11 @@ get a name of their own.
 where it is going and renamed only when every byte arrived and the fingerprint
 is right. A phone leaves the Wi-Fi in the middle of a clip every day.
 
+**A long clip goes on where it stopped.** A phone that asks for it (`held`) has
+the first part kept, under a hidden name made of the whole file's fingerprint,
+and sends only the rest. The fingerprint of all of it still decides: parts that
+do not add up to the file are thrown away and it is sent from the start.
+
 **An edit made on the phone after the first backup replaces its own copy, and
 only that.** Rating a photo rewrites the file, so without this a rated photo
 would be backed up twice. The phone says which copy it sent before, by its
@@ -69,6 +74,9 @@ _DEVICES = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)$", re.I)
 LONGEST = 240                      # bytes in one name; most disks hold 255
 LEFT = re.compile(r"\.[0-9a-f]{32}\.part(\.\w+)?$")
 STALE = 24 * 3600                  # a half that old is nobody's upload
+HELD = re.compile(r"\.[0-9a-f]{32}\.held\.part$")
+WAITS = 14 * 24 * 3600             # a first part, for a phone that is away
+_SHA = re.compile(r"[0-9a-f]{64}$")
 QUIET = 90.0                       # a flow waits this long after the last file
 
 # Choosing a free name and taking it is two steps. One at a time, so two
@@ -83,6 +91,21 @@ _LATELY: dict = {}
 # for its place has the photo's own date already, which made it look like a half
 # left behind years ago, and a second upload into the folder swept it away.
 _COMING: set = set()
+
+
+class _Part:
+    """The first part of a long file, and the one connection writing to it."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.fh = None
+        self.over = False
+        self.at, self.hash = 0, hashlib.sha256()
+
+
+_PARTS: dict = {}                  # path -> the _Part being written
+_READ: dict = {}                   # path -> (bytes, their hash), as `held` read them
+_PARTS_LOCK = threading.Lock()
 
 
 def arriving(folder: str) -> bool:
@@ -186,16 +209,23 @@ def have(root: str, files, named: dict | None = None) -> dict:
 
 
 def take(stream, length: int, root: str, rel: str, sha: str = "",
-         replaces: str = "", mtime: float = 0.0, allowed=None) -> dict:
+         replaces: str = "", mtime: float = 0.0, allowed=None,
+         start: int | None = None) -> dict:
     """Read one file off `stream` and put it at `rel` inside `root`.
+
+    With `start`, what comes is the file from that byte on, and what has come
+    is kept if the connection is lost. Without it a half is never kept.
 
     `allowed` says whether a copy that was moved out of `root` since may be
     updated where it is now."""
     if not str(root or "").strip() or not os.path.isabs(root):
         raise Refused("Choose the folder on the server to back up to first.")
-    if length < 0 or length > MOST:
+    if start is not None and (start < 0 or not _SHA.match(sha.lower())):
+        raise Refused("A file sent in parts needs its fingerprint.")
+    size = length + (start or 0)
+    if length < 0 or size > MOST:
         raise Refused("That file is too large to send.")
-    if length == 0:
+    if size == 0:
         raise Refused("That file is empty.")
     path = inside(root, clean(rel))
     folder = os.path.dirname(path)
@@ -212,7 +242,15 @@ def take(stream, length: int, root: str, rel: str, sha: str = "",
     temp = os.path.join(folder, coming + TEMP)
     _COMING.add(coming)
     try:
-        got = _write(stream, length, temp)
+        if start is None:
+            got = _write(stream, length, temp)
+        else:
+            part = _part_of(path, sha)
+            got = _go_on(stream, length, part, start)
+            if got == sha.lower():
+                os.replace(part, temp)
+            else:
+                os.remove(part)         # going on from it would fail for ever
         if sha and got != sha.lower():
             raise Refused("The file changed on the way, so it was not kept. "
                           "Send it again.")
@@ -245,11 +283,114 @@ def take(stream, length: int, root: str, rel: str, sha: str = "",
     # Moved since: the phone goes on asking for the name it knows, which is what
     # finds the copy again next time.
     known = asked if status in ("same", "replaced", "joined") else path
-    said = {"status": status, "path": path, "sha256": got, "size": length,
+    said = {"status": status, "path": path, "sha256": got, "size": size,
             "rel": os.path.relpath(known, root).replace(os.sep, "/")}
     if part:
         said["left_out"] = True         # only its marks were taken
     return said
+
+
+def _part_of(path: str, sha: str) -> str:
+    return os.path.join(os.path.dirname(path), f".{sha.lower()[:32]}.held{TEMP}")
+
+
+def held(root: str, rel: str, size: int, sha: str) -> int:
+    """How much of this file came before the connection was lost.
+
+    Whoever is still writing to it is stopped: a phone that asks has lost that
+    connection, and this side may not notice for two minutes.
+
+    The part is read through here, off the disk. It may have lain there for a
+    week, so what was once received says nothing; and read later, while the
+    phone is sending already, a long one would keep it waiting until it gave up."""
+    if not os.path.isabs(str(root or "")) or not _SHA.match(str(sha).lower()):
+        return 0
+    part = _part_of(inside(root, clean(rel)), sha)
+    with _PARTS_LOCK:
+        _take_over(part)
+        _READ.pop(part, None)
+    try:
+        if os.path.getsize(part) > size:
+            return 0
+        h, have = hashlib.sha256(), 0
+        with open(part, "rb") as fh:
+            while block := fh.read(BLOCK):
+                h.update(block)
+                have += len(block)
+    except OSError:
+        return 0
+    with _PARTS_LOCK:
+        if len(_READ) > 50:
+            _READ.clear()               # only costs reading a part once more
+        _READ[part] = (have, h)
+    return have
+
+
+def _take_over(part: str) -> None:
+    """Close it for the connection that had it. Called with _PARTS_LOCK held."""
+    was = _PARTS.pop(part, None)
+    if was is None:
+        return
+    with was.lock:
+        was.over = True
+        if was.fh:
+            was.fh.close()              # Windows renames nothing that is open
+
+
+def _go_on(stream, length: int, part: str, start: int) -> str:
+    """Add to the part from byte `start`. The fingerprint of all of it."""
+    me = _Part()
+    with _PARTS_LOCK:
+        _take_over(part)
+        read = _READ.pop(part, None)
+        have = os.path.getsize(part) if os.path.isfile(part) else 0
+        if have < start:
+            raise Refused("The first part of this file is not here any more. "
+                          "Send it from the start.")
+        me.fh = open(part, "r+b" if start else "wb")
+        _PARTS[part] = me
+    try:
+        me.fh.truncate(start)
+        if start and read and read[0] == start:
+            me.hash = read[1]
+        else:
+            with open(part, "rb") as fh:
+                while me.at < start:
+                    block = fh.read(min(BLOCK, start - me.at))
+                    if not block:
+                        raise Refused("The first part could not be read.")
+                    with me.lock:
+                        if me.over:
+                            raise Refused("This file is being sent over "
+                                          "another connection.")
+                        me.hash.update(block)
+                        me.at += len(block)
+        me.at = start
+        me.fh.seek(start)
+        left = length
+        while left > 0:
+            block = stream.read(min(BLOCK, left))
+            if not block:
+                raise Refused("The connection was lost before the whole file "
+                              "arrived. It goes on from there.")
+            with me.lock:
+                if me.over:
+                    raise Refused("This file is being sent over another "
+                                  "connection.")
+                me.fh.write(block)
+                me.hash.update(block)
+                me.at += len(block)
+            left -= len(block)
+        with me.lock:
+            if me.over:
+                raise Refused("This file is being sent over another connection.")
+            me.fh.flush()
+            os.fsync(me.fh.fileno())
+        return me.hash.hexdigest()
+    finally:
+        with _PARTS_LOCK:
+            if _PARTS.get(part) is me:
+                _take_over(part)
 
 
 def _write(stream, length: int, temp: str) -> str:
@@ -274,7 +415,10 @@ def _sweep(folder: str) -> None:
     try:
         with os.scandir(folder) as found:
             for one in found:
-                if LEFT.match(one.name) and \
+                if HELD.match(one.name):
+                    if time.time() - one.stat().st_mtime > WAITS:
+                        os.remove(one.path)
+                elif LEFT.match(one.name) and \
                         time.time() - one.stat().st_mtime > STALE \
                         and one.name[:33] not in _COMING:
                     os.remove(one.path)

@@ -117,7 +117,8 @@ CHANGELOG.md     what each release (RELEASE in app/version.py) changed
 `core/whereis.py` answers `/api/upload/known`, which photos of a camera's card are
 on the server under any name; in doubt it says no, because the card is formatted next.
 `core/receive.py` is the receiving end of `/api/upload`: it never overwrites
-and checks every file's SHA-256 as it lands; its `still` answers `/api/upload/still`,
+and checks every file's SHA-256 as it lands; its `held` answers `/api/upload/held`, how much
+of a long file came before the connection was lost, so that the phone sends the rest; its `still` answers `/api/upload/still`,
 what the phone asks before it removes its own copies. `core/extras.py` says what a
 file holds besides its marks, so a join drops nothing. `app/` and `core/` also run inside
 the Android app (`android/app/src/main/python/pm_phone.py` starts them, with

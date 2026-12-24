@@ -9,8 +9,8 @@ plugins {
 // One place for the version: it goes in the APK's name
 // (PhotoManager-3.1.0-debug.apk) and in defaultConfig below. DevStore releases
 // a new APK when versionCode goes up.
-val appVersionName = "3.5.0"
-val appVersionCode = 350
+val appVersionName = "3.6.0"
+val appVersionCode = 360
 base.archivesName.set("PhotoManager-$appVersionName")
 
 android {

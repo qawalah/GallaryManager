@@ -59,9 +59,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `350` |
-| `versionName` | `3.5.0` |
-| APK name | `PhotoManager-3.5.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.5.0.apk` |
+| `versionCode` | `360` |
+| `versionName` | `3.6.0` |
+| APK name | `PhotoManager-3.6.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.6.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -71,7 +71,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **151 unit tests, 0 failures; lint 0 errors**.
+  **169 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -80,7 +80,7 @@ NAS) and is **not** in this repo.
 - Optional screen tests: `PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest`
   runs `ScreensTest` (Robolectric + Compose UI test against a live server with
   the sample library).
-  18 tests, run and passing on 2026-12-23 against 4.5.0.
+  22 tests, run and passing on 2026-12-24 against 4.7.0.
 - `tools/fixtures.sh <server> <photo path> <library root>` regenerates the
   contract fixtures from a running server holding the **sample** library
   (server: Setup ▸ Sample library ▸ Point Setup at it). Needs a `#recycle`
@@ -123,7 +123,7 @@ NAS) and is **not** in this repo.
 
 ## The server contract
 
-Against server **4.5.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them; 4.1.0 takes
+Against server **4.7.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them; 4.1.0 takes
 photos but cannot say what it still has, so nothing is removed from the phone). Endpoints used: `/api/client`
 (open, the probe), `/api/dashboard`, `/api/timeline`, `/api/albums`,
 `/api/inside`, `/api/choices`, `/api/item`, `/api/photo` (GET and POST:
@@ -153,6 +153,24 @@ goes to the `trees` entry with `key: "inbox"` when the server has one, so its ow
 Sort into folders finds it. `/api/waiting` counts what waits there. Undo answers
 `left`, what it could not put back and why. A task option may carry `only_when` and
 `tree` (`ToolOption.shown`).
+
+**Phone backup and the inbox ask `/api/upload/known` as well, since 3.5.0** (`Backup.elsewhere`), a batch at a
+time just before it goes: a photo the server has in any tree, under any name, is not sent. Only the same bytes
+count. One rated or given a location on either side since is sent, for Find duplicates to pair up, because
+calling it known would drop those marks. A shot with an `.xmp` is not split between folders, and two copies on
+the phone stay two on the server. `upload/have`, which reads whole files there, is left for sidecars and for
+servers before 4.4.0. **A copy found this way is not enough to delete by**: `Checked.elsewhere` stays on the phone.
+
+When it may run by itself (`phone/Hours.kt`, `BackupWorker`): Wi-Fi and charging are WorkManager's constraints, the
+hours are the worker's own, because WorkManager has none. Outside them it arranges one more run for the opening and
+leaves; at the end it stops between two files. Send now waits for none of it. Cut off by the network after a press
+of Send, the rest is arranged under the same conditions.
+
+A file of 16 MB or more goes on where it was cut off, from server 4.7.0 (`held` in `can`; `Backup.deliver`, for
+cards too). `/api/upload/held` with `{into, rel, size, sha256}` answers `held`, the bytes kept, and ends whatever
+connection was still writing them. `/api/upload` with `from=N` then takes the file from that byte; `sha256` is
+always the whole file's. A 409 to a `from` above 0 means the parts do not fit: send it once more with `from=0`.
+Without `from` nothing of a lost upload is kept, as before.
 
 A card (`data/Card.kt`, `phone/Cards.kt`): the phone's record is asked first
 (`Ledger.like`, by name, size and time; what came over FTP is in it as it came, before
@@ -207,7 +225,7 @@ network** by that name, so renaming that button means changing `startFind` in
   differ in what they answer), a real card reader, the folder chosen through Android's own
   screen, a card on Android 11 and later (its path comes another way there), a whole day of
   positions, and the "Allow all the time" question.
-- **3.5.0's HEIC pictures and flows were tried on an Android 9 emulator, not a phone**: photos from
+- **3.6.0's HEIC pictures and flows were tried on an Android 9 emulator, not a phone**: photos from
   real phones, upright and turned, and a flow that ran after the app had been ended. A photo of 48 or
   200 million pixels has not been seen decoded: that emulator's own decoder refuses them.
 - **The Timeline's scrubber is CrossedPaths'** (`qawalah/crossedpaths`, `mobile/src/geo.js` and
@@ -216,7 +234,8 @@ network** by that name, so renaming that button means changing `startFind` in
   along it. Streets are OpenStreetMap's pictures, fetched by an image loader of their own that
   carries no password, and only when *Street map* is on. Do not switch it on by default: it
   tells somebody else's server where the phone was. "Have I been here?" was not brought over.
-- **3.4.0's folders for each shoot, Timeline and editors, and 3.5.0's going through a day, have not been on a real phone.**
+- **3.4.0's folders for each shoot, Timeline and editors have not been on a real phone**, nor has 3.6.0's going
+  through a day, nor 3.5.0's hours: those were tested against WorkManager's own test scheduler, not through a night.
 - **On Android's shared storage a rewritten photo gets a new file date.** Older
   Androids refuse to set the old one (`pm_phone._forgive_stamps`). The date
   taken, inside the photo, is untouched.

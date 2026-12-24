@@ -64,6 +64,7 @@ CAN = [
     "upload",        # /api/upload, /api/upload/have - a phone's backup
     "positions",     # /api/positions - where a phone was, for Geotag
     "known",         # /api/upload/known - what of a camera's card is here
+    "held",          # /api/upload/held - and `from`: a long file goes on where it stopped
     "still",         # /api/upload/still - is what it sent still here?
 ]
 

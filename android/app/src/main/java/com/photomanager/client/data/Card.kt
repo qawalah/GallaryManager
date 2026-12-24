@@ -1,8 +1,5 @@
 package com.photomanager.client.data
 
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody
-import okio.BufferedSink
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
@@ -11,7 +8,8 @@ import java.security.MessageDigest
 data class Shot(val taken: String, val camera: String)
 
 data class Asked(val name: String, val size: Long, val shot: Shot? = null)
-data class Seen(val prints: Set<String>, val named: Boolean, val shot: String)
+/** `prints`: each fingerprint found, and the path it was found at. */
+data class Seen(val prints: Map<String, String>, val named: Boolean, val shot: String)
 
 /**
  * A photo on something plugged into the phone: a card in a reader, a drive, or
@@ -194,7 +192,7 @@ object Card {
             try {
                 val sha = Backup.fingerprint(f.open())
                 val rel = stems[shotOf(f)]?.let { it + f.rel.removePrefix(Backup.shot(f.rel)) } ?: f.rel
-                val got = api.upload(into, rel, f.modified, body(f), sha) { !f.there() }
+                val got = Backup.deliver(api, into, rel, f.modified, f.size, sha, "", f::open) { !f.there() }
                 if (got.str("sha256") != sha) throw ApiError("the server did not confirm it")
                 val named = got.str("rel").ifBlank { rel }
                 if (got.str("status") == "same") already++ else { sent++; rels += named }
@@ -214,16 +212,5 @@ object Card {
         }
         tell(BackupProgress(order.size, order.size, "", all, all))
         return end()
-    }
-
-    private fun body(f: CardFile) = object : RequestBody() {
-        override fun contentType() = "application/octet-stream".toMediaType()
-        override fun contentLength() = f.size
-        override fun writeTo(sink: BufferedSink) {
-            f.open().use { s ->
-                val block = ByteArray(1 shl 18)
-                while (true) { val n = s.read(block); if (n < 0) break; sink.write(block, 0, n) }
-            }
-        }
     }
 }

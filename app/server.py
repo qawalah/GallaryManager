@@ -2382,6 +2382,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(exc)}, 400)
         if route == "/api/files-of":
             return self._files_of()
+        if route == "/api/upload/held":
+            # How much of a long file is here from a sending that was cut off.
+            from core import receive
+            body = self._body()
+            into = str(body.get("into") or "")
+            if not into.strip() or not path_allowed(into):
+                return self._json({"error": f"{into or 'No folder'} is outside "
+                                            f"the allowed folders"}, 403)
+            try:
+                return self._json({"held": receive.held(
+                    into, str(body.get("rel") or ""), int(body.get("size") or 0),
+                    str(body.get("sha256") or ""))})
+            except (receive.Refused, TypeError, ValueError):
+                return self._json({"held": 0})
         if route == "/api/upload/still":
             from core import receive
             body = self._body()
@@ -2759,7 +2773,11 @@ class Handler(BaseHTTPRequestHandler):
             when = float(q.get("mtime") or 0)
         except ValueError:
             when = 0.0
+        start = q.get("from")
         try:
+            if start is not None and not (start.isascii() and start.isdigit()):
+                raise receive.Refused("The request did not say where in the "
+                                      "file it starts.")
             if into.strip() and not path_allowed(into):
                 body.drain()
                 return self._json({"error": f"{into} is outside the allowed "
@@ -2767,7 +2785,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(receive.take(
                 body, length, into, rel, sha=q.get("sha256", ""),
                 replaces=q.get("replaces", ""), mtime=when,
-                allowed=path_allowed))
+                allowed=path_allowed,
+                start=None if start is None else int(start)))
         except receive.Refused as exc:
             body.drain()
             return self._json({"error": str(exc)}, 409)

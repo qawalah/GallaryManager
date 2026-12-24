@@ -19,7 +19,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -355,21 +354,23 @@ class Api(
         return if (said.size == asks.size) said else throw ApiError("The server did not say what it has.")
     }
 
-    /**
+    /*
      * One file, streamed. Never tried again here: the caller asks the server
      * what it has before the next try, and the server keeps one copy anyway.
      */
-    suspend fun upload(into: String, rel: String, f: LocalFile, sha: String, replaces: String): JsonObject =
-        // A file that grew or went while it was read breaks the request the
-        // same way a lost network does. It is the file that has to wait.
-        upload(into, rel, f.modified, f.file.asRequestBody("application/octet-stream".toMediaType()), sha, replaces) {
-            f.file.length() != f.size || f.file.lastModified() != f.modified }
 
+    /** How much of it the server kept from a sending that was cut off. Null from one before 4.7.0, which keeps none. */
+    suspend fun uploadHeld(into: String, rel: String, size: Long, sha: String): Long? = try {
+        (postJson("/api/upload/held", """{"into":${q(into)},"rel":${q(rel)},"size":$size,"sha256":${q(sha)}}""", patient)
+            ["held"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()?.coerceIn(0, size) ?: 0
+    } catch (e: ApiError) { if (e.code == 404) null else throw e }
+
+    /** With [from], [body] is the file from that byte on, and the server keeps what came if it is cut off. */
     suspend fun upload(into: String, rel: String, modified: Long, body: okhttp3.RequestBody, sha: String,
-                       replaces: String = "", broken: () -> Boolean): JsonObject = withContext(Dispatchers.IO) {
+                       replaces: String = "", from: Long? = null, broken: () -> Boolean): JsonObject = withContext(Dispatchers.IO) {
         val to = build(where(), "/api/upload", "into" to into, "rel" to rel, "sha256" to sha,
                        "mtime" to (modified / 1000.0).toString(),
-                       "replaces" to replaces.ifBlank { null })
+                       "replaces" to replaces.ifBlank { null }, "from" to from?.toString())
         val request = signed(Request.Builder().url(to).post(body), to).build()
         val said = try { call(request, patient) } catch (e: ApiError) {
             if (e.code == 0 && broken()) throw IOException("the file changed")
@@ -390,7 +391,8 @@ class Api(
         val got = postJson("/api/upload/known", """{"into":${q(into)},"fresh":$fresh,"files":[$list]}""", patient)["files"]
         return (got as? kotlinx.serialization.json.JsonArray).orEmpty().map { one ->
             val o = one as? JsonObject ?: JsonObject(emptyMap())
-            Seen((o["prints"] as? JsonObject)?.keys.orEmpty(), o.bool("named"), o.str("shot"))
+            Seen((o["prints"] as? JsonObject).orEmpty()
+                     .mapValues { (_, at) -> (at as? JsonPrimitive)?.contentOrNull.orEmpty() }, o.bool("named"), o.str("shot"))
         }
     }
 

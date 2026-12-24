@@ -79,3 +79,5 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   grid of small ones, and only the second kind was decoded. (2026-12-24) → DevStore
 - **An emulator without hardware help: the oldest Android that has the feature.** Android 11 ended itself over and over
   on it, Android 9 ran. (2026-12-24)
+- **A check made for one way in belongs on every way in.** Cards asked the whole server what it had; the phone backup and
+  the inbox asked only their own folder, and sent copies of photos sorted elsewhere. (2026-12-24) → DevStore

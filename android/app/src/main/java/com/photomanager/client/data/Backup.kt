@@ -3,6 +3,7 @@ package com.photomanager.client.data
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
 import java.io.File
 import java.security.MessageDigest
 
@@ -25,7 +26,9 @@ data class StillAsk(val rel: String, val size: Long, val sha: String,
                     val picture: String = "", val text: String = "")
 
 /** What the server says of what was sent to it. */
-data class Checked(val here: List<LocalFile>, val aside: List<LocalFile>, val missing: List<LocalFile>)
+data class Checked(val here: List<LocalFile>, val aside: List<LocalFile>, val missing: List<LocalFile>,
+                   /** Found by its size and its ends only: safe to call there, not enough to delete by. */
+                   val elsewhere: List<LocalFile> = emptyList())
 
 /**
  * What has been sent, one line of JSON for each, added to the end.
@@ -149,6 +152,10 @@ class Ledger(private val file: File) {
     @Synchronized fun movedFrom(place: String, sha: String): Sent? =
         bySha[key(place, sha)]?.takeIf { it.gone || !File(it.path).exists() }
 
+    /** Is that copy on the server the one of another file still on this phone? Two files here keep a copy each. */
+    @Synchronized fun twin(place: String, path: String, sha: String): Boolean =
+        bySha[key(place, sha)]?.let { !it.gone && it.path != path && File(it.path).exists() } == true
+
     private companion object { const val ARRIVED = "arrived" }
 }
 
@@ -161,7 +168,9 @@ data class BackupResult(val sent: Int, val already: Int, val failed: List<Pair<S
                         /** Where on the server the new ones went. */
                         val rels: List<String> = emptyList(),
                         /** What became of their locations, in words. */
-                        val placed: String = "")
+                        val placed: String = "",
+                        /** It had begun when the server went out of reach. */
+                        val cut: Boolean = false)
 
 object Backup {
     // The server's own lists (core/photo.py): it refuses anything else.
@@ -215,8 +224,8 @@ object Backup {
     /**
      * The order to send in: oldest first, and the long videos after everything
      * else, the smallest of them first. Android may stop a run after ten
-     * minutes, and a video that needs longer is begun again each time; at the
-     * front it kept every photo behind it on the phone.
+     * minutes, and a video that needs longer takes several runs; at the front
+     * it kept every photo behind it on the phone.
      */
     fun order(files: List<LocalFile>): List<LocalFile> {
         val (large, rest) = files.groupBy { shot(it.file.path).lowercase() }.values
@@ -328,8 +337,56 @@ object Backup {
                 when (said[i]) { "here" -> here += f; "aside" -> aside += f; else -> missing += f } }
             done += part.size; tell(done)
         }
-        return Checked(here, aside, missing)
+        // Sorted into another tree or renamed by hand: the same question a card asks.
+        val found = missing.chunked(ASKED).flatMap { (elsewhere(api, into, it) ?: emptyMap()).keys }.toSet()
+        return Checked(here, aside, missing - found, missing.filter { it in found })
     }
+
+    /** A file here, read the way a card's are. */
+    private class Here(private val f: LocalFile) : CardFile(f.rel, f.size, f.modified) {
+        override fun open() = f.file.inputStream()
+        override fun piece(from: Long, many: Int) = java.io.RandomAccessFile(f.file, "r").use { r ->
+            r.seek(from); ByteArray(many).also { r.readFully(it) } }
+        override fun there() = f.file.exists()
+    }
+
+    /**
+     * Where on the server these are already, whatever folder and name they have
+     * there: its library, RAW, video and inbox trees, and what was culled.
+     *
+     * Cheap on both sides. The server lists its trees and compares sizes, and
+     * only for a file of the same size do both read its first and last
+     * megabyte. Null from a server before 4.4.0, which cannot say.
+     */
+    private suspend fun elsewhere(api: Api, into: String, files: List<LocalFile>): Map<LocalFile, String>? {
+        val shots = files.filter { isShot(it.file.name) }
+        if (shots.isEmpty()) return emptyMap()
+        val seen = try { api.uploadKnown(into, shots.map { Asked(it.file.name, it.size) }) }
+            catch (e: ApiError) { if (e.code == 404) return null; throw e }
+        val out = HashMap<LocalFile, String>()
+        shots.forEachIndexed { i, f ->
+            val prints = seen.getOrNull(i)?.prints.orEmpty()
+            if (prints.isNotEmpty()) try { prints[Here(f).quick()]?.let { out[f] = it } }
+                catch (e: java.io.IOException) { }       // said when it is sent
+        }
+        return out
+    }
+
+    /** A path under [into] as the server writes it, or null for one that is somewhere else. */
+    private fun under(into: String, path: String): String? {
+        val top = into.replace('\\', '/').trimEnd('/') + "/"
+        return path.replace('\\', '/').takeIf { it.startsWith(top) }?.removePrefix(top)
+    }
+
+    /**
+     * What to call a copy found at [path]. Outside the folder for backups it
+     * keeps the name it has there, which is what `still` looks for in the library.
+     */
+    private fun called(into: String, f: LocalFile, path: String): String = under(into, path)
+        ?: (f.rel.substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" } +
+            path.replace('\\', '/').substringAfterLast('/'))
+
+    private const val ASKED = 200
 
     private suspend fun still(api: Api, into: String, files: List<LocalFile>, asks: List<StillAsk>): List<String>? {
         val said = api.uploadStill(into, asks)?.toMutableList() ?: return null
@@ -381,9 +438,47 @@ object Backup {
         return base.trimEnd('/', '\\') + sep + name
     }
 
+    /** Shorter than this is sent again quicker than it is asked about. */
+    const val LONG = 16L * 1024 * 1024
+
     /**
-     * Send what is due, in [order]. Each file is written down the moment the
-     * server confirms it, so stopping anywhere costs at most the file in hand.
+     * One file to the server. A long one goes on from what the server kept of
+     * it when it was cut off; the fingerprint is of the whole file either way,
+     * so parts that do not fit are refused there and it goes from the start.
+     */
+    suspend fun deliver(api: Api, into: String, rel: String, modified: Long, size: Long, sha: String, replaces: String,
+                        open: () -> java.io.InputStream, broken: () -> Boolean): kotlinx.serialization.json.JsonObject {
+        val from = if (size < LONG) null else api.uploadHeld(into, rel, size, sha)
+        suspend fun send(at: Long?) = api.upload(into, rel, modified, From(open, size, at ?: 0), sha, replaces, at, broken)
+        return try { send(from) } catch (e: ApiError) {
+            if (e.code == 409 && (from ?: 0) > 0) send(0) else throw e
+        }
+    }
+
+    /** A file from one byte of it to its end. */
+    class From(private val open: () -> java.io.InputStream, private val size: Long, private val at: Long) : okhttp3.RequestBody() {
+        override fun contentType() = "application/octet-stream".toMediaType()
+        override fun contentLength() = size - at
+        override fun writeTo(sink: okio.BufferedSink) {
+            open().use { s ->
+                var skip = at
+                while (skip > 0) {
+                    val n = s.skip(skip)
+                    if (n > 0) skip -= n
+                    else if (s.read() < 0) throw java.io.IOException("it is shorter than it was")
+                    else skip--
+                }
+                val block = ByteArray(1 shl 18)
+                while (true) { val n = s.read(block); if (n < 0) break; sink.write(block, 0, n) }
+            }
+        }
+    }
+
+    /**
+     * Send what is due, in [order], and only what the server has nowhere yet:
+     * it is asked a batch at a time, just before that batch goes. Each file is
+     * written down the moment the server confirms it, so stopping anywhere
+     * costs at most the file in hand.
      */
     suspend fun send(
         api: Api, into: String, place: String, files: List<LocalFile>, ledger: Ledger,
@@ -393,34 +488,48 @@ object Backup {
         val failed = ArrayList<Pair<String, String>>()
         val all = files.sumOf { it.size }
         try {
-            val new = files.filter { ledger.of(place, it.file.path) == null }
             val there = HashMap<String, Map<String, String>>()
-            for (part in pieces(new)) {
-                if (stopped()) return BackupResult(0, 0, failed, "Stopped.")
-                there += api.uploadHave(into, part)
-            }
-            for ((i, f) in order(files).withIndex()) {
+            val found = HashMap<LocalFile, String>()
+            // Stars and develop settings in a sidecar have to land beside their
+            // photo, so such a shot is not split between two folders.
+            val marked = files.filter { it.file.extension.equals("xmp", true) }.mapTo(HashSet()) { shot(it.file.path).lowercase() }
+            val line = order(files)
+            for ((i, f) in line.withIndex()) {
+                if (i % ASKED == 0) {
+                    if (stopped()) return BackupResult(sent, already, failed, "Stopped.")
+                    val new = line.subList(i, minOf(i + ASKED, line.size)).filter { ledger.of(place, it.file.path) == null }
+                    val got = elsewhere(api, into, new)
+                    got?.filterTo(found) { (f, at) -> under(into, at) != null || shot(f.file.path).lowercase() !in marked }
+                    // What that does not cover: sidecars, and everything on an older server.
+                    for (part in pieces(if (got == null) new else new.filterNot { isShot(it.file.name) }))
+                        there += api.uploadHave(into, part)
+                }
                 if (stopped()) return BackupResult(sent, already, failed, "Stopped.")
                 tell(BackupProgress(i, files.size, f.file.name, bytes, all))
                 try {
                     val sha = fingerprint(f.file)
                     val before = ledger.of(place, f.file.path)
+                    val at = found[f]?.takeUnless { ledger.twin(place, f.file.path, sha) }
                     // Written down once is not there now. A server that can say is asked.
-                    val moved = (if (before == null) ledger.movedFrom(place, sha) else null)?.takeIf {
+                    val moved = (if (before == null && at == null) ledger.movedFrom(place, sha) else null)?.takeIf {
                         still(api, into, listOf(f), listOf(StillAsk(it.rel, f.size, sha)))?.first() != "" }
                     val rel = when {
                         // Only its date moved, or the server has it already.
                         before?.sha == sha -> { already++; before.rel }
+                        at != null -> { already++; called(into, f, at) }
                         there[f.rel]?.get(sha) != null -> { already++; there.getValue(f.rel).getValue(sha) }
                         moved != null -> { already++; moved.rel }
                         else -> {
                             val shot = ledger.shotName(place, f.file.path)
                             val rel = before?.rel ?: if (shot == null) f.rel else
                                 shot + f.file.path.removePrefix(shot(f.file.path))
-                            val got = api.upload(into, rel, f, sha, before?.sha.orEmpty())
+                            val got = deliver(api, into, rel, f.modified, f.size, sha, before?.sha.orEmpty(), { f.file.inputStream() }) {
+                                // A file that grew or went while it was read breaks the request the
+                                // same way a lost network does. It is the file that has to wait.
+                                f.file.length() != f.size || f.file.lastModified() != f.modified }
                             if (got.str("sha256") != sha)
                                 throw ApiError("the server did not confirm it")
-                            sent++
+                            if (got.str("status") == "same") already++ else sent++
                             if (got.bool("left_out"))
                                 failed += f.file.name to "the server's copy has other edits, so only its marks were joined"
                             got.str("rel").ifBlank { rel }
@@ -444,7 +553,7 @@ object Backup {
             tell(BackupProgress(files.size, files.size, "", all, all))
             return BackupResult(sent, already, failed)
         } catch (e: ApiError) {
-            return BackupResult(sent, already, failed, e.message.orEmpty(), offline = e.code == 0)
+            return BackupResult(sent, already, failed, e.message.orEmpty(), offline = e.code == 0, cut = e.code == 0)
         }
     }
 }
