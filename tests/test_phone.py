@@ -279,6 +279,13 @@ class OnThePhone(unittest.TestCase):
                          (day["photos"], day["written"], day["from"], day["to"]))
         self.assertAlmostEqual(11.1, day["km"], 0)
         self.assertEqual(2, len(day["path"]), "a metre of drift is no journey")
+        self.assertEqual(["2022-07-14", "2022-07-16"], got["all"])
+        # Moment by moment, for the scrubber: a minute of drift adds nothing.
+        way = json.loads(self.tell("day_track 2022-07-14"))
+        self.assertEqual(1, way["photos"])
+        self.assertEqual([[[18 * 3600 + 3 * 60 + 22, 24.5, 39.6],
+                           [18 * 3600 + 30 * 60, 24.6, 39.6]]], way["parts"])
+        self.assertEqual([], json.loads(self.tell("day_track 2024-01-01"))["parts"])
         # For a server, only the days asked for.
         self.assertIn("\t24.5000000\t39.6000000\t10.0",
                       self.tell("photo_lines 2022-07-15"))
@@ -287,6 +294,18 @@ class OnThePhone(unittest.TestCase):
         self.assertEqual("3", self.tell("forget_track"))
         got = json.loads(self.tell("days"))
         self.assertEqual((1, 0), (got["photos"], got["written"]))
+
+    def test_a_day_is_cut_where_nothing_was_recorded(self):
+        track = os.path.join(self.dir, "track.tsv")
+        with open(track, "w", encoding="utf-8") as fh:
+            for at, lat in (("08:00", 24.5), ("08:05", 24.5), ("08:20", 24.5),
+                            ("08:51", 24.5), ("08:52", 24.51), ("12:00", 24.9)):
+                fh.write(f"2026-12-20T{at}:00\t180\t{lat}\t39.6\t8.0\n")
+        self.tell("take_track " + track)
+        parts = json.loads(self.tell("day_track 2026-12-20"))["parts"]
+        clock = [[f"{s[0] // 3600:02}:{s[0] // 60 % 60:02}" for s in p] for p in parts]
+        # 08:05 is the same place; 08:20 is too, but standing still is said.
+        self.assertEqual([["08:00", "08:20"], ["08:51", "08:52"], ["12:00"]], clock)
 
     def test_storage_that_refuses_old_timestamps_is_not_a_failure(self):
         """It was: "0 done, 3 failed", for three photos that were written."""

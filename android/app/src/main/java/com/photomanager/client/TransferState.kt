@@ -3,6 +3,7 @@ package com.photomanager.client
 import android.content.Context
 import com.photomanager.client.data.Load
 import com.photomanager.client.data.Loads
+import com.photomanager.client.data.DayWay
 import com.photomanager.client.data.PhoneTimeline
 import com.photomanager.client.data.Api
 import com.photomanager.client.data.ApiError
@@ -105,7 +106,27 @@ class TransferState(
     private val _scanning = MutableStateFlow(false)
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
 
-    private suspend fun showTimeline() { if (_timeline.value != null) _timeline.value = PhoneLibrary.timeline() }
+    private suspend fun showTimeline() { if (_timeline.value != null) readTimeline() }
+
+    private suspend fun readTimeline() {
+        val got = PhoneLibrary.timeline()
+        _timeline.value = got
+        // The day on show stays on show, with what is new in it. At first, the newest.
+        val shown = _way.value?.day?.takeIf { it in got?.all.orEmpty() }
+        val day = wanted?.takeIf { it in got?.all.orEmpty() } ?: shown ?: got?.all?.lastOrNull()
+        if (day == null) _way.value = null else openDay(day)
+    }
+
+    private val _way = MutableStateFlow<DayWay?>(null)
+    /** The day the scrubber goes through. */
+    val way: StateFlow<DayWay?> = _way.asStateFlow()
+    private var wanted: java.time.LocalDate? = null
+
+    /** Only the last day asked for may come on show, however long an earlier one takes. */
+    fun openDay(day: java.time.LocalDate) {
+        wanted = day
+        scope.launch { val got = PhoneLibrary.way(day); if (wanted == day && got != null) _way.value = got }
+    }
 
     /** Look through the phone's photos for where they were taken. The first time takes a while; what is known shows at once. */
     fun scanPlaces() = scope.launch {
@@ -113,11 +134,11 @@ class TransferState(
         _scanning.value = true
         try {
             if (PhoneLibrary.start(context) == null) { say("The library on this phone did not start."); return@launch }
-            _timeline.value = PhoneLibrary.timeline()
+            readTimeline()
             // A phone with years of photos on it is read in parts, and shows each as it is done.
             do {
                 val got = PhoneLibrary.scanPlaces(context, seconds = 20) ?: break
-                _timeline.value = PhoneLibrary.timeline()
+                readTimeline()
             } while (!got.whole)
         } finally { _scanning.value = false }
     }

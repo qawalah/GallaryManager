@@ -285,20 +285,58 @@ def places(leave_out="", seconds="120"):
         return json.dumps({"photos": len(fixes), "ready": not index.busy()})
 
 
-def days(most="400"):
-    """Where this phone was, a day at a time, newest first: from its photos and
-    from the positions it wrote down (or a Timeline imported here)."""
-    from core import geo, timeline
+def _known():
+    """Every position there is: ("photos" or "written", the position)."""
+    from core import timeline
     from core.store import store_path
-    by_day = {}
-    count = {"photos": 0, "written": 0}
     for what, path in (("photos", _photos_store()),
                        ("written", store_path("timeline.tsv"))):
-        if not timeline.store_info(path).ok:
+        if timeline.store_info(path).ok:
+            for f in timeline.read_store(path):
+                yield what, f
+
+
+def day_track(day):
+    """One day's way, for the scrubber: its stretches, each a list of
+    [seconds since midnight, latitude, longitude].
+
+    The rules are those of CrossedPaths, whose scrubber this is (`thin_track`
+    there). Half an hour with nothing known ends a stretch, so that nobody draws
+    a straight line through it. A position within 15 metres of the last adds
+    nothing, unless ten minutes went by: standing still is something too. And a
+    stretch may be a single position, which is all a day at home often is.
+    """
+    from core import geo
+    here = sorted(((f.local, what, f) for what, f in _known()
+                   if f.local.date().isoformat() == day), key=lambda one: one[0])
+    parts, last, before = [], None, 0
+    for when, _, f in here:
+        at = when.hour * 3600 + when.minute * 60 + when.second
+        if last is None or at - before > 1800:
+            parts.append([])
+        elif (at - before <= 600
+              and geo.distance_m(last.lat, last.lon, f.lat, f.lon) < 15):
             continue
-        for f in timeline.read_store(path):
-            count[what] += 1
-            by_day.setdefault(f.local.date(), []).append((f.local, what, f))
+        parts[-1].append([at, round(f.lat, 6), round(f.lon, 6)])
+        last, before = f, at
+    every = -(-sum(map(len, parts)) // 2000)
+    if every > 1:
+        parts = [p[::every] + ([p[-1]] if (len(p) - 1) % every else [])
+                 for p in parts]
+    return json.dumps({"day": day, "parts": parts,
+                       "photos": sum(1 for one in here if one[1] == "photos")})
+
+
+def days(most="400"):
+    """Where this phone was, a day at a time, newest first: from its photos and
+    from the positions it wrote down (or a Timeline imported here). "all" names
+    every day there is; only the newest `most` are described."""
+    from core import geo
+    by_day = {}
+    count = {"photos": 0, "written": 0}
+    for what, f in _known():
+        count[what] += 1
+        by_day.setdefault(f.local.date(), []).append((f.local, what, f))
     out = []
     for day in sorted(by_day, reverse=True)[:int(most)]:
         here = sorted(by_day[day], key=lambda one: one[0])
@@ -318,7 +356,8 @@ def days(most="400"):
                     "km": round(metres / 1000, 1),
                     "path": [[round(f.lat, 6), round(f.lon, 6)] for f in drawn]})
     return json.dumps(dict(count, first=min(by_day).isoformat() if by_day else "",
-                           total=len(by_day), days=out))
+                           total=len(by_day), days=out,
+                           all=[d.isoformat() for d in sorted(by_day)]))
 
 
 def photo_lines(wanted):

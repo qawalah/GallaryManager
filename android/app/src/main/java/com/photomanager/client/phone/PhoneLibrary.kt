@@ -7,6 +7,7 @@ import com.chaquo.python.PyException
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.photomanager.client.data.Api
+import com.photomanager.client.data.DayWay
 import com.photomanager.client.data.Link
 import com.photomanager.client.data.Server
 import com.photomanager.client.data.str
@@ -133,6 +134,10 @@ object PhoneLibrary {
 
     suspend fun timeline(): PhoneTimeline? = quietly {
         PhoneTimeline.read(Json.parseToJsonElement(glue().callAttr("days").toString()) as JsonObject) }
+
+    /** One day of it, moment by moment. */
+    suspend fun way(day: java.time.LocalDate): DayWay? = quietly {
+        DayWay.read(Json.parseToJsonElement(glue().callAttr("day_track", day.toString()).toString()) as JsonObject) }
 
     /** What the phone's photos say of these days, as the lines a server takes. */
     suspend fun photoLines(days: Set<java.time.LocalDate>): List<String> = quietly {

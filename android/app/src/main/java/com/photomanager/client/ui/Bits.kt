@@ -94,8 +94,8 @@ fun SideKey(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean
 
 /** Words that can be pressed, standing under other words: lined up with them, whatever room a finger needs. */
 @Composable
-fun WordKey(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) =
-    TextButton(onClick, modifier.offset(x = (-12).dp), shape = Key, content = content)
+fun WordKey(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
+    TextButton(onClick, modifier.offset(x = (-12).dp), enabled, shape = Key, content = content)
 
 /** What was counted and how many. A long answer (a path) goes under its question, not against it. */
 @Composable

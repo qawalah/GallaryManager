@@ -26,7 +26,8 @@ them, add locations (from where the phone was, or one place for all), find the
 blurry ones, and send them to a server. Each step can also run by itself as
 photos arrive. *Phone backup*: chosen folders to a server, now or every hour.
 Every copy is checked after it lands. *Timeline*: where this phone was, a day at a
-time, from the locations in its own photos and the positions it wrote down.
+time, from the locations in its own photos and the positions it wrote down. A
+slider, or Play, goes through a day along its way; a street map is a switch.
 
 **View** — the photos of the library chosen at the top, a server or **This
 phone**, on these tabs:

@@ -210,7 +210,13 @@ network** by that name, so renaming that button means changing `startFind` in
 - **3.5.0's HEIC pictures and flows were tried on an Android 9 emulator, not a phone**: photos from
   real phones, upright and turned, and a flow that ran after the app had been ended. A photo of 48 or
   200 million pixels has not been seen decoded: that emulator's own decoder refuses them.
-- **3.4.0's folders for each shoot, Timeline and editors have not been on a real phone.**
+- **The Timeline's scrubber is CrossedPaths'** (`qawalah/crossedpaths`, `mobile/src/geo.js` and
+  `MyTimelineScreen.js`), with its rules: half an hour without a position ends a stretch, and
+  the dot never travels through a gap. `pm_phone.day_track` cuts the day, `data/DayWay.kt` goes
+  along it. Streets are OpenStreetMap's pictures, fetched by an image loader of their own that
+  carries no password, and only when *Street map* is on. Do not switch it on by default: it
+  tells somebody else's server where the phone was. "Have I been here?" was not brought over.
+- **3.4.0's folders for each shoot, Timeline and editors, and 3.5.0's going through a day, have not been on a real phone.**
 - **On Android's shared storage a rewritten photo gets a new file date.** Older
   Androids refuse to set the old one (`pm_phone._forgive_stamps`). The date
   taken, inside the photo, is untouched.

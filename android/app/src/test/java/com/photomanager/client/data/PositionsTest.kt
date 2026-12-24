@@ -105,4 +105,37 @@ class PositionsTest {
         assertEquals(listOf(24.5 to 39.6, 24.6 to 39.7), t.days[0].path)
         assertEquals(11.4, t.days[0].km, 0.0)
     }
+
+    private val way = DayWay.read(kotlinx.serialization.json.Json.parseToJsonElement(
+        """{"day":"2026-12-20","photos":2,"parts":[[[1000,24.0,39.0],[2000,24.1,39.2]],[[9000,25.0,40.0]],[]]}""") as kotlinx.serialization.json.JsonObject)!!
+
+    @Test fun theScrubberGoesAlongTheWayAndNeverThroughAGap() {
+        assertEquals(1000 to 9000, way.from to way.to)
+        assertEquals(24.05, way.at(1500)!!.lat, 1e-9)
+        assertEquals("nearer the one before", 24.1, way.at(5000)!!.lat, 0.0)
+        assertEquals("nearer the one after", 25.0, way.at(6000)!!.lat, 0.0)
+        assertEquals(24.0, way.at(0)!!.lat, 0.0)
+        assertEquals(25.0, way.at(80_000)!!.lat, 0.0)
+        assertEquals("02:30", DayWay.clock(9000))
+    }
+
+    @Test fun whatHasBeenGoneEndsWhereThePhoneWas() {
+        assertEquals(listOf(1000, 1500), way.until(1500).single().map { it.at })
+        assertEquals(listOf(2), way.until(5000).map { it.size })
+        assertEquals(way.parts, way.until(9000))
+        assertEquals(0, way.until(10).size)
+    }
+
+    @Test fun theWholeDayFitsAndTheFingersKeepWhatTheyHold() {
+        val v = MapView.around(way.spots, 1000f, 600f, 50f)!!
+        for (s in way.spots) {
+            assertEquals(500f, v.left(s.lon, 1000f), 450.5f); assertEquals(300f, v.top(s.lat, 600f), 250.5f)
+        }
+        // Twice as close around a place: it stays under the fingers.
+        val s = way.spots[1]; val x = v.left(s.lon, 1000f) - 500; val y = v.top(s.lat, 600f) - 300
+        val near = v.moved(0f, 0f, 2f, x, y)
+        assertEquals(x, near.left(s.lon, 1000f) - 500, 0.5f); assertEquals(y, near.top(s.lat, 600f) - 300, 0.5f)
+        assertEquals(24.1, MapView.north(MapView.south(24.1)), 1e-9)
+        assertEquals("one place is shown with its surroundings", 0.006 / 360 * MapView.around(way.spots.take(1), 1000f, 600f, 50f)!!.scale, 500.0, 0.5)
+    }
 }

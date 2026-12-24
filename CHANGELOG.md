@@ -5,8 +5,8 @@ in `app/version.py`, and the page header shows it.
 
 ## 4.6.2 - 2026-12-24
 
-The phone's own library shows HEIC photos and runs its flows with the app closed, with
-Android app 3.5.0. On the NAS and the PC nothing changes.
+The phone's own library shows HEIC photos, runs its flows with the app closed, and plays
+back a day of its Timeline, with Android app 3.5.0. On the NAS and the PC nothing changes.
 
 ### Added
 
@@ -16,6 +16,10 @@ Android app 3.5.0. On the NAS and the PC nothing changes.
 - **Android: flows run with the app closed.** Android wakes the app when one is due, at most
   every 15 minutes. One that needs more than nine minutes goes on while the phone charges.
   A flow that fails says so once in a notification.
+- **Android: go through a day on the Timeline**, as in CrossedPaths. Pick a year, month and
+  day, drag the slider or press Play, and a dot follows the way the phone went. Dashes show
+  where nothing was recorded. A street map can be switched on under it; it is off at first,
+  because OpenStreetMap then learns which area you look at.
 
 ## 4.6.1 - 2026-12-23
 
