@@ -81,3 +81,7 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   on it, Android 9 ran. (2026-12-24)
 - **A check made for one way in belongs on every way in.** Cards asked the whole server what it had; the phone backup and
   the inbox asked only their own folder, and sent copies of photos sorted elsewhere. (2026-12-24) → DevStore
+- **A page of every chart, open, is a page nobody reads.** With a real library Home was a dozen screens long. Fold each
+  part under one line that already answers it, and keep how it was left. (2026-12-24) → DevStore
+- **Try a bar chart with one large number and a few small ones.** Seven beside eighteen thousand was drawn as nothing;
+  the sample library is too even to show it. (2026-12-24) → DevStore

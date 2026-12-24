@@ -12,7 +12,7 @@ anything looks.
 ## Build and test (from this folder)
 
 ```
-./gradlew assembleDebug testDebugUnitTest lintDebug   # 163 tests, lint 0 errors
+./gradlew assembleDebug testDebugUnitTest lintDebug   # 175 tests, lint 0 errors
 ./gradlew assembleDebug -Pemulator                    # adds x86_64, for an emulator
 PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest   # adds ScreensTest and PicturesTest
 ```

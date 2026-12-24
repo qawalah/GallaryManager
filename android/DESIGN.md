@@ -18,7 +18,7 @@ two share the typeface and the five colours of the groups of tools.
 |---|---|
 | `ui/Theme.kt` | the colours by day and by night, `Table` (what Material has no role for), type, corners |
 | `ui/Marks.kt` | the pencil: `Mark.LOOP`, `CROSS`, `TICK`, `LINE` |
-| `ui/Art.kt` | film (`Rebate`, `FilmProgress`, `FilmMeter`), the iris, the objects (`Thing`) |
+| `ui/Art.kt` | film (`Rebate`, `FilmProgress`), the iris, the objects (`Thing`) |
 | `ui/Icons.kt` | `Ico`, the one icon set (24 grid, 1.8 stroke) |
 | `ui/Bits.kt` | keys, `Pick`, `PicTile`, `Slide`, `FolderWith`, `Empty`, `Trouble` |
 | `res/font/archivo.ttf` | Archivo, variable in weight and width (SIL OFL, `assets/licenses/Archivo-OFL.txt`, in the APK too) |
@@ -52,6 +52,9 @@ two share the typeface and the five colours of the groups of tools.
   theme. Stars & tags is a print marked in pencil, Cull a contact sheet. A new group of tools gets the archive box until `thingFor` knows it.
 - **The Timeline's slider is the pencil going along a day** (`ui/WayMap.kt`): the way so far is in ink, the
   rest faint, and dashes stand where nothing was recorded. Streets come only when switched on.
+- **Home is folded** (3.7.0, owner 2026-12-24). A section is a drawing, its name and
+  one line that says what it comes to. Pressed, it shows the first few, then all. The
+  drawing is on the header only (`thingOf`), and inside are plain bars and figures.
 - **A graphic tells the truth.** The iris is open as far as the f-number says,
   the camera's lens opens while it is receiving, a lit frame is work done.
 - **Motion is 180 to 600 ms, fast to leave and slow to settle** (`Settle`). The

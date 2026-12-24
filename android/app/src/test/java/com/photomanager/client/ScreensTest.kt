@@ -1,5 +1,6 @@
 package com.photomanager.client
 
+import com.photomanager.client.ui.largest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
@@ -160,14 +161,37 @@ class ScreensTest {
     }
 
     @Test fun homeShowsTheLibrary() {
+        ui.onNodeWithTag("home").performScrollToNode(hasText("Library figures"))
+        ui.onNodeWithText("Everything, all trees").assertDoesNotExist()
+        ui.onNodeWithText("Library figures").performClick()
         ui.onNodeWithText("Everything, all trees").assertExists()
         // Below the newest photos since 3.0.0, so it is scrolled to.
         ui.onNodeWithTag("home").performScrollToNode(hasText("Which camera"))
         ui.onAllNodesWithText("Which camera").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
     }
 
+    /** Shut, then the first few, then all of it, and as it was left the next time. */
+    @Test fun aSectionOfHomeOpensInTwoSteps() {
+        val c = vm.home.value.board!!.charts.first { it.dim == "camera" }
+        assertTrue("the sample has more cameras than the first few", c.rows.size > 3)
+        val few = largest(c.rows, 3); val least = (c.rows - few.toSet()).first()
+        fun shown(b: com.photomanager.client.data.Bucket) =
+            ui.onAllNodesWithText(b.label, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        ui.onNodeWithTag("home").performScrollToNode(hasText(c.title))
+        assertTrue(few.none { shown(it) })
+        ui.onNodeWithText(c.title).performClick(); ui.waitForIdle()
+        assertTrue(few.all { shown(it) } && !shown(least))
+        ui.onNodeWithText("Show all ${c.rows.size}").performScrollTo().performClick(); ui.waitForIdle()
+        assertTrue(shown(least))
+        assertEquals(mapOf("camera" to com.photomanager.client.data.Fold.ALL),
+                     com.photomanager.client.data.AppPrefs(vm.getApplication()).now.value.homeOpen)
+        ui.onNodeWithText(c.title).performScrollTo().performClick(); ui.waitForIdle()
+        assertTrue(c.rows.none { shown(it) })
+    }
+
     @Test fun aBarOnHomeAsksThePhotosGrid() {
-        ui.onNodeWithTag("home").performScrollToNode(hasAnyDescendant(hasText("Lumix GH4 (DMC-GH4)")) or hasText("Lumix GH4 (DMC-GH4)"))
+        vm.prefs.change { it.copy(homeOpen = mapOf("camera" to com.photomanager.client.data.Fold.ALL)) }
+        ui.onNodeWithTag("home").performScrollToNode(hasText("Which camera"))
         ui.onNodeWithText("Lumix GH4 (DMC-GH4)", useUnmergedTree = true).performScrollTo().performClick()
         until(15_000) { vm.grid.value.items.isNotEmpty() && !vm.grid.value.loading }
         assertEquals(Where.PHOTOS, vm.where.value)

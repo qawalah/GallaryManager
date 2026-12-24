@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
@@ -93,14 +94,15 @@ class PicturesTest {
         until(30_000) { vm.home.value.board != null && !vm.home.value.latest.isNullOrEmpty() && !vm.busy.value }
         vm.note.value?.let { vm.clearNote(it) }
         shot("01-home")
-        ui.onNodeWithTag("home").performScrollToIndex(6); shot("02-home-figures")
-        ui.onNodeWithTag("home").performScrollToIndex(12); shot("03-home-charts")
-        val board = vm.home.value.board!!
-        val lens = board.charts.filter { it.rows.isNotEmpty() }.indexOfFirst { it.dim == "aperture" }
-        if (lens >= 0) {
-            val before = 2 + (if (vm.home.value.waiting > 0) 1 else 0) + (board.tiles.size + 1) / 2 + board.meters.size
-            ui.onNodeWithTag("home").performScrollToIndex(before + lens); shot("04-home-lens")
-        }
+        val fold = com.photomanager.client.data.Fold.entries
+        ui.onNodeWithTag("home").performScrollToNode(androidx.compose.ui.test.hasText("How far along")); shot("02-home-shut")
+        ui.onNodeWithTag("home").performScrollToNode(androidx.compose.ui.test.hasText("Edit Home")); shot("02-home-shut-end")
+        val dims = vm.home.value.board!!.charts.map { it.dim }
+        vm.prefs.change { it.copy(homeOpen = (dims + "figures" + "meters").associateWith { fold[1] }) }
+        ui.onNodeWithTag("home").performScrollToIndex(2); shot("03-home-some")
+        vm.prefs.change { it.copy(homeOpen = (dims + "figures" + "meters").associateWith { fold[2] }) }
+        ui.onNodeWithTag("home").performScrollToNode(androidx.compose.ui.test.hasText("Focal length")); shot("04-home-all")
+        vm.prefs.change { it.copy(homeOpen = emptyMap()) }
         vm.go(Where.PHOTOS); until(20_000) { vm.grid.value.items.isNotEmpty() }; shot("05-photos")
         ui.onNode(hasContentDescription(vm.grid.value.items[1].name)).performTouchInput { down(center); advanceEventTime(700); up() }
         ui.onNode(hasContentDescription(vm.grid.value.items[4].name)).performClick()

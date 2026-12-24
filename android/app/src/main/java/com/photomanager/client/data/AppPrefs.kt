@@ -24,11 +24,16 @@ enum class HomePart(val words: String) {
     METERS("How far along"), CHARTS("Charts"),
 }
 
+/** How much of a section of Home is showing: its name alone, the first of it, or all of it. */
+enum class Fold { SHUT, SOME, ALL }
+
 /** What this app keeps for itself on this phone. Nothing here belongs to a library. */
 data class AppSettings(val look: Light = Light.PHONE, val opens: Opens = Opens.HOME, val tiles: Tiles = Tiles.MEDIUM,
                        val homeOrder: List<HomePart> = HomePart.entries, val homeOff: Set<HomePart> = emptySet(),
                        /** Streets behind the Timeline's way. Off until asked for: whoever draws them learns where to. */
-                       val streets: Boolean = false) {
+                       val streets: Boolean = false,
+                       /** The sections of Home left open. One that is not named here is shut. */
+                       val homeOpen: Map<String, Fold> = emptyMap()) {
     /** Up one place on Home. */
     fun up(p: HomePart): AppSettings {
         val at = homeOrder.indexOf(p)
@@ -47,7 +52,10 @@ class AppPrefs(context: Context) {
     private val _now = MutableStateFlow(AppSettings(
         read("look", Light.PHONE), read("opens", Opens.HOME), read("tiles", Tiles.MEDIUM),
         // A part this phone has not met is put last and shown: only what was put away is away.
-        parts("homeOrder").let { it + (HomePart.entries - it.toSet()) }, parts("homeOff").toSet(), kept.getBoolean("streets", false)))
+        parts("homeOrder").let { it + (HomePart.entries - it.toSet()) }, parts("homeOff").toSet(), kept.getBoolean("streets", false),
+        kept.getString("homeOpen", "").orEmpty().split(',').mapNotNull { one ->
+            Fold.entries.firstOrNull { it.name == one.substringAfterLast('=') }?.let { one.substringBeforeLast('=') to it }
+        }.toMap()))
     val now: StateFlow<AppSettings> = _now.asStateFlow()
 
     /** A word a newer version of the app wrote is not one to stop at. */
@@ -63,6 +71,7 @@ class AppPrefs(context: Context) {
             .putString("tiles", s.tiles.name)
             .putString("homeOrder", s.homeOrder.joinToString(",") { it.name })
             .putString("homeOff", s.homeOff.joinToString(",") { it.name })
+            .putString("homeOpen", s.homeOpen.filterValues { it != Fold.SHUT }.entries.joinToString(",") { "${it.key}=${it.value.name}" })
             .putBoolean("streets", s.streets).apply()
         _now.value = s
     }
