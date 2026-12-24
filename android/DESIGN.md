@@ -50,6 +50,8 @@ two share the typeface and the five colours of the groups of tools.
   which way photos come in, what an empty page would hold. It is drawn in code
   (`Thing`, on a 100 by 100 board), so it is sharp at any size and follows the
   theme. Stars & tags is a print marked in pencil, Cull a contact sheet. A new group of tools gets the archive box until `thingFor` knows it.
+- **The Timeline's slider is the pencil going along a day** (`ui/WayMap.kt`): the way so far is in ink, the
+  rest faint, and dashes stand where nothing was recorded. Streets come only when switched on.
 - **A graphic tells the truth.** The iris is open as far as the f-number says,
   the camera's lens opens while it is receiving, a lit frame is work done.
 - **Motion is 180 to 600 ms, fast to leave and slow to settle** (`Settle`). The

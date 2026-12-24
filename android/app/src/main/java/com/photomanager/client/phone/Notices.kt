@@ -13,15 +13,16 @@ import com.photomanager.client.R
 object Notices {
     const val PHONE = 1
     const val SENDING = 2
-    private const val TROUBLE = 3
+    const val TROUBLE = 3
+    const val FLOW = 4
     private const val CHANNEL = "work"
     private const val ALARMS = "trouble"
 
-    /** A backup that ran by itself and did not work: the one thing worth interrupting for. */
-    fun trouble(context: Context, title: String, text: String) {
+    /** A backup or a flow that ran by itself and did not work: the one thing worth interrupting for. */
+    fun trouble(context: Context, title: String, text: String, id: Int = TROUBLE) {
         val m = context.getSystemService(NotificationManager::class.java)
-        m.createNotificationChannel(NotificationChannel(ALARMS, "Backup problems", NotificationManager.IMPORTANCE_DEFAULT))
-        m.notify(TROUBLE, Notification.Builder(context, ALARMS)
+        m.createNotificationChannel(NotificationChannel(ALARMS, "Problems", NotificationManager.IMPORTANCE_DEFAULT))
+        m.notify(id, Notification.Builder(context, ALARMS)
             .setSmallIcon(R.drawable.ic_notice).setContentTitle(title).setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
             .setContentIntent(open(context)).build())

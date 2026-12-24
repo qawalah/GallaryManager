@@ -158,7 +158,7 @@ internal fun Head(title: String, onBack: () -> Unit) = Row(Modifier.padding(top 
 }
 
 @Composable
-private fun OnOff(label: String, on: Boolean, note: String = "", set: (Boolean) -> Unit) =
+internal fun OnOff(label: String, on: Boolean, note: String = "", set: (Boolean) -> Unit) =
     Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = set).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text(label); if (note.isNotBlank()) Line(note) }

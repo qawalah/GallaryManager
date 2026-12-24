@@ -1,9 +1,9 @@
-# Gallery Manager: Android app 3.5.0
+# Gallery Manager: Android app 3.6.0
 
 Photo Manager on a phone: on the photos of a server (release 2.0.0 or later;
 4.1.0 or later to send photos to it, 4.2.0 to remove sent ones, 4.4.0 to recognize what is on a card, 4.7.0 to go on with a long video) or on the phone's own.
 
-    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-3.5.0-debug.apk
+    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-3.6.0-debug.apk
     ./gradlew testDebugUnitTest    → 163 JVM tests (needs python3)
     ./gradlew lintDebug
 
@@ -16,6 +16,7 @@ look is "the light table": `DESIGN.md`.
 apply, what happened. On **This phone** they run on the phone itself. The tools
 that are an editor (flows, chart bands, camera names, renaming) have screens of
 their own; the library's full page is one key away.
+Flows on this phone also run with the app closed, when Android wakes it for one.
 
 **Transfer** — *Camera*: the phone becomes an FTP server. Put the camera on the
 phone's hotspot or the same Wi-Fi, enter the address, port, user and password
@@ -26,7 +27,8 @@ blurry ones, and send them to a server. Each step can also run by itself as
 photos arrive. *Phone backup*: chosen folders to a server, now or every hour,
 only on Wi-Fi, while charging or during certain hours if you like. What the server has in any folder is not sent again.
 Every copy is checked after it lands. *Timeline*: where this phone was, a day at a
-time, from the locations in its own photos and the positions it wrote down.
+time, from the locations in its own photos and the positions it wrote down. A
+slider, or Play, goes through a day along its way; a street map is a switch.
 
 **View** — the photos of the library chosen at the top, a server or **This
 phone**, on these tabs:

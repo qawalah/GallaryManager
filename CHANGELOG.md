@@ -3,6 +3,24 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.7.1 - 2026-12-24
+
+The phone's own library shows HEIC photos, runs its flows with the app closed, and plays
+back a day of its Timeline, with Android app 3.6.0. On the NAS and the PC nothing changes.
+
+### Added
+
+- **Android: HEIC photos have a picture on "This phone".** Android's own decoder reads
+  them, so thumbnails and the viewer show them, and Find blurry, Check exposure and Make
+  previews look at them too. Needs Android 9 or later.
+- **Android: flows run with the app closed.** Android wakes the app when one is due, at most
+  every 15 minutes. One that needs more than nine minutes goes on while the phone charges.
+  A flow that fails says so once in a notification.
+- **Android: go through a day on the Timeline**, as in CrossedPaths. Pick a year, month and
+  day, drag the slider or press Play, and a dot follows the way the phone went. Dashes show
+  where nothing was recorded. A street map can be switched on under it; it is off at first,
+  because OpenStreetMap then learns which area you look at.
+
 ## 4.7.0 - 2026-12-24
 
 A phone backup that sends nothing twice, keeps to its hours and goes on where it

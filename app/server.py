@@ -3140,6 +3140,55 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(job.state())
 
 
+# One round of the flows at a time: the loop and a phone waking the app for them
+# must not both start the same one.
+_FLOW_TURN = threading.Lock()
+# When each flow last ran here, in case the note of it cannot be written.
+_FLOWS_SEEN: dict = {}
+
+
+def flow_due_at(flow, seen: dict) -> float:
+    """When this flow is next due, in seconds since 1970. 0: not run by the app."""
+    from core import flows as _f
+    if not flow.on or flow.fired_by != _f.BY_APP:
+        return 0.0
+    return float(seen.get(flow.id) or 0) + max(1, int(flow.every or 15)) * 60
+
+
+def run_due_flows(early: float = 0.0, cancelled=None, also=()) -> list:
+    """Run every flow that is due, once. [(flow, its reports)] for those that ran.
+
+    `early` is how many seconds before its time a flow may go: a phone wakes an
+    app when it suits the phone, and a minute too soon must not cost a flow its
+    whole turn. `cancelled` ends it between two photos, as Stop does. `also` is
+    the ids of flows that were ended that way and are to go on now, due or not;
+    one that was switched off since is left alone like any other.
+    """
+    from core import flows as _f
+    ran = []
+    with _FLOW_TURN:
+        seen = _f.fired()
+        for name, when in _FLOWS_SEEN.items():
+            seen[name] = max(when, float(seen.get(name) or 0))
+        # Read every time round, so adding a flow, reordering its steps or
+        # changing an interval takes effect on the next minute rather than
+        # on the next restart. An app you have to restart to change a
+        # schedule is an app whose schedule is whatever it was the day you
+        # set it up.
+        for flow in _f.read():
+            due = flow_due_at(flow, seen)
+            if not due or (flow.id not in also and time.time() + early < due):
+                continue
+            if cancelled and cancelled():
+                break
+            seen[flow.id] = _FLOWS_SEEN[flow.id] = time.time()
+            _f.note_fired(seen)
+            from app.tasks.automation import one_pass
+            ran.append((flow, one_pass(flow, cancelled=cancelled)))
+            LAST_PASS[0] = time.time()
+    return ran
+
+
 def automation_loop(stop=None) -> None:
     """The background half of the Automation tab: every flow that runs itself.
 
@@ -3156,27 +3205,11 @@ def automation_loop(stop=None) -> None:
     avoid, so every pass is wrapped and the loop goes round again.
     """
     from core import flows as _f
-    seen: dict = _f.fired()
-    LAST_PASS[0] = max([LAST_PASS[0], *seen.values()])
+    LAST_PASS[0] = max([LAST_PASS[0], *_f.fired().values()])
     while not (stop and stop()):
         time.sleep(30)
         try:
-            # Read every time round, so adding a flow, reordering its steps or
-            # changing an interval takes effect on the next minute rather than
-            # on the next restart. An app you have to restart to change a
-            # schedule is an app whose schedule is whatever it was the day you
-            # set it up.
-            for flow in _f.read():
-                if not flow.on or flow.fired_by != _f.BY_APP:
-                    continue
-                every = max(1, int(flow.every or 15)) * 60
-                if time.time() - float(seen.get(flow.id) or 0) < every:
-                    continue
-                seen[flow.id] = time.time()
-                _f.note_fired(seen)
-                from app.tasks.automation import one_pass
-                one_pass(flow)
-                LAST_PASS[0] = time.time()
+            run_due_flows()
         except Exception:                              # noqa: BLE001
             # Said out loud, but never fatal: the next pass may well work, and
             # the History tab is where a run that half-happened is recorded.

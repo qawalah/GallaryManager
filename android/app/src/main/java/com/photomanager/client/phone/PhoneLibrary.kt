@@ -7,6 +7,7 @@ import com.chaquo.python.PyException
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.photomanager.client.data.Api
+import com.photomanager.client.data.DayWay
 import com.photomanager.client.data.Link
 import com.photomanager.client.data.Server
 import com.photomanager.client.data.str
@@ -98,6 +99,24 @@ object PhoneLibrary {
 
     suspend fun busy(): Boolean = quietly { glue().callAttr("busy").toBoolean() } ?: false
 
+    /** What the flows need of Android. Null when the library is not running. */
+    suspend fun flowTimes(): FlowTimes? = quietly {
+        val o = Json.parseToJsonElement(glue().callAttr("flows").toString()) as JsonObject
+        FlowTimes(o.str("next").toLongOrNull() ?: 0, o.int("every"))
+    }
+
+    data class Flows(val cut: List<String>, val wrong: List<String>)
+
+    /** The flows that are due, and [rest], one after the other. Returns when they are done or [stopFlows] is called. */
+    suspend fun runFlows(rest: String): Flows? = quietly {
+        val o = Json.parseToJsonElement(glue().callAttr("run_flows", rest).toString()) as JsonObject
+        fun words(k: String) = (o[k] as? kotlinx.serialization.json.JsonArray).orEmpty()
+            .mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+        Flows(words("cut"), words("wrong"))
+    }
+
+    fun stopFlows() { try { glue().callAttr("stop_flows") } catch (e: PyException) { } }
+
     /**
      * Everything this phone knows about where it was, ready for its own Geotag:
      * the positions it wrote down, and those its photos carry. Null when the
@@ -115,6 +134,10 @@ object PhoneLibrary {
 
     suspend fun timeline(): PhoneTimeline? = quietly {
         PhoneTimeline.read(Json.parseToJsonElement(glue().callAttr("days").toString()) as JsonObject) }
+
+    /** One day of it, moment by moment. */
+    suspend fun way(day: java.time.LocalDate): DayWay? = quietly {
+        DayWay.read(Json.parseToJsonElement(glue().callAttr("day_track", day.toString()).toString()) as JsonObject) }
 
     /** What the phone's photos say of these days, as the lines a server takes. */
     suspend fun photoLines(days: Set<java.time.LocalDate>): List<String> = quietly {

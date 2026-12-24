@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Assume.assumeTrue
@@ -149,9 +150,16 @@ class PicturesTest {
         val days = listOf(24.0 to 11.4, 23.0 to 0.0, 21.0 to 132.0).map { (d, km) ->
             com.photomanager.client.data.PlaceDay(java.time.LocalDate.of(2026, 12, d.toInt()), 34, 120, "09:10", if (km == 0.0) "09:10" else "18:42", km,
                 (0..(km.toInt() * 2).coerceAtMost(30)).map { i -> 24.5 + kotlin.math.sin(i / 4.0) / 50 to 39.6 + i / 700.0 }) }
+        val way = com.photomanager.client.data.DayWay(days[0].day, listOf(
+            (0..60).map { i -> com.photomanager.client.data.Spot(33_000 + i * 240, 24.5 + kotlin.math.sin(i / 9.0) / 60, 39.6 + i / 1500.0) },
+            listOf(com.photomanager.client.data.Spot(62_000, 24.53, 39.62)), listOf(com.photomanager.client.data.Spot(67_320, 24.5, 39.6))), 34)
         ui.activity.runOnUiThread { ui.activity.setContentView(androidx.compose.ui.platform.ComposeView(ui.activity).apply { setContent {
             com.photomanager.client.ui.PhotoManagerTheme { androidx.compose.material3.Surface {
-                com.photomanager.client.ui.TimelineDays(com.photomanager.client.data.PhoneTimeline(812, 4301, null, 96, days), false, back = {}, scan = {}) {} } } } }) }
+                com.photomanager.client.ui.TimelineDays(com.photomanager.client.data.PhoneTimeline(812, 4301, null, 96, days, days.map { it.day }.reversed()), false,
+                    back = {}, scan = {}, way = way) {} } } } }) }
+        settle(6)
+        ui.onNodeWithContentDescription("Time of day").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(43_800f) }
+        ui.onNodeWithText("12:10").assertExists()
         shot("24-timeline")
     }
 }

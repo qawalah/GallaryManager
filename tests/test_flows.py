@@ -370,8 +370,9 @@ class DsmFiresIt(Flows):
         past each other."""
         import inspect
         from app import server
-        source = inspect.getsource(server.automation_loop)
+        source = inspect.getsource(server.flow_due_at)
         self.assertIn("BY_APP", source)
+        self.assertIn("flow_due_at(", inspect.getsource(server.run_due_flows))
 
     def test_and_the_bar_does_not_claim_to_be_running_it(self):
         from app import server

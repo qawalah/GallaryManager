@@ -571,17 +571,20 @@ class TheTab(Loop):
         schedule is whatever it was the day you set it up."""
         import inspect
         from app import server
-        source = inspect.getsource(server.automation_loop)
+        source = inspect.getsource(server.run_due_flows)
         self.assertIn("_f.read()", source)
-        self.assertIn("while", source)
+        loop = inspect.getsource(server.automation_loop)
+        self.assertIn("while", loop)
+        self.assertIn("run_due_flows()", loop)
 
     def test_and_leaves_a_flow_that_dsm_fires_alone(self):
         """Two things firing one flow is two passes moving the same photographs
         past each other."""
         import inspect
         from app import server
-        source = inspect.getsource(server.automation_loop)
+        source = inspect.getsource(server.flow_due_at)
         self.assertIn("BY_APP", source)
+        self.assertIn("flow_due_at(", inspect.getsource(server.run_due_flows))
 
     def test_and_never_dies_on_an_error(self):
         """A background thread that dies takes the automation with it and says
