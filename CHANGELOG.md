@@ -3,6 +3,22 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## Android 3.8.0 - 2026-12-24
+
+The Android app alone. The server stays at 4.7.1.
+
+### Changed
+
+- **The app decides the folder, not the camera.** Photos go straight into the folder the
+  Camera page names, whatever folder is set in the camera. Before, the camera's folder was
+  made inside it. Turn on Keep the camera's folders for that.
+- The notification and the Camera page say when the hotspot is on, and the page how many
+  devices joined. Android shows no icon for this hotspot.
+
+### Fixed
+
+- A photo the camera sent again, after a location was written into it, was kept twice.
+
 ## Android 3.7.0 - 2026-12-24
 
 The Android app alone. The server stays at 4.7.1.

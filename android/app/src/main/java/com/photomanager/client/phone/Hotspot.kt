@@ -14,7 +14,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 
 /** A hotspot as Android says it is: whether this phone runs it, and the network card it is on. */
-data class Group(val name: String, val password: String, val mine: Boolean, val card: String)
+data class Group(val name: String, val password: String, val mine: Boolean, val card: String, val joined: Int = 0)
 
 /** What the hotspot needs from Android. Answers come on the main thread. */
 interface Radio {
@@ -42,7 +42,7 @@ interface Radio {
  */
 class Hotspot(private val radio: Radio, private val name: String, private val password: String,
               private val fast: Boolean, private val tell: (Now) -> Unit) {
-    data class Now(val name: String = "", val password: String = "", val address: String = "", val error: String = "")
+    data class Now(val name: String = "", val password: String = "", val address: String = "", val error: String = "", val joined: Int = 0)
 
     private var asked = false
     private var over = false
@@ -57,7 +57,7 @@ class Hotspot(private val radio: Radio, private val name: String, private val pa
             asked = false
             when {
                 over -> if (g != null && ours(g)) radio.remove()
-                g != null && ours(g) -> tell(Now(g.name, g.password, radio.address(g.card)))
+                g != null && ours(g) -> tell(Now(g.name, g.password, radio.address(g.card), joined = g.joined))
                 // Somebody is casting to a television, or another app shares files.
                 g != null -> tell(Now(error = "Another app is using Wi-Fi Direct. Stop casting or sharing, and the hotspot starts."))
                 else -> {
@@ -117,7 +117,7 @@ class PhoneRadio(private val context: Context) : Radio {
     override fun group(then: (Group?) -> Unit) {
         val l = line() ?: return then(null)
         p2p!!.requestGroupInfo(l) { g ->
-            then(g?.let { Group(it.networkName.orEmpty(), it.passphrase.orEmpty(), it.isGroupOwner, it.`interface`.orEmpty()) }) }
+            then(g?.let { Group(it.networkName.orEmpty(), it.passphrase.orEmpty(), it.isGroupOwner, it.`interface`.orEmpty(), it.clientList?.size ?: 0) }) }
     }
 
     override fun create(name: String, password: String, fast: Boolean, then: (String) -> Unit) {

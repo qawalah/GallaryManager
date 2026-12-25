@@ -116,7 +116,15 @@ class Ledger(private val file: File) {
     /** Where these bytes from the camera are now, if they still are. A name of its own is another photo to the camera. */
     @Synchronized fun here(name: String, sha: String): File? =
         bySha[key(ARRIVED, sha)]?.takeIf { !it.gone }?.let { File(it.path) }
-            ?.takeIf { it.isFile && it.name.equals(name, true) }
+            ?.takeIf { it.isFile && sameName(it.name, name) }
+
+    /** Or the name with a number after it, given here because another photo had it. */
+    private fun sameName(here: String, sent: String): Boolean {
+        if (here.equals(sent, true)) return true
+        val stem = sent.substringBeforeLast('.'); val end = sent.removePrefix(stem)
+        return here.startsWith(stem + "_", true) && here.endsWith(end, true) && here.length > stem.length + 1 + end.length &&
+               here.substring(stem.length + 1, here.length - end.length).all { it.isDigit() }
+    }
 
     /** What came from the camera, as it came: its card holds the same bytes. */
     fun arrived(f: File, sha: String, size: Long) = add(Sent(ARRIVED, f.path, size, 0, sha, ""))

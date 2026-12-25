@@ -249,8 +249,11 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             if (spot != null) when {
                 spot.error.isNotBlank() -> Trouble(spot.error)
                 spot.address.isBlank() -> Line("Starting the hotspot")
-                spot.address != Hotspot.USUAL ->
-                    Trouble("Android gave the hotspot another address than ${Hotspot.USUAL} this time, because this phone's Wi-Fi uses the same numbers. " +
+                spot.address == Hotspot.USUAL -> Line((when (spot.joined) {
+                    0 -> "The hotspot is on."; 1 -> "The hotspot is on, 1 device joined."
+                    else -> "The hotspot is on, ${spot.joined} devices joined." }) +
+                    " Android shows no icon for it, only this app's notification.")
+                else -> Trouble("Android gave the hotspot another address than ${Hotspot.USUAL} this time, because this phone's Wi-Fi uses the same numbers. " +
                             "Leave that Wi-Fi and start again, or change it in the camera.")
             } else if (r.on && r.addresses.isEmpty())
                 Trouble("This phone is on no Wi-Fi. Turn on its hotspot or join the camera's network.")
@@ -283,6 +286,10 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                     TextBox(called, { called = it }, Modifier.fillMaxWidth(), label = { Text("Name of this shoot, if you like") }, singleLine = true)
                     Line("Photos go into ${Loads.folder(Storage.inbox, set.every, called).name}")
                 }
+                OnOff("Keep the camera's folders", set.cameraFolders,
+                      if (set.cameraFolders) "The folder set in the camera is made inside this one."
+                      else "The folder set in the camera is ignored. Everything goes where this page says.") { v ->
+                    t.change { it.copy(cameraFolders = v) } }
                 MainKey(onClick = {
                     // Kept first and read by the service, which starts a moment later.
                     t.startNamed(called) { open() }

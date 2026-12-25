@@ -54,6 +54,8 @@ data class TransferSettings(
     /** Which folder of the inbox photos from the camera go into ([Every]), and what the next one is called. */
     val loads: String = Every.TIME.name,
     val loadName: String = "",
+    /** Also make the folders the camera names, inside that one. */
+    val cameraFolders: Boolean = false,
     /** Put what was written down into new photos, whichever way they came. */
     val insert: Boolean = true,
     val blurry: String = Blurry.LEAVE.name,
