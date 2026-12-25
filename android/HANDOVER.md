@@ -59,9 +59,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `380` |
-| `versionName` | `3.8.0` |
-| APK name | `PhotoManager-3.8.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.8.0.apk` |
+| `versionCode` | `381` |
+| `versionName` | `3.8.1` |
+| APK name | `PhotoManager-3.8.1-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.8.1.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 

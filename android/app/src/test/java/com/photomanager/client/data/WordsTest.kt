@@ -101,4 +101,12 @@ class WordsTest {
         assertEquals(all.sortedDescending(), all)
         assertEquals(true, all.all { it in 0.1f..0.92f })
     }
+
+    @Test fun aFolderSaysWhatIsInItAndNoDateItDoesNotHave() {
+        fun said(photos: Int, videos: Int, newest: String) = Words.inFolder(photos, videos, newest).replace('\u00A0', ' ')
+        assertEquals("161 photos  ·  30 videos  ·  newest 5 Apr 2025", said(161, 30, "2025-04-05"))
+        assertEquals("1 photo", said(1, 0, "0000-00 20"))
+        assertEquals("0 photos  ·  1 video", said(0, 1, ""))
+        assertTrue("a date stays in one piece", Words.inFolder(2, 0, "2025-04-05").endsWith("5\u00A0Apr\u00A02025"))
+    }
 }

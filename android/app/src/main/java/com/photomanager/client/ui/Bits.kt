@@ -3,7 +3,6 @@ package com.photomanager.client.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -266,26 +266,29 @@ fun BlankSlide(modifier: Modifier = Modifier) {
     }
 }
 
-/** A folder with a photo drawn up out of it: the app's own icon, holding your photo. */
+/** A folder's outline: a tab on the left, a short slope, and the body. */
+private val FolderShape = GenericShape { size, _ ->
+    val w = size.width; val h = size.height
+    val tab = h * 0.13f; val end = w * 0.34f; val r = h * 0.1f
+    moveTo(0f, r)
+    quadraticTo(0f, 0f, r, 0f)
+    lineTo(end - r * 0.6f, 0f)
+    quadraticTo(end, 0f, end + r * 0.5f, r * 0.5f)
+    lineTo(end + tab, tab)
+    lineTo(w - r, tab)
+    quadraticTo(w, tab, w, tab + r)
+    lineTo(w, h - r)
+    quadraticTo(w, h, w - r, h)
+    lineTo(r, h)
+    quadraticTo(0f, h, 0f, h - r)
+    close()
+}
+
+/** A folder: one shape, filled with its own photo, or plain grey when there is no picture to show. */
 @Composable
 fun FolderWith(model: AppViewModel, cover: String, modifier: Modifier = Modifier) {
-    val back = Color(0xFF0D7F62); val front = if (MaterialTheme.colorScheme.surface.red > 0.5f) Color(0xFF1F2140) else Color(0xFF3B3F6E)
-    val paper = LocalTable.current.mount
-    Box(modifier.size(width = 84.dp, height = 74.dp)) {
-        Canvas(Modifier.matchParentSize()) {
-            val r = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
-            drawRoundRect(back, Offset(0f, 22.dp.toPx()), androidx.compose.ui.geometry.Size(size.width, size.height - 24.dp.toPx()), r)
-            drawRoundRect(back, Offset(size.width * 0.58f, 15.dp.toPx()), androidx.compose.ui.geometry.Size(size.width * 0.34f, 20.dp.toPx()), r)
-        }
-        if (cover.isNotBlank()) Box(Modifier.align(Alignment.TopCenter).size(58.dp).background(paper, RoundedCornerShape(3.dp)).padding(3.dp)) {
-            Thumb(model, cover, "s", Modifier.fillMaxSize().clip(RoundedCornerShape(2.dp)))
-        }
-        Canvas(Modifier.matchParentSize()) {
-            val r = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
-            val top = (if (cover.isBlank()) 30.dp else 46.dp).toPx()
-            drawRoundRect(front, Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, size.height - top), r)
-            drawRoundRect(front, Offset(0f, top - 7.dp.toPx()), androidx.compose.ui.geometry.Size(size.width * 0.38f, 18.dp.toPx()), r)
-        }
+    Box(modifier.size(width = 64.dp, height = 50.dp).clip(FolderShape).background(MaterialTheme.colorScheme.outlineVariant)) {
+        if (cover.isNotBlank()) Thumb(model, cover, "s", Modifier.fillMaxSize())
     }
 }
 

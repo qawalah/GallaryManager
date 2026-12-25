@@ -255,10 +255,7 @@ fun FoldersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                         Gap(16.dp)
                         Column(Modifier.weight(1f)) {
                             Text(f.name, style = MaterialTheme.typography.titleMedium)
-                            Line(listOfNotNull("${f.photos} photos",
-                                               f.videos.takeIf { it > 0 }?.let { if (it == 1) "1 video" else "$it videos" },
-                                               f.newest.takeIf { it.isNotBlank() }?.let { "newest ${Words.day(it).ifBlank { it }}" })
-                                     .joinToString("  ·  "))
+                            Line(Words.inFolder(f.photos, f.videos, f.newest))
                         }
                     }
                 }

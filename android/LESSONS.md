@@ -85,3 +85,5 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   that day, and the owner typed it into the camera again after each restart. (2026-12-24) → DevStore
 - **Something switched on in the background needs a sign that it is on.** The hotspot started and no part of the phone said
   so, because Android's own icon is only for its own hotspot. (2026-12-24) → DevStore
+- **A drawing that repeats in every row has to be plainer than one that stands alone.** The folder from the app icon, two
+  colours and a white card, looked fine once and heavy in a list; without a picture it was a blank card. (2026-12-25) → DevStore
