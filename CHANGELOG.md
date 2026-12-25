@@ -3,6 +3,20 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## Android 3.8.1 - 2026-12-25
+
+The Android app alone. The server stays at 4.7.1.
+
+### Changed
+
+- **Simpler folders.** Under Folders, a folder is one plain shape filled with its own
+  photo, and plain grey when there is no picture to show. The two-colour drawing went.
+
+### Fixed
+
+- **A folder whose photos have no date** no longer says "newest 0000-00 20", and one
+  photo is "1 photo". A long line under a folder's name no longer breaks inside a date.
+
 ## Android 3.8.0 - 2026-12-24
 
 The Android app alone. The server stays at 4.7.1.
