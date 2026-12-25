@@ -3,6 +3,26 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## Android 3.9.0 - 2026-12-25
+
+The Android app alone. The server stays at 4.7.1.
+
+### Added
+
+- **Map, a fourth seat on the bottom bar.** Timeline moved there from under Transfer, which
+  still links to it. Either page can be the one the app opens on.
+- **Photo map.** The library's photos where they were taken, on a server or on this phone.
+  Press a pin to see its photos; Back returns to the map.
+- **The date bar from CrossedPaths.** Drag along it for the day and slide the finger up to go
+  from years to months to days. Let go to open the day. It took the place of the
+  Year, Month and Day lists. A short lesson shows it the first time.
+- Settings, Date bar: zoom by sliding, by holding still, or both.
+
+### Changed
+
+- The maps ask once whether to show streets. They come from OpenStreetMap, which then
+  learns which area you look at, so they stay off until you say yes.
+
 ## Android 3.8.1 - 2026-12-25
 
 The Android app alone. The server stays at 4.7.1.

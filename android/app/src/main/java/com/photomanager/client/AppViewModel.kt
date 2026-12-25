@@ -42,20 +42,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
-/** The three things the app is for, one seat each on the bar. */
-enum class Mode { VIEW, TOOLS, TRANSFER }
+/** What the app is for, one seat each on the bar. */
+enum class Mode { VIEW, MAP, TOOLS, TRANSFER }
 
-/** Every page, and which of the three it belongs to. Settings and Servers belong to none of them. */
+/** Every page, and which of them it belongs to. Settings and Servers belong to none. */
 enum class Where(val mode: Mode?) {
     HOME(Mode.VIEW), PHOTOS(Mode.VIEW), ALBUMS(Mode.VIEW), FOLDERS(Mode.VIEW),
     SEARCH(Mode.VIEW), FILES(Mode.VIEW),
     TOOLS(Mode.TOOLS), RUNS(Mode.TOOLS), PAGE(Mode.TOOLS),
     TRANSFER(Mode.TRANSFER), CAMERA(Mode.TRANSFER), CARD(Mode.TRANSFER), BACKUP(Mode.TRANSFER),
-    TIMELINE(Mode.TRANSFER),
+    TIMELINE(Mode.MAP), MAP(Mode.MAP),
     SETTINGS(null), SERVERS(null),
 }
 
@@ -271,6 +273,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The phone's own library is on its way up, and there is nothing to show yet. */
     val starting: StateFlow<Boolean> = _starting.asStateFlow()
 
+    private val _pins = MutableStateFlow(com.photomanager.client.data.Pins())
+    val pins: StateFlow<com.photomanager.client.data.Pins> = _pins.asStateFlow()
+    private val pinsKept = HashMap<Int, List<com.photomanager.client.data.Pin>>()
+    private var pinsFor = 0
+    /** Where the fingers have taken the map, kept while its photos are looked at. Null shows all of it. */
+    var mapAt by androidx.compose.runtime.mutableStateOf<com.photomanager.client.data.MapView?>(null)
+
     // Below everything it uses: a collector can run before the constructor ends.
     init {
         transfer.ready()
@@ -316,13 +325,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A mode's seat on the bar: where it was left, or its first page. */
     fun go(mode: Mode) {
-        val first = when (mode) { Mode.VIEW -> Where.HOME; Mode.TOOLS -> Where.TOOLS; Mode.TRANSFER -> Where.TRANSFER }
+        val first = when (mode) { Mode.VIEW -> Where.HOME; Mode.MAP -> Where.TIMELINE; Mode.TOOLS -> Where.TOOLS; Mode.TRANSFER -> Where.TRANSFER }
         // Pressed again while there: back to the start of it.
         go(if (_where.value.mode == mode) first else left[mode] ?: first)
     }
 
     /** Something changed the photos: what is on screen is asked for again, the rest when it is opened. */
     private fun stale() {
+        _pins.value = com.photomanager.client.data.Pins(); pinsKept.clear()
+        if (_where.value == Where.MAP) loadPins(com.photomanager.client.data.Pins.START)
         _home.value = Home(); _albums.value = emptyList()
         loadPhotos(true); loadHome(); loadChoices()
         if (_inside.value.inside != null) openInside(_inside.value.path)
@@ -389,6 +400,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val at = _where.value
         go(when {
             at.mode == null -> before[at] ?: Where.HOME
+            // The photos of one place go back to the map they were picked on.
+            at == Where.PHOTOS && "near_lat" in _grid.value.ask -> { clearFilters(); Where.MAP }
+            at.mode == Mode.MAP -> before.remove(at) ?: Where.HOME
             at == Where.PAGE && pageFrom == Where.SETTINGS -> Where.SETTINGS
             at == Where.TOOLS || at == Where.TRANSFER || at.mode == Mode.VIEW -> Where.HOME
             at.mode == Mode.TOOLS -> Where.TOOLS
@@ -435,6 +449,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** `back` is a step back, which must not become the place Back goes to next. */
     fun go(to: Where, back: Boolean = false) {
         if (to.mode == null && _where.value != to && !back) before[to] = _where.value
+        // Opened from Transfer or a tool, the Timeline goes back there.
+        if (to.mode == Mode.MAP && !back) _where.value.let { from ->
+            if (from.mode == Mode.TRANSFER || from.mode == Mode.TOOLS) before[to] = from else if (from != to) before.remove(to) }
         _where.value = to
         to.mode?.let { left[it] = to }
         when (to) {
@@ -443,6 +460,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Where.ALBUMS -> if (_albums.value.isEmpty()) loadAlbums()
             Where.FOLDERS -> if (_inside.value.inside == null) openInside(_inside.value.path)
             Where.FILES -> if (_folder.value.path.isEmpty()) openFolder("")
+            Where.MAP -> if (!_pins.value.asked || _pins.value.error.isNotBlank()) loadPins(com.photomanager.client.data.Pins.START)
             Where.TOOLS, Where.SETTINGS -> if (tools.list.value.families.isEmpty()) tools.load()
             Where.TRANSFER, Where.CAMERA, Where.BACKUP -> transfer.recount()
             Where.CARD -> transfer.listenForCards()
@@ -468,6 +486,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _home.value = Home(); _grid.value = Grid(); _albums.value = emptyList()
         _inside.value = FolderView(); _folder.value = Folder(); files.clear(); _choices.value = emptyMap()
         _marks.value = emptyMap(); _selected.value = emptySet(); _viewer.value = null
+        _pins.value = com.photomanager.client.data.Pins(); pinsKept.clear(); mapAt = null
         _quick.value = emptyList(); _fresh.value = emptyList()
         tools.forget()
         left.remove(Mode.VIEW); left.remove(Mode.TOOLS)
@@ -1153,6 +1172,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } finally {
             _busy.value = false
         }
+    }
+
+    // ------------------------------------------------------------- the map of photos
+
+    /** Pins as fine as the map is near. The ones on show stay until the others are there. */
+    fun loadPins(zoom: Int) {
+        pinsFor = zoom
+        val now = _pins.value
+        if (now.asked && now.zoom == zoom && now.error.isBlank()) return
+        pinsKept[zoom]?.let { _pins.value = now.copy(all = it, zoom = zoom, loading = false); return }
+        val api = api() ?: return
+        _pins.value = now.copy(loading = true, error = "")
+        viewModelScope.launch {
+            val was = _server.value?.id
+            try {
+                val got = com.photomanager.client.data.Pins.read(api.places(zoom))
+                if (_server.value?.id != was) return@launch
+                pinsKept[zoom] = got
+                if (pinsFor == zoom) _pins.update { it.copy(all = got, first = it.first.ifEmpty { got }, zoom = zoom, asked = true, loading = false) }
+            } catch (e: Exception) {
+                if (_server.value?.id == was && pinsFor == zoom) _pins.update { it.copy(asked = true, loading = false, error = e.message ?: "The map did not open.") }
+            }
+        }
+    }
+
+    fun photosNear(p: com.photomanager.client.data.Pin, zoom: Int) {
+        setFilters(com.photomanager.client.data.Pins.near(p, zoom), Show.ALL)
+        go(Where.PHOTOS)
     }
 
     /** The photos this phone took on one day, from the Timeline. */

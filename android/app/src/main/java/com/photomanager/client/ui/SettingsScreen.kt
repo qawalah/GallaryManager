@@ -38,6 +38,7 @@ import com.photomanager.client.Where
 import com.photomanager.client.data.Light
 import com.photomanager.client.data.Opens
 import com.photomanager.client.data.Tiles
+import com.photomanager.client.data.ZoomBy
 import com.photomanager.client.phone.Locate
 import kotlinx.coroutines.launch
 
@@ -54,6 +55,9 @@ fun SettingsScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val known by model.known.collectAsStateWithLifecycle()
     val tools by model.tools.list.collectAsStateWithLifecycle()
     val send by model.transfer.settings.collectAsStateWithLifecycle()
+
+    var lesson by remember { mutableStateOf(false) }
+    if (lesson) ScrubberLesson(kept.zoomBy) { lesson = false; model.prefs.change { it.copy(lessonSeen = true) } }
 
     LazyColumn(modifier.fillMaxSize().testTag("settings"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
                verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -88,6 +92,14 @@ fun SettingsScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 Door("Servers", when (away) { 0 -> "None yet"; 1 -> "1 server"; else -> "$away servers" }) { model.go(Where.SERVERS) }
                 Door("Camera", "Port ${send.ftpPort}, " + if (send.locating == Locate.NEVER) "locations off" else "locations on") { model.go(Where.CAMERA) }
                 Door("Phone backup", if (send.auto) "Every hour" else "By hand", last = true) { model.go(Where.BACKUP) }
+            }
+        }
+        item {
+            Section("Date bar") {
+                Line("How dragging along the date bar on the Timeline goes from years into months and days.")
+                Asked("Zoom by", kept.zoomBy.words, ZoomBy.entries.map { it.words to it }) { v -> model.prefs.change { it.copy(zoomBy = v) } }
+                if (kept.zoomBy != ZoomBy.PULL) Asked("Hold for", "${kept.holdMs} ms", (250..1200 step 50).map { "$it ms" to it }) { v -> model.prefs.change { it.copy(holdMs = v) } }
+                SideKey(onClick = { lesson = true }) { Text("See how the date bar works") }
             }
         }
         item {

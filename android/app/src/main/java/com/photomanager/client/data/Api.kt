@@ -173,6 +173,9 @@ class Api(
         return getJson("/api/timeline", *q.toTypedArray())
     }
 
+    /** Where the photos were taken, one pin for each square of the server's [zoom]. */
+    suspend fun places(zoom: Int): JsonObject = getJson("/api/places", "zoom" to "$zoom")
+
     suspend fun albums(): JsonObject = getJson("/api/albums")
 
     suspend fun inside(path: String, ask: Map<String, String>, offset: Int,

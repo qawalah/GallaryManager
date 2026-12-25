@@ -1,15 +1,15 @@
-# Gallery Manager: Android app 3.8.1
+# Gallery Manager: Android app 3.9.0
 
 Photo Manager on a phone: on the photos of a server (release 2.0.0 or later;
 4.1.0 or later to send photos to it, 4.2.0 to remove sent ones, 4.4.0 to recognize what is on a card, 4.7.0 to go on with a long video) or on the phone's own.
 
-    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-3.8.1-debug.apk
+    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-3.9.0-debug.apk
     ./gradlew testDebugUnitTest    → 182 JVM tests (needs python3)
     ./gradlew lintDebug
 
 ## What it does
 
-Three modes, one seat each on the bottom bar (down the side on a tablet). The
+Four modes, one seat each on the bottom bar (down the side on a tablet). The
 look is "the light table": `DESIGN.md`.
 
 **Tools** — everything the library can do, as forms: set up, check the list,
@@ -27,9 +27,14 @@ them, add locations (from where the phone was, or one place for all), find the
 blurry ones, and send them to a server. Each step can also run by itself as
 photos arrive. *Phone backup*: chosen folders to a server, now or every hour,
 only on Wi-Fi, while charging or during certain hours if you like. What the server has in any folder is not sent again.
-Every copy is checked after it lands. *Timeline*: where this phone was, a day at a
-time, from the locations in its own photos and the positions it wrote down. A
-slider, or Play, goes through a day along its way; a street map is a switch.
+Every copy is checked after it lands.
+
+**Map** — *Timeline*: where this phone was, a day at a time, from the locations
+in its own photos and the positions it wrote down. A slider, or Play, goes through a
+day along its way. The date bar under it picks the day: drag along it, slide the
+finger up to go from years to months to days, and let go to open the day. *Photo
+map*: the photos of the library chosen at the top, where they were taken; a press
+on a pin opens them. Streets are asked for once, and are a switch after that.
 
 **View** — the photos of the library chosen at the top, a server or **This
 phone**, on these tabs:

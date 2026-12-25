@@ -93,7 +93,7 @@ windows/         PC program: PhotoManager.pyw, tray.py, Install/Stop/
 scripts/         check.sh (build page + JS parse), doctor.py (environment),
                  *.bat double-click wrappers
 android/         Android client (Kotlin, Jetpack Compose, module :app): View,
-                 Tools and Transfer, on a server or on the phone itself, where
+                 Map, Tools and Transfer, on a server or on the phone itself, where
                  it runs app/ and core/ inside the APK (Chaquopy); its own
                  CLAUDE.md, HANDOVER.md (contract, decisions not to undo), DESIGN.md (its look),
                  LESSONS.md. Built by .github/workflows/android.yml

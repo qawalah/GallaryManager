@@ -71,7 +71,9 @@ data class PlaceDay(val day: LocalDate, val photos: Int, val written: Int, val f
 data class PhoneTimeline(val photos: Int = 0, val written: Int = 0, val first: LocalDate? = null, val total: Int = 0,
                          val days: List<PlaceDay> = emptyList(),
                          /** Every day there is, oldest first; [days] describes only the newest. */
-                         val all: List<LocalDate> = emptyList()) {
+                         val all: List<LocalDate> = emptyList(),
+                         /** How many positions each of [all] has. */
+                         val counts: List<Int> = emptyList()) {
     companion object {
         fun read(o: kotlinx.serialization.json.JsonObject): PhoneTimeline {
             fun day(s: String) = try { LocalDate.parse(s) } catch (e: Exception) { null }
@@ -85,7 +87,8 @@ data class PhoneTimeline(val photos: Int = 0, val written: Int = 0, val first: L
                                  (num(at.getOrNull(0)) ?: return@mapNotNull null) to (num(at.getOrNull(1)) ?: return@mapNotNull null)
                              })
                 }, (o["all"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { e ->
-                    (e as? kotlinx.serialization.json.JsonPrimitive)?.content?.let(::day) })
+                    (e as? kotlinx.serialization.json.JsonPrimitive)?.content?.let(::day) },
+                (o["counts"] as? kotlinx.serialization.json.JsonArray).orEmpty().map { num(it)?.toInt() ?: 0 })
         }
     }
 }
