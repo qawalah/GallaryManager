@@ -83,3 +83,5 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   the inbox asked only their own folder, and sent copies of photos sorted elsewhere. (2026-12-24) → DevStore
 - **What a person types into another device has to stay the same.** The camera page showed whatever address the phone had
   that day, and the owner typed it into the camera again after each restart. (2026-12-24) → DevStore
+- **Something switched on in the background needs a sign that it is on.** The hotspot started and no part of the phone said
+  so, because Android's own icon is only for its own hotspot. (2026-12-24) → DevStore

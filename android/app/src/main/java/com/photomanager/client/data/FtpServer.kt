@@ -50,7 +50,17 @@ class FtpServer(
     private val slowest: Long = 15_000,
     /** Everything the camera ever sent is under here; [root] may be one folder in it. */
     private val top: File = root,
+    /** Make the folders the camera names. Otherwise it may walk about in them as it likes, and photos go into [root]. */
+    private val folders: Boolean = false,
 ) {
+    /**
+     * What each camera sent, by the path it knows it by, when its folders are not
+     * made. Two of its folders may hold a DSC00001: asked about one, the answer
+     * must not be the other, or it leaves out a photo or takes back the wrong one.
+     */
+    private val sent = ConcurrentHashMap<String, Sent>()
+    private class Sent(val file: File, val size: Long)
+
     /** Where photos go now. Another folder can take its place between two photos, with the camera connected. */
     @Volatile var root: File = root
     interface Events {
@@ -118,6 +128,14 @@ class FtpServer(
         /** Sent now, here since an earlier load: asked about under the name it was sent by. */
         private val lengths = HashMap<File, Long>()
         private val before = HashMap<File, File>()
+        /** Folders the camera asked for, when they are not made. */
+        private val asked = HashSet<List<String>>()
+        private var movingAs = ""
+
+        private fun key(at: List<String>) = c.inetAddress.hostAddress.orEmpty() + "/" + at.joinToString("/")
+
+        /** The file the camera means by this path. */
+        private fun known(at: List<String>): File? = if (folders) fileAt(at) else sent[key(at)]?.file
 
         private fun say(line: String) {
             out.write("$line\r\n".toByteArray(Charsets.UTF_8)); out.flush()
@@ -187,13 +205,14 @@ class FtpServer(
                 "CWD", "XCWD" -> {
                     val to = place(rest)
                     // The folder of a load is made by its first photo, so its top may not be there yet.
-                    if (to != null && (to.isEmpty() || fileAt(to).isDirectory)) { cwd = to; say("250 OK") }
+                    if (to != null && (to.isEmpty() || (if (folders) fileAt(to).isDirectory else !sent.containsKey(key(to))))) { cwd = to; say("250 OK") }
                     else say("550 No such folder")
                 }
                 "MKD", "XMKD" -> {
                     val to = place(rest)
                     val f = to?.takeIf { it.isNotEmpty() }?.let { fileAt(it) }
-                    if (f != null && !f.exists() && f.mkdirs())
+                    if (!folders && f != null) { asked += to; say("257 \"/${to.joinToString("/")}\" made") }
+                    else if (f != null && !f.exists() && f.mkdirs())
                         say("257 \"/${to.joinToString("/")}\" made")
                     else say("550 It could not be made")
                 }
@@ -206,38 +225,43 @@ class FtpServer(
                 "STOR", "APPE", "STOU" -> store(if (word == "STOU" && rest.isBlank()) "photo.jpg" else rest)
                 "LIST", "NLST" -> list(rest, word == "NLST")
                 "SIZE" -> {
-                    val f = place(rest)?.let { fileAt(it) }?.let { before[it] ?: it }
+                    val at = place(rest)
+                    val f = at?.let { known(it) }?.let { before[it] ?: it }
                     // As long as what was sent: a location written into it since made it longer.
-                    if (f != null && f.isFile) say("213 ${lengths[f] ?: f.length()}") else say("550 No such file")
+                    if (f != null && f.isFile) say("213 ${sent[key(at)]?.size ?: lengths[f] ?: f.length()}") else say("550 No such file")
                 }
                 "MDTM" -> {
-                    val f = place(rest)?.let { fileAt(it) }?.let { before[it] ?: it }
+                    val f = place(rest)?.let { known(it) }?.let { before[it] ?: it }
                     if (f != null && f.exists()) say("213 " + stamp().format(Date(f.lastModified())))
                     else say("550 No such file")
                 }
                 "MFMT" -> {
-                    val f = place(rest.substringAfter(' ', ""))?.let { fileAt(it) }
+                    val f = place(rest.substringAfter(' ', ""))?.let { known(it) }
                     val at = try { stamp().parse(rest.substringBefore(' ')) } catch (e: Exception) { null }
                     if (f != null && f in mine && at != null && f.setLastModified(at.time)) say("213 OK")
                     else say("550 Not changed")
                 }
                 "DELE" -> {
-                    val f = place(rest)?.let { fileAt(it) }
-                    if (f != null && f in mine && f.delete()) { mine -= f; say("250 Gone") }
+                    val at = place(rest)
+                    val f = at?.let { known(it) }
+                    if (f != null && f in mine && f.delete()) { mine -= f; sent -= key(at); say("250 Gone") }
                     else say("550 Only a file sent just now can be taken back")
                 }
                 "RNFR" -> {
-                    val f = place(rest)?.let { fileAt(it) }
-                    if (f != null && f in mine && f.isFile) { moving = f; say("350 To what?") }
+                    val at = place(rest)
+                    val f = at?.let { known(it) }
+                    if (f != null && f in mine && f.isFile) { moving = f; movingAs = key(at); say("350 To what?") }
                     else say("550 Only a file sent just now can be renamed")
                 }
                 "RNTO" -> {
                     val from = moving; moving = null
-                    val to = place(rest)?.takeIf { it.isNotEmpty() }?.let { fileAt(it) }
+                    val at = place(rest)?.takeIf { it.isNotEmpty() }
+                    val to = at?.let { fileAt(it) }
                     val done = if (from == null || to == null) null else synchronized(placing) {
                         to.parentFile?.mkdirs()
                         free(to).takeIf { from.renameTo(it) }
                     }
+                    if (done != null && !folders) sent.remove(movingAs)?.let { sent[key(at!!)] = Sent(done, it.size) }
                     if (done != null) { mine -= from!!; mine += done; say("250 Renamed"); events.renamed(from, done) }
                     else say("553 It could not be renamed")
                 }
@@ -320,7 +344,9 @@ class FtpServer(
                 sha = print.digest().joinToString("") { "%02x".format(it) }
                 // A camera sends its whole card again when asked to. In a new
                 // load those would all be there a second time.
-                old = if (wanted.isFile) null else events.already(wanted.name, sha, got)?.takeIf { it.isFile }
+                // Also when the name is taken: by this very photo with a location written
+                // into it since, or by another of its name from the camera's next folder.
+                old = if (wanted.isFile && identical(temp, wanted)) null else events.already(wanted.name, sha, got)?.takeIf { it.isFile }
                 old?.also { temp.delete() } ?: synchronized(placing) { settle(temp, wanted) }
             } catch (e: IOException) {
                 temp.delete()
@@ -328,8 +354,10 @@ class FtpServer(
                 say("426 It did not all arrive. Send it again")
                 return
             }
+            if (!folders) sent[key(at)] = Sent(kept, got)
             if (old != null) {
-                before[wanted] = kept; lengths[kept] = got
+                if (folders) before[wanted] = kept
+                lengths[kept] = got
                 events.again(kept); say("226 Got it"); return
             }
             mine += kept
@@ -343,21 +371,38 @@ class FtpServer(
 
         private fun list(rest: String, names: Boolean) {
             val typed = rest.split(' ').filterNot { it.startsWith("-") }.joinToString(" ")
-            val dir = place(typed)?.let { fileAt(it) }
+            val at = place(typed)
+            val dir = at?.let { fileAt(it) }
             say("150 Here it is")
             val s = road()
             if (s == null) { say("425 The data connection did not open"); return }
-            val f = SimpleDateFormat("MMM dd HH:mm", Locale.US)
+            if (!folders) return tell(s, if (at == null) emptyList() else remembered(at), names)
             val files = when {
                 dir == null -> emptyList()
                 dir.isFile -> listOf(dir)
                 else -> dir.listFiles().orEmpty().filterNot { isTemp(it.name) }.sortedBy { it.name }
             }
+            tell(s, files.map { Row(it.name, it.isDirectory, it.length(), it.lastModified()) }, names)
+        }
+
+        /** The camera's own folders as it left them, though the phone has none of them. */
+        private fun remembered(at: List<String>): List<Row> {
+            val top = if (at.isEmpty()) key(at) else key(at) + "/"
+            val here = sent.filter { it.key.startsWith(top) && it.value.file.isFile }
+            val files = here.filter { '/' !in it.key.removePrefix(top) }
+                .map { Row(it.key.removePrefix(top), false, it.value.size, it.value.file.lastModified()) }
+            val dirs = here.keys.map { it.removePrefix(top) }.filter { '/' in it }.map { it.substringBefore('/') } +
+                       asked.filter { it.size > at.size && it.take(at.size) == at }.map { it[at.size] }
+            return (dirs.distinct().map { Row(it, true, 0, System.currentTimeMillis()) } + files).sortedBy { it.name }
+        }
+
+        private fun tell(s: Socket, rows: List<Row>, names: Boolean) {
+            val f = SimpleDateFormat("MMM dd HH:mm", Locale.US)
             try {
-                s.use { it.getOutputStream().write(files.joinToString("") { x ->
+                s.use { it.getOutputStream().write(rows.joinToString("") { x ->
                     if (names) "${x.name}\r\n"
-                    else "${if (x.isDirectory) "drwxr-xr-x" else "-rw-r--r--"} 1 camera camera " +
-                         "${x.length()} ${f.format(Date(x.lastModified()))} ${x.name}\r\n"
+                    else "${if (x.folder) "drwxr-xr-x" else "-rw-r--r--"} 1 camera camera " +
+                         "${x.size} ${f.format(Date(x.changed))} ${x.name}\r\n"
                 }.toByteArray(Charsets.UTF_8)) }
                 say("226 That is all")
             } catch (e: IOException) { say("426 It was cut off") }
@@ -375,8 +420,11 @@ class FtpServer(
             return to
         }
 
-        private fun fileAt(parts: List<String>) = parts.fold(root) { f, p -> File(f, p) }
+        private fun fileAt(parts: List<String>) =
+            if (folders) parts.fold(root) { f, p -> File(f, p) } else parts.lastOrNull()?.let { File(root, it) } ?: root
     }
+
+    private class Row(val name: String, val folder: Boolean, val size: Long, val changed: Long)
 
     /** Give what arrived its name: its own, or the next free one if another photo has it. */
     private fun settle(temp: File, wanted: File): File {

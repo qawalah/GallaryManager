@@ -105,8 +105,10 @@ class PhoneService : Service() {
     private fun show() {
         val r = state.value
         val n: Notification = if (ftp != null || r.on)
-            Notices.quiet(this, "Ready for the camera",
-                r.doing.ifBlank { r.now.ifBlank { "${r.count} received  ·  ${r.addresses.firstOrNull() ?: "no Wi-Fi"}" } },
+            // Android has no sign of its own for this hotspot, so this is it.
+            Notices.quiet(this, if (r.hotspot?.address.isNullOrEmpty()) "Ready for the camera" else "Hotspot on, ready for the camera",
+                r.hotspot?.error.orEmpty().ifBlank { r.doing.ifBlank { r.now.ifBlank {
+                    "${r.count} received  ·  ${r.addresses.firstOrNull() ?: "no Wi-Fi"}" } } },
                 action = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_notice), "Stop",
                     PendingIntent.getService(this, 1, Intent(this, PhoneService::class.java).setAction(STOP),
                                              PendingIntent.FLAG_IMMUTABLE)).build())
@@ -134,7 +136,7 @@ class PhoneService : Service() {
                 opening = false; finishIfIdle(); return@launch
             }
             val into = Loads.folder(Storage.inbox, set.every, set.loadName)
-            val f = FtpServer(into, set.ftpUser, set.ftpPassword, Ears(), top = Storage.inbox)
+            val f = FtpServer(into, set.ftpUser, set.ftpPassword, Ears(), top = Storage.inbox, folders = set.cameraFolders)
             try { f.start(set.ftpPort) } catch (e: Exception) {
                 _state.update { Receiving(error = "Port ${set.ftpPort} is taken by another app. Choose another.") }
                 opening = false; finishIfIdle(); return@launch
@@ -172,8 +174,11 @@ class PhoneService : Service() {
     private fun spot(set: TransferSettings) {
         _state.update { it.copy(hotspot = Hotspot.Now()) }
         hotspot = Hotspot(PhoneRadio(this), Hotspot.NAME, set.hotspotPassword, set.hotspotFast) { now ->
-            if (ftp != null) _state.update { it.copy(hotspot = now,
-                addresses = if (now.address.isEmpty()) it.addresses else listOf(now.address)) }
+            if (ftp != null && state.value.hotspot != now) {
+                _state.update { it.copy(hotspot = now,
+                    addresses = if (now.address.isEmpty()) it.addresses else listOf(now.address)) }
+                show()
+            }
         }.also { it.keep() }
     }
 

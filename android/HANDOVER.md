@@ -59,9 +59,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `370` |
-| `versionName` | `3.7.0` |
-| APK name | `PhotoManager-3.7.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.7.0.apk` |
+| `versionCode` | `380` |
+| `versionName` | `3.8.0` |
+| APK name | `PhotoManager-3.8.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.8.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -71,7 +71,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **176 unit tests, 0 failures; lint 0 errors**.
+  **181 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -181,6 +181,10 @@ anything was written into it). Then `/api/upload/known` with `{into, fresh, file
 `fresh` goes with the first question of a look. A record is by server, not by folder.
 **In doubt a photo is new.** A photo sent before and deleted on the server since counts
 as backed up, so culled photos do not come back. Nothing is ever written to a card.
+
+**The app's folder wins over the camera's** (owner, 2026-12-24, since 3.8.0). `FtpServer` lets a camera make and enter any
+folder and remembers what it sent by that path, and every photo goes into the load's folder. Two folders with one
+file name give `DSC1` and `DSC1_1`. "Keep the camera's folders" (`cameraFolders`) makes them inside the load as before.
 
 The camera's hotspot (`phone/Hotspot.kt`, since 3.7.0) is a Wi-Fi Direct group with this phone as its owner, **not the
 phone's own hotspot**: no app may start that one, and Android gives it a random address after a restart. A group's

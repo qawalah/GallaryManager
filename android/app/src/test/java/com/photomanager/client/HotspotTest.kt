@@ -58,6 +58,11 @@ class HotspotTest {
         assertEquals(0, radio.made); assertEquals("192.168.49.1", now.address)
     }
 
+    @Test fun itSaysHowManyJoined() {
+        spot.keep(); radio.group = radio.group!!.copy(joined = 1); spot.keep()
+        assertEquals(1, now.joined)
+    }
+
     @Test fun anotherAppsGroupIsLeftAlone() {
         radio.group = Group("DIRECT-tv", "x", false, "p2p0")
         spot.keep(); spot.stop()
