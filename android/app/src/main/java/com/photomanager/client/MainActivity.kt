@@ -161,7 +161,7 @@ private fun App(model: AppViewModel) {
         model.back()
     }
 
-    // A wide window seats the three modes down its side, where the hands are.
+    // A wide window seats the modes down its side, where the hands are.
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     val seats = viewer == null && server != null
     val m = MaterialTheme.colorScheme
@@ -197,13 +197,18 @@ private fun App(model: AppViewModel) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 Column(Modifier.fillMaxSize().padding(pad)) {
                     if (server != null && where.mode != null) {
-                        if (where.mode != Mode.TRANSFER) Row(verticalAlignment = Alignment.CenterVertically) {
+                        // The Timeline is this phone's, whichever library is chosen.
+                        if (where == Where.TIMELINE) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Ico.Phone, null, Modifier.padding(start = 16.dp).size(24.dp))
+                            Line("Where this phone was", Modifier.weight(1f).padding(horizontal = 10.dp))
+                            SignKey(Ico.Settings, "Settings", Modifier.padding(end = 4.dp)) { model.go(Where.SETTINGS) }
+                        } else if (where.mode != Mode.TRANSFER) Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) { LibraryMenu(model, server, known) }
                             if (where.mode == Mode.VIEW) SignKey(Ico.Search, "Search",
                                 tint = if (where == Where.SEARCH) LocalTable.current.pencil else m.onSurface) { model.go(Where.SEARCH) }
                             SignKey(Ico.Settings, "Settings", Modifier.padding(end = 4.dp)) { model.go(Where.SETTINGS) }
                         }
-                        if (where.mode == Mode.VIEW) Pages(where) { model.go(it) }
+                        PAGES[where.mode]?.let { Pages(it, where) { to -> model.go(to) } }
                     }
                     Screen(model, where, server == null, starting)
                 }
@@ -213,8 +218,13 @@ private fun App(model: AppViewModel) {
     }
 }
 
-private val SEATS = listOf(Triple(Mode.VIEW, "View", Ico.Slide), Triple(Mode.TOOLS, "Tools", Ico.Box),
+private val SEATS = listOf(Triple(Mode.VIEW, "View", Ico.Slide), Triple(Mode.MAP, "Map", Ico.Map), Triple(Mode.TOOLS, "Tools", Ico.Box),
                            Triple(Mode.TRANSFER, "Transfer", Ico.Swap))
+
+private val PAGES = mapOf(
+    Mode.VIEW to listOf(Where.HOME to "Home", Where.PHOTOS to "Photos", Where.ALBUMS to "Albums",
+                        Where.FOLDERS to "Folders", Where.FILES to "Files"),
+    Mode.MAP to listOf(Where.TIMELINE to "Timeline", Where.MAP to "Photo map"))
 
 @Composable
 private fun ColumnScope.Screen(model: AppViewModel, where: Where, none: Boolean, starting: Boolean) {
@@ -243,6 +253,7 @@ private fun ColumnScope.Screen(model: AppViewModel, where: Where, none: Boolean,
         Where.CAMERA -> CameraScreen(model, page)
         Where.CARD -> CardScreen(model, page)
         Where.BACKUP -> BackupScreen(model, page)
+        Where.MAP -> com.photomanager.client.ui.MapScreen(model, all)
         Where.TIMELINE -> com.photomanager.client.ui.TimelineScreen(model, page)
         Where.SETTINGS -> SettingsScreen(model, page)
         Where.SERVERS -> ServersScreen(model, page)
@@ -295,9 +306,7 @@ private fun LibraryMenu(model: AppViewModel, showing: Server?, known: List<Serve
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Pages(where: Where, go: (Where) -> Unit) {
-    val all = listOf(Where.HOME to "Home", Where.PHOTOS to "Photos", Where.ALBUMS to "Albums",
-                     Where.FOLDERS to "Folders", Where.FILES to "Files")
+private fun Pages(all: List<Pair<Where, String>>, where: Where, go: (Where) -> Unit) {
     Row(Modifier.fillMaxWidth().testTag("pages").horizontalScroll(rememberScrollState()).selectableGroup()
             .padding(horizontal = 8.dp)) {
         all.forEach { (to, words) ->

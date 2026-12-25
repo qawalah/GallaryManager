@@ -1,7 +1,7 @@
 # Gallery Manager Android client
 
-The Photo Manager app for a phone, in three modes: **View** (browse, rate,
-colour, tag, cull), **Tools** (everything the server can do, drawn from
+The Photo Manager app for a phone, in four modes: **View** (browse, rate,
+colour, tag, cull), **Map** (the Timeline of where this phone was, and the library's photos on a map), **Tools** (everything the server can do, drawn from
 `/api/tasks`) and **Transfer** (receive from a camera over FTP, back up to a
 server). View and Tools work on any saved server and on "This phone", which is
 the same server from this repo's root running inside the app. Kotlin + Jetpack Compose (Material 3), one
@@ -12,7 +12,7 @@ anything looks.
 ## Build and test (from this folder)
 
 ```
-./gradlew assembleDebug testDebugUnitTest lintDebug   # 182 tests, lint 0 errors
+./gradlew assembleDebug testDebugUnitTest lintDebug   # 192 tests, lint 0 errors
 ./gradlew assembleDebug -Pemulator                    # adds x86_64, for an emulator
 PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest   # adds ScreensTest and PicturesTest
 ```
@@ -55,7 +55,9 @@ What Back does (`AppViewModel.back`, `toolBack`), one screen each time:
 | a tool's list | its form, still filled in |
 | a tool's form or result | where it was opened from (All tools, Settings, Camera, or Card) |
 | Runs, the full page | Tools (the page first walks its own history) |
-| Camera, Card or USB camera, Phone backup, Timeline | Transfer |
+| Camera, Card or USB camera, Phone backup | Transfer |
+| Timeline, Photo map | the Transfer or Tools page that opened it, or Home |
+| the photos of a pin | Photo map |
 | Servers | the page it was opened from |
 | Home | leaves the app |
 

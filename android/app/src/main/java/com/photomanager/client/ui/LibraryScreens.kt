@@ -93,7 +93,8 @@ fun PhotosScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         else if (grid.filtered) Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Line("${grid.total} match  ·  " + (listOfNotNull(
                 grid.show.takeIf { it != com.photomanager.client.Show.ALL }?.words) +
-                grid.ask.map { (k, v) -> "$k: $v" }).joinToString(", "), Modifier.weight(1f))
+                (if ("near_lat" in grid.ask) listOf("taken within ${grid.ask["within_km"]?.toDoubleOrNull()?.let { if (it < 1) "${(it * 1000).toInt()} m" else "${it.toInt()} km" }} of there") else emptyList()) +
+                grid.ask.filterKeys { it !in setOf("near_lat", "near_lon", "within_km") }.map { (k, v) -> "$k: $v" }).joinToString(", "), Modifier.weight(1f))
             TextButton(onClick = { model.clearFilters() }) { Text("Clear") }
         }
         if (grid.error.isNotBlank()) Trouble(grid.error, Modifier.padding(16.dp))
