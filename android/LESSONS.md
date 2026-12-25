@@ -87,3 +87,7 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   so, because Android's own icon is only for its own hotspot. (2026-12-24) → DevStore
 - **A drawing that repeats in every row has to be plainer than one that stands alone.** The folder from the app icon, two
   colours and a white card, looked fine once and heavy in a list; without a picture it was a blank card. (2026-12-25) → DevStore
+- **A page of every chart, open, is a page nobody reads.** With a real library Home was a dozen screens long. Fold each
+  part under one line that already answers it, and keep how it was left. (2026-12-24) → DevStore
+- **Try a bar chart with one large number and a few small ones.** Seven beside eighteen thousand was drawn as nothing;
+  the sample library is too even to show it. (2026-12-24) → DevStore

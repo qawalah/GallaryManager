@@ -3,6 +3,22 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## Android 3.10.0 - 2026-12-25
+
+Only the Android app changes. The server stays at 4.7.1.
+
+### Changed
+
+- **Home is folded.** Every section begins as a drawing, its name and one line, such as
+  "Most often under 24mm". Press it for the first few, then Show all. The app remembers
+  what you left open.
+- Drawings are on the headers only. Apertures and How far along are plain bars inside.
+
+### Fixed
+
+- A small number beside a very large one had no bar at all.
+- Large counts are written with a separator, such as 18,696.
+
 ## Android 3.9.0 - 2026-12-25
 
 The Android app alone. The server stays at 4.7.1.

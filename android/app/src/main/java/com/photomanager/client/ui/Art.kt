@@ -114,15 +114,6 @@ fun FilmProgress(progress: () -> Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** A share of the library as a strip: every frame lit is that much of it done. */
-@Composable
-fun FilmMeter(share: Float, through: Color, modifier: Modifier = Modifier) {
-    val t = LocalTable.current
-    Canvas(modifier.height(44.dp).semantics { progressBarRangeInfo = ProgressBarRangeInfo(share, 0f..1f) }) {
-        frames(t, t.edgePrint, through, 0f, share)
-    }
-}
-
 // ======================================================================= iris
 
 /** The blades of a lens, open by [open] (0 shut, 1 all the way). */
@@ -160,7 +151,8 @@ fun Iris(open: Float, modifier: Modifier = Modifier) {
 
 // ==================================================================== objects
 
-enum class Thing { FOLDERS, STAMP, LOUPE, ENLARGER, ARCHIVE, REEL, DIAL, CAMERA, CARD, PHONE, CANISTER, NAS, PC, MARKED, CONTACTS }
+enum class Thing { FOLDERS, STAMP, LOUPE, ENLARGER, ARCHIVE, REEL, DIAL, CAMERA, CARD, PHONE, CANISTER, NAS, PC, MARKED, CONTACTS,
+             LENS, GLASS, APERTURE, CALENDAR, CLOCK, MAP, SWATCHES }
 
 /** The object a page or a box of tools is known by, in the colours it is standing on. */
 data class Paint(val ink: Color, val paper: Color, val tone: Color, val mark: Color)
@@ -293,6 +285,48 @@ private fun DrawScope.thing(thing: Thing, p: Paint, open: Float) {
             box(10, 6, 80, 88, 3, p.paper)
             for (r in 0..3) { box(15, 11 + r * 20, 70, 17, 1, p.ink)
                 for (c in 0..3) box(17.5 + c * 16.6, 14 + r * 20, 14, 11, 0.5, if (r == 1 && c == 2) p.mark else p.tone) }
+        }
+        Thing.LENS -> {
+            // A long lens from the side, its focal lengths marked round the zoom ring.
+            box(4, 26, 12, 48, 2, p.tone); box(14, 20, 34, 60, 3, p.ink); box(46, 14, 34, 72, 3, p.ink)
+            box(50, 14, 5, 72, 0, p.mark); for (i in 0..5) box(20 + i * 4.2, 28, 1.8, 44, 0.5, p.tone)
+            for (i in 0..3) box(61, 24 + i * 15, 13, 4, 1, p.paper)
+            box(80, 9, 14, 82, 3, p.tone); box(94, 18, 4, 64, 2, p.paper)
+        }
+        Thing.GLASS -> {
+            // The same thing looked into.
+            dot(50, 50, 45, p.ink); ring(50, 50, 40, 2, p.tone); dot(50, 50, 31, p.tone); dot(50, 50, 27, p.ink)
+            dot(50, 50, 15, p.tone); dot(50, 50, 9, p.ink); dot(39, 38, 6, p.paper); dot(60, 62, 3, p.mark)
+        }
+        Thing.APERTURE -> iris(at(50, 50), 45 * u, open, p.ink, Color(0xFF8B8E85), p.paper)
+        Thing.CALENDAR -> {
+            box(10, 16, 80, 76, 4, p.paper); box(10, 16, 80, 20, 4, p.mark); box(10, 28, 80, 8, 0, p.mark)
+            box(27, 8, 6, 17, 2, p.ink); box(67, 8, 6, 17, 2, p.ink)
+            for (r in 0..2) for (c in 0..4) box(17 + c * 14, 43 + r * 15.5, 10, 10, 1, if (r == 1 && c == 3) p.ink else p.tone)
+        }
+        Thing.CLOCK -> {
+            dot(50, 50, 45, p.ink); dot(50, 50, 38, p.paper)
+            for (i in 0 until 12) { val a = i * 2 * PI / 12; dot(50 + 31 * cos(a), 50 + 31 * sin(a), if (i % 3 == 0) 3 else 1.6, p.tone) }
+            drawLine(p.ink, at(50, 50), at(50, 26), 5 * u, StrokeCap.Round)
+            drawLine(p.mark, at(50, 50), at(67, 60), 5 * u, StrokeCap.Round); dot(50, 50, 4, p.ink)
+        }
+        Thing.MAP -> {
+            // Folded in three, with a pin where the photo was taken.
+            poly(p.paper, 6, 34, 35, 24, 35, 84, 6, 94); poly(p.tone, 35, 24, 65, 34, 65, 94, 35, 84)
+            poly(p.paper, 65, 34, 94, 24, 94, 84, 65, 94)
+            drawLine(p.ink, at(12, 78), at(30, 58), 2.4f * u, StrokeCap.Round); drawLine(p.ink, at(70, 74), at(88, 66), 2.4f * u, StrokeCap.Round)
+            poly(p.mark, 34, 34, 66, 34, 50, 68); dot(50, 26, 18, p.mark); dot(50, 26, 7, p.paper)
+        }
+        Thing.SWATCHES -> {
+            // Cards fanned out from one rivet, in the page's own four inks.
+            for ((i, c) in listOf(p.tone, p.paper, p.ink, p.mark).withIndex()) {
+                val a = -0.62 + i * 0.42
+                fun turn(x: Float, y: Float) = at(50 + x * cos(a) - y * sin(a), 86 + x * sin(a) + y * cos(a))
+                val q = listOf(turn(-13f, -76f), turn(13f, -76f), turn(13f, 6f), turn(-13f, 6f))
+                val card = Path().apply { moveTo(q[0].x, q[0].y); q.drop(1).forEach { lineTo(it.x, it.y) }; close() }
+                drawPath(card, c); drawPath(card, p.ink, style = Stroke(1.6f * u))
+            }
+            dot(50, 84, 4, p.paper)
         }
         Thing.CANISTER -> {
             box(66, 26, 46, 52, 1, p.tone); for (i in 0..4) { box(76 + i * 8, 29, 4, 4, 1, p.paper); box(76 + i * 8, 71, 4, 4, 1, p.paper) }

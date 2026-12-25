@@ -24,6 +24,9 @@ enum class HomePart(val words: String) {
     METERS("How far along"), CHARTS("Charts"),
 }
 
+/** How much of a section of Home is showing: its name alone, the first of it, or all of it. */
+enum class Fold { SHUT, SOME, ALL }
+
 /** What this app keeps for itself on this phone. Nothing here belongs to a library. */
 data class AppSettings(val look: Light = Light.PHONE, val opens: Opens = Opens.HOME, val tiles: Tiles = Tiles.MEDIUM,
                        val homeOrder: List<HomePart> = HomePart.entries, val homeOff: Set<HomePart> = emptySet(),
@@ -31,7 +34,9 @@ data class AppSettings(val look: Light = Light.PHONE, val opens: Opens = Opens.H
                         *  Each map asks once, above itself, and [streetsAsked] is that it was answered. */
                        val streets: Boolean = false, val streetsAsked: Boolean = false,
                        /** The date bar: how the finger zooms, how long it holds still for that, and whether the lesson was seen. */
-                       val zoomBy: ZoomBy = ZoomBy.PULL, val holdMs: Int = 600, val lessonSeen: Boolean = false) {
+                       val zoomBy: ZoomBy = ZoomBy.PULL, val holdMs: Int = 600, val lessonSeen: Boolean = false,
+                       /** The sections of Home left open. One that is not named here is shut. */
+                       val homeOpen: Map<String, Fold> = emptyMap()) {
     /** Up one place on Home. */
     fun up(p: HomePart): AppSettings {
         val at = homeOrder.indexOf(p)
@@ -51,7 +56,10 @@ class AppPrefs(context: Context) {
         read("look", Light.PHONE), read("opens", Opens.HOME), read("tiles", Tiles.MEDIUM),
         // A part this phone has not met is put last and shown: only what was put away is away.
         parts("homeOrder").let { it + (HomePart.entries - it.toSet()) }, parts("homeOff").toSet(),
-        kept.getBoolean("streets", false), kept.getBoolean("streetsAsked", false), read("zoomBy", ZoomBy.PULL), kept.getInt("holdMs", 600), kept.getBoolean("lessonSeen", false)))
+        kept.getBoolean("streets", false), kept.getBoolean("streetsAsked", false), read("zoomBy", ZoomBy.PULL), kept.getInt("holdMs", 600), kept.getBoolean("lessonSeen", false),
+        kept.getString("homeOpen", "").orEmpty().split(',').mapNotNull { one ->
+            Fold.entries.firstOrNull { it.name == one.substringAfterLast('=') }?.let { one.substringBeforeLast('=') to it }
+        }.toMap()))
     val now: StateFlow<AppSettings> = _now.asStateFlow()
 
     /** A word a newer version of the app wrote is not one to stop at. */
@@ -67,6 +75,7 @@ class AppPrefs(context: Context) {
             .putString("tiles", s.tiles.name)
             .putString("homeOrder", s.homeOrder.joinToString(",") { it.name })
             .putString("homeOff", s.homeOff.joinToString(",") { it.name })
+            .putString("homeOpen", s.homeOpen.filterValues { it != Fold.SHUT }.entries.joinToString(",") { "${it.key}=${it.value.name}" })
             .putBoolean("streets", s.streets).putBoolean("streetsAsked", s.streetsAsked)
             .putString("zoomBy", s.zoomBy.name).putInt("holdMs", s.holdMs).putBoolean("lessonSeen", s.lessonSeen).apply()
         _now.value = s

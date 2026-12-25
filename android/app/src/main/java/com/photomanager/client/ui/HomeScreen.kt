@@ -1,5 +1,7 @@
 package com.photomanager.client.ui
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -16,10 +18,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,10 +32,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,15 +47,17 @@ import com.photomanager.client.Home
 import com.photomanager.client.Where
 import com.photomanager.client.data.Bucket
 import com.photomanager.client.data.Chart
+import com.photomanager.client.data.Fold
 import com.photomanager.client.data.HomePart
+import com.photomanager.client.data.Meter
 import com.photomanager.client.data.Pic
 import com.photomanager.client.data.Tile
 import com.photomanager.client.data.Words
 
 /**
  * Your newest photos on the light table, then the same figures, meters and
- * charts as the web app's Home, in the same order. Every bar, column and lens
- * opening is a question: tap it and the Photos grid asks it.
+ * charts as the web app's Home, in the same order, each folded under its header.
+ * Every bar and column is a question: tap it and the Photos grid asks it.
  */
 @Composable
 fun HomeScreen(model: AppViewModel, modifier: Modifier = Modifier) {
@@ -67,28 +76,23 @@ fun HomeScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             when (part) {
                 HomePart.LATEST -> item { LightTable(model, home) }
                 HomePart.WAITING -> if (home.waiting > 0) item { Waiting(home.waiting) { model.sortInbox() } }
-                HomePart.FIGURES -> items(board?.tiles.orEmpty().chunked(2)) { pair ->
-                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        pair.forEach { Figure(it, Modifier.weight(1f)) }
-                        if (pair.size == 1) Box(Modifier.weight(1f))
+                HomePart.FIGURES -> board?.tiles?.takeIf { it.isNotEmpty() }?.let { all ->
+                    item(key = "figures") {
+                        Folding(model, "figures", "Library figures", all[0].let { "${it.value} ${it.label.lowercase()}" }, Thing.ARCHIVE,
+                                all.size, first = 4) { n -> Figures(all.take(n)) }
                     }
                 }
-                HomePart.METERS -> items(board?.meters.orEmpty()) { m ->
-                    Column(Modifier.padding(horizontal = 16.dp).padding(top = 22.dp)) {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(m.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            Line("${m.have} of ${m.of}")
-                        }
-                        FilmMeter(if (m.of == 0) 0f else m.have / m.of.toFloat(), MaterialTheme.colorScheme.background,
-                                  Modifier.fillMaxWidth().padding(top = 6.dp))
+                HomePart.METERS -> board?.meters?.takeIf { it.isNotEmpty() }?.let { all ->
+                    item(key = "meters") {
+                        Folding(model, "meters", "How far along", all.take(2).joinToString(", ") { "${it.label} ${share(it)}%" },
+                                Thing.CONTACTS, all.size) { n -> all.take(n).forEach { Meter(it) } }
                     }
                 }
-                HomePart.CHARTS -> items(board?.charts.orEmpty().filter { it.rows.isNotEmpty() }) { c ->
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 34.dp)) {
-                        Title(c.title)
-                        if (c.note.isNotBlank()) Line(c.note, Modifier.padding(top = 3.dp))
-                        Box(Modifier.padding(top = 8.dp)) { Drawn(c) { b -> model.askPhotos(b.ask) } }
-                        if (c.more > 0) Line("and ${c.more} more", Modifier.padding(top = 4.dp))
+                HomePart.CHARTS -> items(board?.charts.orEmpty().filter { it.rows.isNotEmpty() }, key = { "chart:" + it.dim }) { c ->
+                    Folding(model, c.dim, c.title, gist(c), thingOf(c.dim), c.rows.size, first = if (c.dim == "year") 6 else 3) { n ->
+                        if (c.note.isNotBlank()) Line(c.note, Modifier.padding(bottom = 6.dp))
+                        Drawn(c, n) { b -> model.askPhotos(b.ask) }
+                        if (n >= c.rows.size && c.more > 0) Line("and ${c.more} more", Modifier.padding(top = 4.dp))
                     }
                 }
             }
@@ -100,6 +104,114 @@ fun HomeScreen(model: AppViewModel, modifier: Modifier = Modifier) {
 }
 
 private val OF_THE_LIBRARY = setOf(HomePart.FIGURES, HomePart.METERS, HomePart.CHARTS)
+
+/**
+ * A section of Home: shut it is a drawing, its name and the one thing worth
+ * knowing from it. Pressed, it shows the first few, and from there all of
+ * them. The drawing is on the header and nowhere inside, so what is opened is
+ * read and not looked at. How each was left is kept.
+ */
+@Composable
+private fun Folding(model: AppViewModel, key: String, title: String, gist: String, thing: Thing, count: Int, first: Int = 3,
+                    inside: @Composable (Int) -> Unit) {
+    val kept by model.prefs.now.collectAsStateWithLifecycle()
+    // With nothing left over, the first few are all of them.
+    val fold = (kept.homeOpen[key] ?: Fold.SHUT).let { if (it == Fold.SOME && count <= first) Fold.ALL else it }
+    fun put(to: Fold) = model.prefs.change { it.copy(homeOpen = it.homeOpen + (key to to)) }
+    val open = fold != Fold.SHUT
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).animateContentSize(tween(220))) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 76.dp)
+                .clickable(role = Role.Button) { put(if (open) Fold.SHUT else Fold.SOME) }
+                .semantics(mergeDescendants = true) { stateDescription = if (open) "Open" else "Closed" },
+            verticalAlignment = Alignment.CenterVertically) {
+            Art(thing, Modifier.size(52.dp).clipToBounds(), open = 0.45f)
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Title(title)
+                if (gist.isNotBlank()) Line(gist, Modifier.padding(top = 2.dp))
+            }
+            Icon(if (open) Ico.Fold else Ico.Down, null)
+        }
+        if (open) Column(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+            inside(if (fold == Fold.ALL) count else first)
+            if (count > first) TextButton(onClick = { put(if (fold == Fold.ALL) Fold.SOME else Fold.ALL) },
+                                          contentPadding = PaddingValues(0.dp)) {
+                Text(if (fold == Fold.ALL) "Show fewer" else "Show all $count")
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/** Rounded as the server rounds the same share among the figures: two answers to one question read as a mistake. */
+internal fun share(m: Meter) = if (m.of == 0) 0 else Math.round(100f * m.have / m.of)
+
+private fun many(n: Int) = "%,d".format(n)
+
+/** What a chart comes to, in a line: its commonest answer, or the years it runs over. */
+internal fun gist(c: Chart): String {
+    val said = c.rows.filter { it.label != "not said" && it.count > 0 }
+    if (said.isEmpty()) return ""
+    val years = said.mapNotNull { it.label.toIntOrNull() }
+    if (c.dim == "year" && years.isNotEmpty())
+        return if (years.min() == years.max()) "${years[0]}" else "${years.min()} to ${years.max()}"
+    // Yes or no is not a matter of which is commonest.
+    if (c.dim == "located") said.firstOrNull { it.label == "has one" }?.let {
+        return "${many(it.count)} of ${many(c.rows.sumOf { r -> r.count })} have one"
+    }
+    return "Most often " + said.maxBy { it.count }.label
+}
+
+/** The largest [n], still in the order they came in: apertures run from open to shut. */
+internal fun largest(rows: List<Bucket>, n: Int): List<Bucket> =
+    if (n >= rows.size) rows
+    else rows.indices.sortedByDescending { rows[it].count }.take(n).sorted().map { rows[it] }
+
+/** The object a question is about. One the app does not know gets the archive box. */
+internal fun thingOf(dim: String): Thing = when (dim) {
+    "camera" -> Thing.CAMERA
+    "lens" -> Thing.GLASS
+    "focal" -> Thing.LENS
+    "aperture" -> Thing.APERTURE
+    "iso" -> Thing.CANISTER
+    "shutter" -> Thing.DIAL
+    "year", "month", "weekday" -> Thing.CALENDAR
+    "hour" -> Thing.CLOCK
+    "stars" -> Thing.MARKED
+    "colour" -> Thing.SWATCHES
+    "tag" -> Thing.STAMP
+    "kind" -> Thing.REEL
+    "located" -> Thing.MAP
+    "folder" -> Thing.FOLDERS
+    else -> Thing.ARCHIVE
+}
+
+@Composable
+private fun Figures(all: List<Tile>) = all.chunked(2).forEach { pair ->
+    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        pair.forEach { Figure(it, Modifier.weight(1f)) }
+        if (pair.size == 1) Box(Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun Meter(m: Meter) = Column(Modifier.padding(vertical = 7.dp).semantics(mergeDescendants = true) {}) {
+    Row {
+        Text(m.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Line("${many(m.have)} of ${many(m.of)}")
+    }
+    Bar(if (m.of == 0) 0f else m.have / m.of.toFloat(), behind = true)
+}
+
+/** Something is never drawn as nothing: seven photos beside eighteen thousand still have a mark. */
+@Composable
+private fun Bar(share: Float, behind: Boolean = false) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    Box(Modifier.padding(top = 5.dp).fillMaxWidth().height(8.dp)
+            .background(if (behind) MaterialTheme.colorScheme.outlineVariant else Color.Transparent, RoundedCornerShape(1.dp))) {
+        if (share > 0f) Box(Modifier.fillMaxWidth(share.coerceAtMost(1f)).widthIn(min = 3.dp).height(8.dp)
+                                .background(ink, RoundedCornerShape(1.dp)))
+    }
+}
 
 @Composable
 private fun TheLibrary(model: AppViewModel, home: Home) {
@@ -179,43 +291,17 @@ private fun Figure(t: Tile, modifier: Modifier) =
 
 // ===================================================================== charts
 
-/**
- * Each question drawn as what it is about: apertures as lens openings, years
- * as columns along time, everything else as bars across, which is the one a
- * long name fits beside.
- */
+/** Years stand as columns along time; everything else is bars across, which a long name fits beside. */
 @Composable
-private fun Drawn(c: Chart, ask: (Bucket) -> Unit) {
-    val (said, not) = c.rows.partition { when (c.dim) {
-        "aperture" -> stop(it) != null
-        "year" -> it.label.toIntOrNull() != null
-        else -> true
-    } }
+private fun Drawn(c: Chart, n: Int, ask: (Bucket) -> Unit) {
+    val top = c.rows.maxOf { it.count }.coerceAtLeast(1)
+    val (years, not) = if (c.dim == "year") c.rows.partition { it.label.toIntOrNull() != null } else emptyList<Bucket>() to c.rows
+    if (years.isEmpty()) return Bars(largest(c.rows, n), top, ask)
     Column {
-        when {
-            c.dim == "aperture" && said.isNotEmpty() -> said.chunked(4).forEach { row ->
-                Row(Modifier.fillMaxWidth()) {
-                    row.forEach { b -> Opening(b, Modifier.weight(1f)) { ask(b) } }
-                    repeat(4 - row.size) { Box(Modifier.weight(1f)) }
-                }
-            }
-            c.dim == "year" && said.isNotEmpty() -> Years(said, ask)
-            else -> { Bars(said, c.rows.maxOf { it.count }.coerceAtLeast(1), ask); return@Column }
-        }
-        if (not.isNotEmpty()) Bars(not, c.rows.maxOf { it.count }.coerceAtLeast(1), ask)
+        Years(years.takeLast(n), ask)
+        if (n >= c.rows.size && not.isNotEmpty()) Bars(not, top, ask)
     }
 }
-
-private fun stop(b: Bucket): Float? = b.label.takeIf { it.startsWith("f/") }?.drop(2)?.toFloatOrNull()
-
-@Composable
-private fun Opening(b: Bucket, modifier: Modifier, onAsk: () -> Unit) =
-    Column(modifier.clickable(enabled = b.ask.isNotEmpty(), role = Role.Button, onClick = onAsk).padding(vertical = 8.dp)
-               .semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
-        Iris(openAt(stop(b) ?: 8f), Modifier.size(58.dp))
-        Text(b.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
-        Line("${b.count}")
-    }
 
 @Composable
 private fun Years(rows: List<Bucket>, ask: (Bucket) -> Unit) {
@@ -225,7 +311,7 @@ private fun Years(rows: List<Bucket>, ask: (Bucket) -> Unit) {
         rows.forEach { b ->
             Column(Modifier.width(46.dp).clickable(enabled = b.ask.isNotEmpty(), role = Role.Button) { ask(b) }
                        .semantics(mergeDescendants = true) {}.padding(top = 6.dp, bottom = 6.dp, end = 6.dp)) {
-                Line("${b.count}")
+                Line(many(b.count))
                 Box(Modifier.fillMaxWidth().height((110 * b.count / top.toFloat()).dp.coerceAtLeast(2.dp))
                         .background(MaterialTheme.colorScheme.onSurface))
                 Text(b.label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
@@ -243,10 +329,9 @@ private fun Bars(rows: List<Bucket>, top: Int, ask: (Bucket) -> Unit) = Column {
             Row {
                 Text(b.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                      style = MaterialTheme.typography.bodyMedium)
-                Line("${b.count}")
+                Line(many(b.count))
             }
-            Box(Modifier.padding(top = 5.dp).fillMaxWidth(b.count / top.toFloat()).height(8.dp)
-                    .background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(1.dp)))
+            Bar(b.count / top.toFloat())
         }
     }
 }
