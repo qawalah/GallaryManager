@@ -12,7 +12,7 @@ enum class Light(val words: String) { PHONE("Same as the phone"), DAY("Light"), 
 /** The page the app opens on. */
 enum class Opens(val words: String, val where: Where) {
     HOME("Home", Where.HOME), PHOTOS("Photos", Where.PHOTOS), ALBUMS("Albums", Where.ALBUMS),
-    FOLDERS("Folders", Where.FOLDERS), TOOLS("Tools", Where.TOOLS), TRANSFER("Transfer", Where.TRANSFER),
+    FOLDERS("Folders", Where.FOLDERS), TOOLS("Tools", Where.TOOLS), TIMELINE("Timeline", Where.TIMELINE), MAP("Photo map", Where.MAP), TRANSFER("Transfer", Where.TRANSFER),
 }
 
 /** How large photos lie in the grid: the width each is given at least. */
@@ -30,8 +30,11 @@ enum class Fold { SHUT, SOME, ALL }
 /** What this app keeps for itself on this phone. Nothing here belongs to a library. */
 data class AppSettings(val look: Light = Light.PHONE, val opens: Opens = Opens.HOME, val tiles: Tiles = Tiles.MEDIUM,
                        val homeOrder: List<HomePart> = HomePart.entries, val homeOff: Set<HomePart> = emptySet(),
-                       /** Streets behind the Timeline's way. Off until asked for: whoever draws them learns where to. */
-                       val streets: Boolean = false,
+                       /** Streets behind the Timeline's way and the photos. Off until asked for: whoever draws them learns where to.
+                        *  Each map asks once, above itself, and [streetsAsked] is that it was answered. */
+                       val streets: Boolean = false, val streetsAsked: Boolean = false,
+                       /** The date bar: how the finger zooms, how long it holds still for that, and whether the lesson was seen. */
+                       val zoomBy: ZoomBy = ZoomBy.PULL, val holdMs: Int = 600, val lessonSeen: Boolean = false,
                        /** The sections of Home left open. One that is not named here is shut. */
                        val homeOpen: Map<String, Fold> = emptyMap()) {
     /** Up one place on Home. */
@@ -52,7 +55,8 @@ class AppPrefs(context: Context) {
     private val _now = MutableStateFlow(AppSettings(
         read("look", Light.PHONE), read("opens", Opens.HOME), read("tiles", Tiles.MEDIUM),
         // A part this phone has not met is put last and shown: only what was put away is away.
-        parts("homeOrder").let { it + (HomePart.entries - it.toSet()) }, parts("homeOff").toSet(), kept.getBoolean("streets", false),
+        parts("homeOrder").let { it + (HomePart.entries - it.toSet()) }, parts("homeOff").toSet(),
+        kept.getBoolean("streets", false), kept.getBoolean("streetsAsked", false), read("zoomBy", ZoomBy.PULL), kept.getInt("holdMs", 600), kept.getBoolean("lessonSeen", false),
         kept.getString("homeOpen", "").orEmpty().split(',').mapNotNull { one ->
             Fold.entries.firstOrNull { it.name == one.substringAfterLast('=') }?.let { one.substringBeforeLast('=') to it }
         }.toMap()))
@@ -72,7 +76,8 @@ class AppPrefs(context: Context) {
             .putString("homeOrder", s.homeOrder.joinToString(",") { it.name })
             .putString("homeOff", s.homeOff.joinToString(",") { it.name })
             .putString("homeOpen", s.homeOpen.filterValues { it != Fold.SHUT }.entries.joinToString(",") { "${it.key}=${it.value.name}" })
-            .putBoolean("streets", s.streets).apply()
+            .putBoolean("streets", s.streets).putBoolean("streetsAsked", s.streetsAsked)
+            .putString("zoomBy", s.zoomBy.name).putInt("holdMs", s.holdMs).putBoolean("lessonSeen", s.lessonSeen).apply()
         _now.value = s
     }
 }

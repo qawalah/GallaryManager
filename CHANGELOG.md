@@ -3,7 +3,7 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
-## Android 3.7.0 - 2026-12-24
+## Android 3.10.0 - 2026-12-25
 
 Only the Android app changes. The server stays at 4.7.1.
 
@@ -18,6 +18,67 @@ Only the Android app changes. The server stays at 4.7.1.
 
 - A small number beside a very large one had no bar at all.
 - Large counts are written with a separator, such as 18,696.
+
+## Android 3.9.0 - 2026-12-25
+
+The Android app alone. The server stays at 4.7.1.
+
+### Added
+
+- **Map, a fourth seat on the bottom bar.** Timeline moved there from under Transfer, which
+  still links to it. Either page can be the one the app opens on.
+- **Photo map.** The library's photos where they were taken, on a server or on this phone.
+  Press a pin to see its photos; Back returns to the map.
+- **The date bar from CrossedPaths.** Drag along it for the day and slide the finger up to go
+  from years to months to days. Let go to open the day. It took the place of the
+  Year, Month and Day lists. A short lesson shows it the first time.
+- Settings, Date bar: zoom by sliding, by holding still, or both.
+
+### Changed
+
+- The maps ask once whether to show streets. They come from OpenStreetMap, which then
+  learns which area you look at, so they stay off until you say yes.
+
+## Android 3.8.1 - 2026-12-25
+
+The Android app alone. The server stays at 4.7.1.
+
+### Changed
+
+- **Simpler folders.** Under Folders, a folder is one plain shape filled with its own
+  photo, and plain grey when there is no picture to show. The two-colour drawing went.
+
+### Fixed
+
+- **A folder whose photos have no date** no longer says "newest 0000-00 20", and one
+  photo is "1 photo". A long line under a folder's name no longer breaks inside a date.
+
+## Android 3.8.0 - 2026-12-24
+
+The Android app alone. The server stays at 4.7.1.
+
+### Changed
+
+- **The app decides the folder, not the camera.** Photos go straight into the folder the
+  Camera page names, whatever folder is set in the camera. Before, the camera's folder was
+  made inside it. Turn on Keep the camera's folders for that.
+- The notification and the Camera page say when the hotspot is on, and the page how many
+  devices joined. Android shows no icon for this hotspot.
+
+### Fixed
+
+- A photo the camera sent again, after a location was written into it, was kept twice.
+
+## Android 3.7.0 - 2026-12-24
+
+The Android app alone. The server stays at 4.7.1.
+
+### Added
+
+- **A hotspot for the camera, started with receiving.** The network, its password and the
+  address (192.168.49.1) are the same every time, so the camera is set up once. It is a
+  hotspot of the app's own: Android lets no app start the phone's, and changes that one's
+  address. Wi-Fi has to be on. Turn it on under Camera, Start a hotspot for the camera.
 
 ## 4.7.1 - 2026-12-24
 

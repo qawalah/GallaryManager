@@ -131,7 +131,13 @@ class PicturesTest {
             settle(20); shot("15-$name"); ui.runOnUiThread { vm.toolBack() }
         }
         vm.go(Mode.TRANSFER); shot("16-transfer"); vm.go(Where.TIMELINE); shot("16-timeline")
-        vm.go(Where.CAMERA); shot("17-camera"); vm.go(Where.CARD); shot("17-card"); vm.go(Where.BACKUP); shot("18-backup")
+        vm.prefs.change { it.copy(streets = false, streetsAsked = false) }      // kept from the walk before
+        vm.go(Where.MAP); until(20_000) { vm.pins.value.all.isNotEmpty() }; shot("16-map-asks")
+        ui.onNodeWithText("Show streets").performClick(); shot("16-map")
+        vm.go(Where.CAMERA); shot("17-camera")
+        vm.transfer.change { it.copy(hotspot = true) }; until(20_000) { vm.transfer.settings.value.hotspot }
+        shot("17-camera-hotspot"); vm.transfer.change { it.copy(hotspot = false) }
+         vm.go(Where.CARD); shot("17-card"); vm.go(Where.BACKUP); shot("18-backup")
         val was = vm.transfer.settings.value
         vm.transfer.change { it.copy(auto = true, hours = com.photomanager.client.phone.Hours(true)) }
         until(20_000) { vm.transfer.settings.value.hours.on }
@@ -139,7 +145,7 @@ class PicturesTest {
         vm.transfer.change { was }
         vm.go(Where.SERVERS); shot("19-servers")
         vm.go(Where.SETTINGS); until(20_000) { vm.tools.list.value.settings.isNotEmpty() }; shot("19-settings")
-        ui.onNodeWithTag("settings").performScrollToIndex(4); shot("19-settings-library")
+        ui.onNodeWithTag("settings").performScrollToIndex(4); shot("19-settings-datebar"); ui.onNodeWithTag("settings").performScrollToIndex(5); shot("19-settings-library")
         vm.go(Where.HOME); ui.runOnUiThread { vm.openLatest(0) }; until(20_000) { vm.viewer.value != null }; shot("20-viewer")
         ui.runOnUiThread { vm.setCulling(true) }; shot("21-cull")
         val on = hasTestTag("page:" + vm.home.value.latest!![0].name)
@@ -155,13 +161,27 @@ class PicturesTest {
         val way = com.photomanager.client.data.DayWay(days[0].day, listOf(
             (0..60).map { i -> com.photomanager.client.data.Spot(33_000 + i * 240, 24.5 + kotlin.math.sin(i / 9.0) / 60, 39.6 + i / 1500.0) },
             listOf(com.photomanager.client.data.Spot(62_000, 24.53, 39.62)), listOf(com.photomanager.client.data.Spot(67_320, 24.5, 39.6))), 34)
+        // Nine years with gaps in them, for the date bar.
+        val all = (0L..3280L).filter { (it * 7919) % 11 < 4 && it % 400 > 60 }.map { java.time.LocalDate.of(2017, 12, 12).plusDays(it) } + days.map { it.day }.reversed()
+        val asked = mutableListOf<java.time.LocalDate>()
+        val lesson = androidx.compose.runtime.mutableStateOf(false)
         ui.activity.runOnUiThread { ui.activity.setContentView(androidx.compose.ui.platform.ComposeView(ui.activity).apply { setContent {
             com.photomanager.client.ui.PhotoManagerTheme { androidx.compose.material3.Surface {
-                com.photomanager.client.ui.TimelineDays(com.photomanager.client.data.PhoneTimeline(812, 4301, null, 96, days, days.map { it.day }.reversed()), false,
-                    back = {}, scan = {}, way = way) {} } } } }) }
+                com.photomanager.client.ui.TimelineDays(com.photomanager.client.data.PhoneTimeline(812, 4301, null, all.size, days, all.distinct(), all.distinct().map { (it.dayOfYear * 37) % 90 + 1 }), false,
+                    scan = {}, way = way, show = { asked += it }) {}
+                if (lesson.value) com.photomanager.client.ui.ScrubberLesson(com.photomanager.client.data.ZoomBy.BOTH) {} } } } }) }
         settle(6)
         ui.onNodeWithContentDescription("Time of day").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(43_800f) }
         ui.onNodeWithText("12:10").assertExists()
         shot("24-timeline")
+        // Along the years, then pulled up into months and days. Letting go opens a day there is something for.
+        val bar = ui.onNodeWithContentDescription("Day"); bar.performScrollTo()
+        bar.performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(-width * 0.2f, 0f)) }; shot("25-bar-years")
+        bar.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, -60 * density)) }; shot("25-bar-months")
+        bar.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, -48 * density)) }; shot("25-bar-days")
+        org.junit.Assert.assertTrue("nothing opens before the finger is lifted", asked.isEmpty())
+        bar.performTouchInput { up() }; settle(6)
+        org.junit.Assert.assertEquals(1, asked.size); org.junit.Assert.assertTrue(asked[0] in all)
+        lesson.value = true; settle(20); shot("26-lesson")
     }
 }

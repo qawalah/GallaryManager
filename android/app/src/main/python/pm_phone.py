@@ -357,7 +357,8 @@ def days(most="400"):
                     "path": [[round(f.lat, 6), round(f.lon, 6)] for f in drawn]})
     return json.dumps(dict(count, first=min(by_day).isoformat() if by_day else "",
                            total=len(by_day), days=out,
-                           all=[d.isoformat() for d in sorted(by_day)]))
+                           all=[d.isoformat() for d in sorted(by_day)],
+                           counts=[len(by_day[d]) for d in sorted(by_day)]))
 
 
 def photo_lines(wanted):

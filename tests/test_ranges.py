@@ -62,6 +62,15 @@ class Declared(unittest.TestCase):
                 values = [str(n) for n in range(6)]
             self.assertEqual(values, [v for v, _l in rows], name)
 
+    def test_the_phones_map_has_the_servers_squares(self):
+        """A press on a pin asks for the square it stands for."""
+        from core import browse
+        said = read(KOTLIN, "data", "Pins.kt")
+        line = said[said.index("val GRIDS = listOf("):].split(")")[0]
+        self.assertEqual([float(n) for n in re.findall(r"\d+\.\d+", line)],
+                         [browse.GRIDS[z] for z in sorted(browse.GRIDS)])
+        self.assertIn(f"{browse.NEAR_KM:.1f} else", said)
+
 
 class Forgiving(unittest.TestCase):
     def test_the_wrong_way_round_is_still_the_range(self):

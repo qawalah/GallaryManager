@@ -27,6 +27,10 @@ class FtpServerTest {
 
     @Before fun open() {
         inbox = tmp.newFolder("Inbox")
+        serve(folders = false)
+    }
+
+    private fun serve(folders: Boolean) {
         ftp = FtpServer(inbox, "camera", "1234", object : FtpServer.Events {
             // Writing it down takes a moment, and the camera is answered after it.
             override fun arrived(file: File, sha: String, size: Long) = Thread.sleep(150)
@@ -34,7 +38,7 @@ class FtpServerTest {
             override fun failed(name: String, why: String) { lost += name }
             override fun already(name: String, sha: String, size: Long) = known[name to sha]
             override fun again(file: File) { twice += file }
-        })
+        }, folders = folders)
         ftp.start(0)
     }
 
@@ -88,7 +92,61 @@ class FtpServerTest {
 
     private fun names() = inbox.walkTopDown().filter { it.isFile }.map { it.relativeTo(inbox).path }.sorted().toList()
 
-    @Test fun aCameraMakesItsFolderAndSendsAPhoto() = Camera().use { c ->
+    /** Every camera names a folder. The app decides where photos go, and the camera is none the wiser. */
+    @Test fun theAppsFolderIsUsedAndNotTheCameras() {
+        ftp.root = File(inbox, "Wedding")
+        Camera().use { c ->
+            assertEquals(257, c.say("MKD /DCIM")); assertEquals(257, c.say("MKD /DCIM/100MSDCF"))
+            assertEquals(250, c.say("CWD /DCIM/100MSDCF")); assertEquals(257, c.say("PWD"))
+            assertTrue("/DCIM/100MSDCF" in c.last)
+            assertEquals(226, c.store("DSC1.JPG", byteArrayOf(1, 2, 3)))
+            assertEquals(226, c.store("/a/b/DSC2.JPG", byteArrayOf(4)))
+            assertTrue("DSC1.JPG" in c.list() && "DSC2" !in c.list())
+            c.say("CWD /"); assertTrue("DCIM" in c.list())
+        }
+        assertEquals(listOf("Wedding/DSC1.JPG", "Wedding/DSC2.JPG"), names())
+    }
+
+    /** Raw files are all of one size, so a size is enough for a camera to leave the second one out. */
+    @Test fun oneNameInTwoOfTheCamerasFoldersIsTwoPhotos() = Camera().use { c ->
+        c.store("/100/DSC1.ARW", byteArrayOf(1, 1))
+        assertEquals("not the other folder's", 550, c.say("SIZE /101/DSC1.ARW"))
+        assertEquals(226, c.store("/101/DSC1.ARW", byteArrayOf(2, 2, 2)))
+        assertEquals(213, c.say("SIZE /100/DSC1.ARW")); assertEquals("213 2", c.last)
+        assertEquals(213, c.say("SIZE /101/DSC1.ARW")); assertEquals("213 3", c.last)
+        assertEquals(listOf("DSC1.ARW", "DSC1_1.ARW"), names())
+        assertEquals(250, c.say("DELE /101/DSC1.ARW"))
+        assertArrayEquals("the other stays", byteArrayOf(1, 1), File(inbox, "DSC1.ARW").readBytes())
+        assertEquals(550, c.say("DELE /101/DSC1.ARW"))
+        c.store("/101/T.TMP", byteArrayOf(9))
+        assertEquals(350, c.say("RNFR /101/T.TMP")); assertEquals(250, c.say("RNTO /101/DSC1.ARW"))
+        assertEquals("213 1", c.run { say("SIZE /101/DSC1.ARW"); last })
+    }
+
+    /** Sent again after a location was written into it: its name is taken, by itself. */
+    @Test fun sentAgainWithItsNameTakenIsStillNotKeptTwice() = Camera().use { c ->
+        val photo = RealServer.photo(1)
+        c.store("P1.JPG", photo)
+        val here = File(inbox, "P1.JPG").apply { appendBytes(ByteArray(40)) }
+        known["P1.JPG" to Backup.fingerprint(photo.inputStream())] = here
+        assertEquals(226, c.store("P1.JPG", photo))
+        assertEquals(listOf("P1.JPG"), names()); assertEquals(listOf(here), twice.toList())
+    }
+
+    @Test fun theLedgerKnowsAPhotoThatWasGivenANumber() {
+        val ledger = Ledger(File(tmp.root, "sent.jsonl"))
+        val f = File(inbox, "DSC1_2.JPG").apply { writeBytes(byteArrayOf(7)) }
+        ledger.arrived(f, "abc", 1)
+        assertEquals(f, ledger.here("DSC1.JPG", "abc"))
+        for (n in listOf("DSC2.JPG", "DSC1.ARW", "DSC.JPG")) assertEquals(n, null, ledger.here(n, "abc"))
+    }
+
+    @Test fun aCameraMakesItsFolderAndSendsAPhoto() {
+        ftp.stop(); serve(folders = true)
+        Camera().use { c -> itsOwnFolder(c) }
+    }
+
+    private fun itsOwnFolder(c: Camera) {
         val photo = ByteArray(700_000) { (it * 7).toByte() }
         assertEquals(550, c.say("CWD 100MSDCF"))
         assertEquals(257, c.say("MKD 100MSDCF"))

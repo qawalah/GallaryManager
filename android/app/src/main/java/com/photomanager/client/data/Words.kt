@@ -159,6 +159,17 @@ object Words {
             .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH))
     } catch (e: java.time.DateTimeException) { "" }
 
+    /**
+     * "161 photos  ·  30 videos  ·  newest 5 Apr 2025". The server gives a photo
+     * with no date the day "0000-00 20", which is said by saying nothing. A line
+     * too long for the screen breaks between its parts, never inside a date.
+     */
+    fun inFolder(photos: Int, videos: Int, newest: String): String = listOfNotNull(
+        if (photos == 1) "1 photo" else "$photos photos",
+        videos.takeIf { it > 0 }?.let { if (it == 1) "1 video" else "$it videos" },
+        day(newest).takeIf { it.isNotEmpty() }?.let { "newest $it" },
+    ).joinToString("  ·  ") { it.replace(' ', '\u00A0') }
+
     /** Sizes the way a disk is talked about, not in bytes. */
     fun readableSize(bytes: Long): String {
         if (bytes <= 0) return ""

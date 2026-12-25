@@ -1,15 +1,15 @@
-# Gallery Manager: Android app 3.7.0
+# Gallery Manager: Android app 3.10.0
 
 Photo Manager on a phone: on the photos of a server (release 2.0.0 or later;
 4.1.0 or later to send photos to it, 4.2.0 to remove sent ones, 4.4.0 to recognize what is on a card, 4.7.0 to go on with a long video) or on the phone's own.
 
-    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-3.7.0-debug.apk
-    ./gradlew testDebugUnitTest    → 163 JVM tests (needs python3)
+    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-3.10.0-debug.apk
+    ./gradlew testDebugUnitTest    → 182 JVM tests (needs python3)
     ./gradlew lintDebug
 
 ## What it does
 
-Three modes, one seat each on the bottom bar (down the side on a tablet). The
+Four modes, one seat each on the bottom bar (down the side on a tablet). The
 look is "the light table": `DESIGN.md`.
 
 **Tools** — everything the library can do, as forms: set up, check the list,
@@ -19,16 +19,22 @@ their own; the library's full page is one key away.
 Flows on this phone also run with the app closed, when Android wakes it for one.
 
 **Transfer** — *Camera*: the phone becomes an FTP server. Put the camera on the
-phone's hotspot or the same Wi-Fi, enter the address, port, user and password
+phone's hotspot or the same Wi-Fi, or let the app start a hotspot of its own with the same
+network, password and address every time. Enter the address, port, user and password
 the page shows (plain FTP), and photos land in `DCIM/Inbox`, each shoot in a
-folder of its own (`2026-12-23 14.05 Name`). From there: rate
+folder of its own (`2026-12-23 14.05 Name`), whatever folder is set in the camera unless you keep those too. From there: rate
 them, add locations (from where the phone was, or one place for all), find the
 blurry ones, and send them to a server. Each step can also run by itself as
 photos arrive. *Phone backup*: chosen folders to a server, now or every hour,
 only on Wi-Fi, while charging or during certain hours if you like. What the server has in any folder is not sent again.
-Every copy is checked after it lands. *Timeline*: where this phone was, a day at a
-time, from the locations in its own photos and the positions it wrote down. A
-slider, or Play, goes through a day along its way; a street map is a switch.
+Every copy is checked after it lands.
+
+**Map** — *Timeline*: where this phone was, a day at a time, from the locations
+in its own photos and the positions it wrote down. A slider, or Play, goes through a
+day along its way. The date bar under it picks the day: drag along it, slide the
+finger up to go from years to months to days, and let go to open the day. *Photo
+map*: the photos of the library chosen at the top, where they were taken; a press
+on a pin opens them. Streets are asked for once, and are a switch after that.
 
 **View** — the photos of the library chosen at the top, a server or **This
 phone**, on these tabs:

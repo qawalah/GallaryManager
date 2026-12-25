@@ -52,7 +52,12 @@ two share the typeface and the five colours of the groups of tools.
   theme. Stars & tags is a print marked in pencil, Cull a contact sheet. A new group of tools gets the archive box until `thingFor` knows it.
 - **The Timeline's slider is the pencil going along a day** (`ui/WayMap.kt`): the way so far is in ink, the
   rest faint, and dashes stand where nothing was recorded. Streets come only when switched on.
-- **Home is folded** (3.7.0, owner 2026-12-24). A section is a drawing, its name and
+- **The date bar is CrossedPaths', with its numbers** (`data/DateBar.kt`, `ui/DateScrubber.kt`): drag for the
+  day, pull up for months and days. The bubble stays beside the finger, never under it.
+- **A photo on the map is a small slide** with its number on the corner (`ui/MapScreen.kt`).
+- **What repeats down a list stays plain.** A folder is one shape with its own photo in it, grey without one
+  (`FolderWith`). The two-colour folder of 3.0.0 was too much drawing, row after row (owner, 2026-12-25).
+- **Home is folded** (3.10.0, owner 2026-12-24). A section is a drawing, its name and
   one line that says what it comes to. Pressed, it shows the first few, then all. The
   drawing is on the header only (`thingOf`), and inside are plain bars and figures.
 - **A graphic tells the truth.** The iris is open as far as the f-number says,

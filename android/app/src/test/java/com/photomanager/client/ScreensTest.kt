@@ -353,6 +353,32 @@ class ScreensTest {
     }
 
     /** Every page there was before the three modes is still a press or two away. */
+    @Test fun theMapHasASeatOfItsOwn() {
+        ui.onNodeWithText("Map").performClick()
+        assertEquals(Where.TIMELINE, vm.where.value)
+        ui.onNodeWithText("Where this phone was").assertExists()
+        page("Photo map")
+        until(20_000) { vm.pins.value.all.isNotEmpty() }
+        // Nothing is fetched from anybody else until that was answered, and it is asked once.
+        assertTrue(!vm.prefs.now.value.streets)
+        ui.onNodeWithText("Not now").performClick(); ui.waitForIdle()
+        ui.onNodeWithText("Show the streets?").assertDoesNotExist()
+        assertTrue(!vm.prefs.now.value.streets && vm.prefs.now.value.streetsAsked)
+        val pin = vm.pins.value.all[0]; val zoom = vm.pins.value.zoom
+        ui.runOnUiThread { vm.photosNear(pin, zoom) }
+        until(20_000) { vm.where.value == Where.PHOTOS && vm.grid.value.total > 0 && !vm.grid.value.loading }
+        if (zoom <= com.photomanager.client.data.Pins.COUNTED) assertEquals("what the pin said is what it opens", pin.count, vm.grid.value.total)
+        ui.onNodeWithText("taken within", substring = true).assertExists()
+        ui.runOnUiThread { vm.back() }
+        assertEquals("back to the map it was pressed on", Where.MAP, vm.where.value)
+        assertTrue(vm.grid.value.ask.isEmpty())
+        // From Transfer the Timeline goes back to Transfer, from the bar it does not.
+        ui.runOnUiThread { vm.go(Where.TRANSFER); vm.go(Where.TIMELINE); vm.back() }
+        assertEquals(Where.TRANSFER, vm.where.value)
+        ui.runOnUiThread { vm.go(Where.HOME); vm.go(Where.TIMELINE); vm.back() }
+        assertEquals(Where.HOME, vm.where.value)
+    }
+
     @Test fun theThreeModesReachEveryPage() {
         for ((words, at) in listOf("Files" to Where.FILES, "Albums" to Where.ALBUMS)) {
             page(words)

@@ -4,7 +4,8 @@
 
 An Android app for **Photo Manager**, Abu's photo-library server that runs in
 Docker on his Synology NAS (and as a copy on his Windows PC). Since 2.0.0 it has
-the three modes he asked for on 2026-12-22, one seat each on the bottom bar:
+the three modes he asked for on 2026-12-22, one seat each on the bottom bar, and since 3.9.0 a
+fourth, **Map** (Timeline and Photo map), because he could not find the Timeline under Transfer:
 
 1. **View**: look, rate, colour, tag, cull, delete with undo.
 2. **Tools**: every tool the library has, as native forms: set up, check the
@@ -59,9 +60,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `370` |
-| `versionName` | `3.7.0` |
-| APK name | `PhotoManager-3.7.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.7.0.apk` |
+| `versionCode` | `400` |
+| `versionName` | `3.10.0` |
+| APK name | `PhotoManager-3.10.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.10.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -71,7 +72,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **175 unit tests, 0 failures; lint 0 errors**.
+  **198 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -80,7 +81,7 @@ NAS) and is **not** in this repo.
 - Optional screen tests: `PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest`
   runs `ScreensTest` (Robolectric + Compose UI test against a live server with
   the sample library).
-  23 tests, run and passing on 2026-12-24 against 4.7.1.
+  24 tests, run and passing on 2026-12-25 against 4.7.1.
 - `tools/fixtures.sh <server> <photo path> <library root>` regenerates the
   contract fixtures from a running server holding the **sample** library
   (server: Setup ▸ Sample library ▸ Point Setup at it). Needs a `#recycle`
@@ -125,7 +126,7 @@ NAS) and is **not** in this repo.
 
 Against server **4.7.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them; 4.1.0 takes
 photos but cannot say what it still has, so nothing is removed from the phone). Endpoints used: `/api/client`
-(open, the probe), `/api/dashboard`, `/api/timeline`, `/api/albums`,
+(open, the probe), `/api/dashboard`, `/api/timeline`, `/api/places`, `/api/albums`,
 `/api/inside`, `/api/choices`, `/api/item`, `/api/photo` (GET and POST:
 stars/colour/tag/untag/delete/undo), `/api/thumb`, `/api/file`, `/api/video`,
 `/api/files`, `/api/folder-status`, `/api/values`, `/api/plan` (search),
@@ -182,6 +183,16 @@ anything was written into it). Then `/api/upload/known` with `{into, fresh, file
 **In doubt a photo is new.** A photo sent before and deleted on the server since counts
 as backed up, so culled photos do not come back. Nothing is ever written to a card.
 
+**The app's folder wins over the camera's** (owner, 2026-12-24, since 3.8.0). `FtpServer` lets a camera make and enter any
+folder and remembers what it sent by that path, and every photo goes into the load's folder. Two folders with one
+file name give `DSC1` and `DSC1_1`. "Keep the camera's folders" (`cameraFolders`) makes them inside the load as before.
+
+The camera's hotspot (`phone/Hotspot.kt`, since 3.7.0) is a Wi-Fi Direct group with this phone as its owner, **not the
+phone's own hotspot**: no app may start that one, and Android gives it a random address after a restart. A group's
+address begins at 192.168.49.1 in Android's own source (`PrivateAddressCoordinator`, read for 13 to 16) and moves
+only when the phone's Wi-Fi uses the same numbers. The page shows the one that is really there. From Android 10 the
+app sets the name and password; before that Android does. `keep` runs every three seconds and starts it again if it went.
+
 Locations (`data/Positions.kt`, `phone/Whereabouts.kt`): one log on the phone. Photos
 over FTP get theirs on the phone before they are sent. Photos from a card go straight to
 the server, so the positions of their days follow (`/api/positions`, lines as in
@@ -228,12 +239,19 @@ network** by that name, so renaming that button means changing `startFind` in
 - **3.6.0's HEIC pictures and flows were tried on an Android 9 emulator, not a phone**: photos from
   real phones, upright and turned, and a flow that ran after the app had been ended. A photo of 48 or
   200 million pixels has not been seen decoded: that emulator's own decoder refuses them.
-- **The Timeline's scrubber is CrossedPaths'** (`qawalah/crossedpaths`, `mobile/src/geo.js` and
+- **The date bar is CrossedPaths' `mobile/src/components/DateScrubber.js`** (owner, 2026-12-24: "the exact
+  scrubber with the pull selector"), ported with its numbers: `data/DateBar.kt` moves, `ui/DateScrubber.kt`
+  draws. Compare with the original before changing either, and fetch that repo first.
+- **Photo map asks `/api/places`** and a pin opens Search's `near_lat`, `near_lon`, `within_km`. The server counts
+  within 25 km of a pin, so closer in than that no number is shown (`data/Pins.kt`).
+- **The Timeline's slider along a day is CrossedPaths' too** (`mobile/src/geo.js` and
   `MyTimelineScreen.js`), with its rules: half an hour without a position ends a stretch, and
   the dot never travels through a gap. `pm_phone.day_track` cuts the day, `data/DayWay.kt` goes
   along it. Streets are OpenStreetMap's pictures, fetched by an image loader of their own that
-  carries no password, and only when *Street map* is on. Do not switch it on by default: it
+  carries no password, and only when *Street map* is on. Each map asks once. Do not switch it on by default: it
   tells somebody else's server where the phone was. "Have I been here?" was not brought over.
+- **3.7.0's hotspot has not been on a real phone, and no camera has joined it.** Its logic is tested on a made-up
+  radio (`HotspotTest`). Phone makers may change the address, and a camera may not list a network named DIRECT-.
 - **3.4.0's folders for each shoot, Timeline and editors have not been on a real phone**, nor has 3.6.0's going
   through a day, nor 3.5.0's hours: those were tested against WorkManager's own test scheduler, not through a night.
 - **On Android's shared storage a rewritten photo gets a new file date.** Older

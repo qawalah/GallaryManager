@@ -81,6 +81,12 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   on it, Android 9 ran. (2026-12-24)
 - **A check made for one way in belongs on every way in.** Cards asked the whole server what it had; the phone backup and
   the inbox asked only their own folder, and sent copies of photos sorted elsewhere. (2026-12-24) → DevStore
+- **What a person types into another device has to stay the same.** The camera page showed whatever address the phone had
+  that day, and the owner typed it into the camera again after each restart. (2026-12-24) → DevStore
+- **Something switched on in the background needs a sign that it is on.** The hotspot started and no part of the phone said
+  so, because Android's own icon is only for its own hotspot. (2026-12-24) → DevStore
+- **A drawing that repeats in every row has to be plainer than one that stands alone.** The folder from the app icon, two
+  colours and a white card, looked fine once and heavy in a list; without a picture it was a blank card. (2026-12-25) → DevStore
 - **A page of every chart, open, is a page nobody reads.** With a real library Home was a dozen screens long. Fold each
   part under one line that already answers it, and keep how it was left. (2026-12-24) → DevStore
 - **Try a bar chart with one large number and a few small ones.** Seven beside eighteen thousand was drawn as nothing;

@@ -47,6 +47,8 @@ data class Receiving(
     val error: String = "", val doing: String = "", val positions: Int = 0,
     /** The folder photos go into now, sent again and here already, and what adding locations came to. */
     val load: String = "", val again: Int = 0, val placed: String = "",
+    /** The app's own hotspot, when it was asked for. */
+    val hotspot: Hotspot.Now? = null,
 )
 
 /**
@@ -61,6 +63,7 @@ class PhoneService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var ftp: FtpServer? = null
+    private var hotspot: Hotspot? = null
     private var awake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
     private var listener: LocationListener? = null
@@ -102,8 +105,10 @@ class PhoneService : Service() {
     private fun show() {
         val r = state.value
         val n: Notification = if (ftp != null || r.on)
-            Notices.quiet(this, "Ready for the camera",
-                r.doing.ifBlank { r.now.ifBlank { "${r.count} received  ·  ${r.addresses.firstOrNull() ?: "no Wi-Fi"}" } },
+            // Android has no sign of its own for this hotspot, so this is it.
+            Notices.quiet(this, if (r.hotspot?.address.isNullOrEmpty()) "Ready for the camera" else "Hotspot on, ready for the camera",
+                r.hotspot?.error.orEmpty().ifBlank { r.doing.ifBlank { r.now.ifBlank {
+                    "${r.count} received  ·  ${r.addresses.firstOrNull() ?: "no Wi-Fi"}" } } },
                 action = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_notice), "Stop",
                     PendingIntent.getService(this, 1, Intent(this, PhoneService::class.java).setAction(STOP),
                                              PendingIntent.FLAG_IMMUTABLE)).build())
@@ -131,7 +136,7 @@ class PhoneService : Service() {
                 opening = false; finishIfIdle(); return@launch
             }
             val into = Loads.folder(Storage.inbox, set.every, set.loadName)
-            val f = FtpServer(into, set.ftpUser, set.ftpPassword, Ears(), top = Storage.inbox)
+            val f = FtpServer(into, set.ftpUser, set.ftpPassword, Ears(), top = Storage.inbox, folders = set.cameraFolders)
             try { f.start(set.ftpPort) } catch (e: Exception) {
                 _state.update { Receiving(error = "Port ${set.ftpPort} is taken by another app. Choose another.") }
                 opening = false; finishIfIdle(); return@launch
@@ -141,6 +146,7 @@ class PhoneService : Service() {
             if (set.loadName.isNotBlank()) TransferStore(this@PhoneService).change { it.copy(loadName = "") }
             _state.update { Receiving(on = true, port = f.port, addresses = addresses(), load = loadName(into)) }
             stayAwake()
+            if (set.hotspot) launch(Dispatchers.Main) { if (ftp === f) spot(set) }
             if (set.locating != Locate.NEVER) launch(Dispatchers.Main) { writeTrack(IDLE); show() } else launch(Dispatchers.Main) { show() }
             var near = 0L
             var today = java.time.LocalDate.now()
@@ -156,10 +162,24 @@ class PhoneService : Service() {
                     f.root = Loads.folder(Storage.inbox, Every.DAY)
                     _state.update { it.copy(load = loadName(f.root)) }
                 }
-                val now = addresses()
+                if (set.hotspot) launch(Dispatchers.Main) { hotspot?.keep() }
+                // With a hotspot of its own there is one address to type, not a choice of them.
+                val own = state.value.hotspot?.address.orEmpty()
+                val now = if (own.isNotEmpty()) listOf(own) else addresses()
                 if (now != state.value.addresses) { _state.update { it.copy(addresses = now) }; show() }
             }
         }
+    }
+
+    private fun spot(set: TransferSettings) {
+        _state.update { it.copy(hotspot = Hotspot.Now()) }
+        hotspot = Hotspot(PhoneRadio(this), Hotspot.NAME, set.hotspotPassword, set.hotspotFast) { now ->
+            if (ftp != null && state.value.hotspot != now) {
+                _state.update { it.copy(hotspot = now,
+                    addresses = if (now.address.isEmpty()) it.addresses else listOf(now.address)) }
+                show()
+            }
+        }.also { it.keep() }
     }
 
     private inner class Ears : FtpServer.Events {
@@ -266,10 +286,11 @@ class PhoneService : Service() {
 
     private fun shut() {
         ftp?.stop(); ftp = null
+        hotspot?.stop(); hotspot = null
         awake?.takeIf { it.isHeld }?.release(); awake = null
         wifi?.takeIf { it.isHeld }?.release(); wifi = null
         listener?.let { getSystemService(LocationManager::class.java).removeUpdates(it) }; listener = null
-        _state.update { it.copy(on = false, cameras = 0, now = "") }
+        _state.update { it.copy(on = false, cameras = 0, now = "", hotspot = null) }
     }
 
     // ---------------------------------------------------------------- where the phone was

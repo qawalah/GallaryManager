@@ -280,6 +280,7 @@ class OnThePhone(unittest.TestCase):
         self.assertAlmostEqual(11.1, day["km"], 0)
         self.assertEqual(2, len(day["path"]), "a metre of drift is no journey")
         self.assertEqual(["2022-07-14", "2022-07-16"], got["all"])
+        self.assertEqual([3, 1], got["counts"])
         # Moment by moment, for the scrubber: a minute of drift adds nothing.
         way = json.loads(self.tell("day_track 2022-07-14"))
         self.assertEqual(1, way["photos"])

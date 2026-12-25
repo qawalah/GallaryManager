@@ -109,9 +109,7 @@ internal fun WayMap(way: DayWay, now: Int, streets: Boolean, modifier: Modifier 
                 drawCircle(c.surface, 10.dp.toPx(), it); drawCircle(pencil, 7.dp.toPx(), it)
             }
         }
-        Measure(view, Modifier.align(Alignment.BottomStart).padding(10.dp))
-        if (streets) Text("© OpenStreetMap contributors", style = MaterialTheme.typography.labelSmall, color = c.onSurface,
-                          modifier = Modifier.align(Alignment.BottomEnd).background(c.surface.copy(alpha = 0.85f)).padding(horizontal = 6.dp, vertical = 2.dp))
+        MapEdges(view, streets, Modifier.fillMaxSize())
         if (moved != null) SideKey(onClick = { moved = null }, Modifier.align(Alignment.TopEnd).padding(8.dp)
             .background(c.surface.copy(alpha = 0.85f), MaterialTheme.shapes.extraSmall)) { Text("Whole day") }
     }
@@ -124,8 +122,17 @@ private fun DrawScope.stretch(at: List<Offset>, ink: Color, width: Float) {
     drawPath(line, ink, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
+/** How large it is, and who drew the streets. */
 @Composable
-private fun Tiles(view: MapView, wide: Float, tall: Float, night: Boolean) {
+internal fun MapEdges(view: MapView, streets: Boolean, modifier: Modifier) = Box(modifier) {
+    val c = MaterialTheme.colorScheme
+    Measure(view, Modifier.align(Alignment.BottomStart).padding(10.dp))
+    if (streets) Text("© OpenStreetMap contributors", style = MaterialTheme.typography.labelSmall, color = c.onSurface,
+                      modifier = Modifier.align(Alignment.BottomEnd).background(c.surface.copy(alpha = 0.85f)).padding(horizontal = 6.dp, vertical = 2.dp))
+}
+
+@Composable
+internal fun Tiles(view: MapView, wide: Float, tall: Float, night: Boolean) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val zoom = log2(view.scale / with(density) { 256.dp.toPx() }).roundToInt().coerceIn(0, 19)
