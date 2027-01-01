@@ -13,7 +13,10 @@ develop, clean up. Anything that can reach the port can start those.
 
 import json
 import os
+import re
 import shutil
+import socket
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -226,6 +229,25 @@ class TheDoorItself(Store):
         self.assertEqual(code, 200)
         self.assertIn("Gallery Manager", body)
         self.assertEqual(self.get("/api/health")[0], 200)
+
+    def health_check(self, port):
+        """The Dockerfile's own HEALTHCHECK command, run as Docker runs it."""
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "Dockerfile"), encoding="utf-8") as fh:
+            code = re.search(r'CMD python -c "(.+)"', fh.read()).group(1)
+        return subprocess.run([sys.executable, "-c", code], capture_output=True,
+                              env={**os.environ, "PORT": str(port)}).returncode
+
+    def test_the_container_is_healthy_with_a_password_and_without(self):
+        """It asks with no password, so a locked app answers 401. That was read
+        as a failure, and every NAS with a password set was unhealthy."""
+        port = self.base.rsplit(":", 1)[1].strip("/")
+        self.assertEqual(self.health_check(port), 0)
+        access.set_password("a good long one")
+        self.assertEqual(self.health_check(port), 0)
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))         # held, and nothing listening
+            self.assertNotEqual(self.health_check(s.getsockname()[1]), 0)
 
     def test_with_one_set_the_page_becomes_the_login_page(self):
         """A browser, not a 401. A browser handed a 401 shows its own grey box,
