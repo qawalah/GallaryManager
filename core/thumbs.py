@@ -252,14 +252,17 @@ def _warming() -> None:
                 return
             paths, size = _WARM_WANT.pop()
             _WARM_WANT.clear()
-        for path in paths:
-            with _WARM_LOCK:
-                if _WARM_WANT:
-                    break                  # a newer list: that one, from its top
-            try:
-                _warm_one(path, size)
-            except Exception:                              # noqa: BLE001
-                continue
+        from . import going
+        with going.work("Making thumbnails") as said:
+            for path in paths:
+                with _WARM_LOCK:
+                    if _WARM_WANT:
+                        break              # a newer list: that one, from its top
+                said["now"] = os.path.basename(path)
+                try:
+                    _warm_one(path, size)
+                except Exception:                          # noqa: BLE001
+                    continue
 
 
 def warm(paths, size: str = "s"):

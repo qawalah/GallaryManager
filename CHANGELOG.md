@@ -3,6 +3,23 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.8.0 and Android 3.12.0 - 2027-01-02
+
+### Added
+
+- **The server shows what a phone is doing.** Photos on their way from the Android app are in
+  the bar at the top: how many of how many, the file, the speed and the phone's name. So are
+  files being copied in the File explorer and the library being read. An older app shows
+  what has arrived, without the total.
+- **Activity, a page of its own.** How fast the disk reads and writes, how busy it is, and how
+  much of that is this app. Below it: what is being done now, what arrived lately, whether
+  the library can be written, and what the server runs on. The disk is in the header too.
+- **Share, in the Android app.** From an open photo, a selection, or the File explorer, to any
+  other app. The file goes as it is, with its location if it has one.
+- **New folder while choosing a folder** in the Android app: where camera photos or a backup
+  go, where to copy or move, and in every tool.
+- The app's Runs page shows the same work and the disk.
+
 ## Android 3.11.0 - 2027-01-02
 
 Only the Android app changes. The server stays at 4.7.1 (4.4.0 or later is enough).

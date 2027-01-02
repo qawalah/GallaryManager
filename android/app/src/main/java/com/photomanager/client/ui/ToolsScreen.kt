@@ -340,6 +340,7 @@ private fun Places(model: AppViewModel, o: ToolOption, value: String, on: Boolea
     if (picking) FolderPicker(o.label, if (o.kind == "file") "" else chosen.lastOrNull().orEmpty(),
         files = o.kind == "file",
         look = { model.tools.browse(it, if (o.kind == "file") o.suffixes else emptyList()) },
+        make = model.tools::makeFolder,
         onDismiss = { picking = false }) { got ->
         picking = false
         set(if (many) (chosen + got).distinct().joinToString("\n") else got)

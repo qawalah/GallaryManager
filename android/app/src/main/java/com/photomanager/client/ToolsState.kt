@@ -208,6 +208,11 @@ class ToolsState(
         read((with ?: api())!!.browse(path, suffixes.joinToString(",")))
     } catch (e: Exception) { Places(path, null, emptyList(), e.message ?: "That folder could not be read.") }
 
+    /** A new folder while choosing one. Its path, or an [com.photomanager.client.data.ApiError] that says why not. */
+    suspend fun makeFolder(into: String, name: String): String = makeFolder(into, name, null)
+    suspend fun makeFolder(into: String, name: String, with: Api?): String =
+        (with ?: api() ?: throw com.photomanager.client.data.ApiError("No server is chosen.")).makeFolder(into, name).str("path")
+
     companion object {
         fun read(got: JsonObject): Places {
             fun of(o: JsonObject) = Place(o.str("name"), o.str("path"), o.bool("file"), o.bool("allowed", true))

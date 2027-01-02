@@ -60,9 +60,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `410` |
-| `versionName` | `3.11.0` |
-| APK name | `PhotoManager-3.11.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.11.0.apk` |
+| `versionCode` | `420` |
+| `versionName` | `3.12.0` |
+| APK name | `PhotoManager-3.12.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.12.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -72,7 +72,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **206 unit tests, 0 failures; lint 0 errors**.
+  **213 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -138,6 +138,13 @@ stars/colour/tag/untag/delete/undo), `/api/thumb`, `/api/file`, `/api/video`,
 read as loose JSON (`data/Reading.kt`) — never strict classes — so a server
 that grows a field does not break the app. Since 4.6.0 an option in `/api/tasks` may carry `to`, `pair` and
 `common` (a range and its usual values); without them its boxes are drawn one by one. Ask `can`, never parse `release`.
+
+Since 4.8.0 (`sending` and `going` in `can`; `data/Going.kt`): every request carries the phone's name in
+`X-PM-Device` (percent-encoded), and uploads a `batch`. `/api/sending` with `{batch, into, what, done, total, bytes,
+all, now}` says how far a batch is, at most once a second, and with `over` how it ended (`sent`, `same`, `failed`,
+`why`). It is a courtesy: one refusal and the phone says no more, and the photos go all the same. `/api/jobs` also
+answers `doing` (`kind`: `sending`, `files`, `index`, `work`), `sent`, `disk` (bytes a second, null where not known),
+`room` and `host`. They are apart from `running`, whose ids `/api/cancel` takes. `/api/download` is what Share fetches.
 
 `/api/tasks` also sends `settings_sections` since 4.5.0. An older server sends none, and
 its settings are then one section, "This library".

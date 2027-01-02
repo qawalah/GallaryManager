@@ -677,7 +677,7 @@ private fun Destination(model: AppViewModel, set: TransferSettings, what: What) 
             val a = api
             if (a == null) ToolsState.Places(at, null, emptyList(), "${target.name} did not answer.")
             else model.tools.browse(at, with = a)
-        }, onDismiss = { picking = false }) { got ->
+        }, make = { where, name -> model.tools.makeFolder(where, name, api) }, onDismiss = { picking = false }) { got ->
             picking = false
             t.change { if (what == What.PHONE) it.copy(backupInto = got) else it.copy(inboxInto = got) }
         }

@@ -153,6 +153,13 @@ private fun App(model: AppViewModel) {
         model.clearNote(n)
     }
 
+    // Collected only while the app is in front, which is when Android lets it open another.
+    val sharing by model.sharing.collectAsStateWithLifecycle()
+    val here = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(sharing) {
+        sharing?.let { model.shared(); try { here.startActivity(it) } catch (e: Exception) { model.say("No app here can take that.") } }
+    }
+
     val known by model.known.collectAsStateWithLifecycle()
     val starting by model.starting.collectAsStateWithLifecycle()
     // Declared before the screens, so whatever a screen does with Back (an open
