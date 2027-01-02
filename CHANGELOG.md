@@ -3,7 +3,16 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
-## 4.9.1 - 2027-01-02
+## 4.9.1 and Android 3.15.0 - 2027-01-02
+
+### Changed
+
+- **The Check step of every tool in the Android app reads at a glance.** First what will happen and
+  what the number is made of, then the folders it fills, each with a photo and a count. Press a
+  folder for its photos. Figures at 0 and explanations are under Details; nothing is gone.
+- What was left alone is gathered by its reason.
+- While the list is made, the app shows how many of how many, and the file it is at.
+- The result says where the photos are, and shows failures without a press.
 
 ### Fixed
 
