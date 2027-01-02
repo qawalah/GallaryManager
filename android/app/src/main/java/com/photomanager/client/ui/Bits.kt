@@ -401,6 +401,7 @@ fun SelectionBar(model: AppViewModel, count: Int, batch: Batch?, onTag: () -> Un
             }
             if (count > 0 && batch?.running != true) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(onClick = onTag) { Text("Tag or untag…") }
+                TextButton(onClick = { model.shareSelected() }) { Text("Share") }
                 TextButton(onClick = { model.deleteSelected() }) {
                     Text("Delete", color = MaterialTheme.colorScheme.error)
                 }

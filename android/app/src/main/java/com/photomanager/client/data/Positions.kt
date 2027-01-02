@@ -7,12 +7,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Where the phone was, in a file on the phone and nowhere else.
+ * Where the phone was, in a file on the phone.
  *
  * One line for each: local time, minutes from UTC, latitude, longitude, metres
  * of accuracy. Local time because that is what a camera writes into a photo.
- * It leaves the phone only as the days of the photos that were just sent, to
- * the server they were sent to.
+ * It leaves the phone in two ways: as the days of the photos that were just
+ * sent, to the server they were sent to; and, only once somebody turned that
+ * on, as it is written ([Sharing]), for photos another device sends.
  */
 class Positions(private val file: File) {
 
@@ -21,8 +22,13 @@ class Positions(private val file: File) {
         file.appendText("%s\t%d\t%.7f\t%.7f\t%.1f\n".format(Locale.US, FORM.format(at), offset, lat, lon, metres))
     }
 
-    /** The time of the last one, or null. */
-    @Synchronized fun last(): LocalDateTime? = lines().lastOrNull()?.let { LocalDateTime.parse(it.substring(0, 19)) }
+    /** The time of the last one, or null. Asked every quarter of an hour, so only the end of a year is read. */
+    @Synchronized fun last(): LocalDateTime? {
+        if (!file.isFile) return null
+        val end = java.io.RandomAccessFile(file, "r").use { f ->
+            f.seek(maxOf(0, f.length() - 4096)); ByteArray((f.length() - f.filePointer).toInt()).also(f::readFully) }
+        return String(end).lines().lastOrNull { LINE.matches(it) }?.let { LocalDateTime.parse(it.substring(0, 19)) }
+    }
 
     /** How many are kept, and since when. */
     @Synchronized fun kept(): Pair<Int, LocalDate?> = lines().let { l -> l.size to l.minOrNull()?.let { LocalDate.parse(it.substring(0, 10)) } }
@@ -40,9 +46,15 @@ class Positions(private val file: File) {
     /** All of it, no more than one a minute: for the library on this phone, never for a server. */
     @Synchronized fun everything(): List<String> = lines().sorted().distinctBy { it.substring(0, 16) }
 
+    /** Each with its moment, in seconds since 1970, from [from] on and in that order. Local time can go back: on a flight west it does. */
+    @Synchronized fun since(from: Long): List<Pair<Long, String>> =
+        lines().mapNotNull { l -> moment(l)?.takeIf { it >= from }?.let { it to l } }.sortedBy { it.first }
+
     /** A year is kept. Rewritten whole, beside the old one first. */
     @Synchronized fun prune(today: LocalDate = LocalDate.now()) {
         val from = today.minusDays(KEEP).toString()
+        // Written in order, so the first line says whether there is anything to do.
+        if (file.isFile && file.useLines { it.firstOrNull(LINE::matches) }.orEmpty().take(10) >= from) return
         val all = lines(); val left = all.filter { it.substring(0, 10) >= from }
         if (left.size == all.size) return
         val new = File(file.path + ".new")
@@ -59,6 +71,9 @@ class Positions(private val file: File) {
     companion object {
         const val KEEP = 365L
         private val FORM = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+        private fun moment(line: String): Long? = try {
+            LocalDateTime.parse(line.substring(0, 19)).toEpochSecond(java.time.ZoneOffset.UTC) - line.split('\t')[1].toLong() * 60
+        } catch (e: Exception) { null }
         private val LINE = Regex("""\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\t-?\d+\t-?\d+\.\d+\t-?\d+\.\d+\t\d+\.\d""")
     }
 }
@@ -102,6 +117,33 @@ data class Placed(val done: Int, val left: Int, val why: String) {
     }
 }
 
+/** What a look at the server's folders came to: [left] had no position near them, and are in [waiting]. */
+data class Filled(val done: Int, val left: Int, val waiting: List<String>)
+
+/** Handing over where this phone was as it is written down, so that photos from another device find it. */
+object Sharing {
+    /**
+     * What the server was not told yet. [upTo] is the newest it has, and [from]
+     * the moment this was turned on: nothing from before that goes. A position
+     * may be written a little after a newer one, so the last ten minutes go
+     * again; the server keeps none twice. Empty when there is nothing newer.
+     */
+    fun due(all: Positions, from: Long, upTo: Long): List<Pair<Long, String>> {
+        val got = all.since(maxOf(from, (upTo - AGAIN) / 60 * 60))
+        return if (got.any { it.first > upTo }) got else emptyList()
+    }
+
+    /** [told] is called with the newest the server has, after each part it took. One a minute is as near as a photo needs. */
+    suspend fun send(api: Api, lines: List<Pair<Long, String>>, told: suspend (Long) -> Unit): Int {
+        val some = lines.distinctBy { it.first / 60 }
+        for (part in some.chunked(5000)) { api.positions(part.map { it.second }); told(part.last().first) }
+        lines.lastOrNull()?.let { told(it.first) }
+        return some.size
+    }
+
+    private const val AGAIN = 600L
+}
+
 /** Putting locations into photos that are on a server already, with that server's own Geotag. */
 object Placing {
     /**
@@ -139,8 +181,42 @@ object Placing {
     suspend fun onServer(api: Api, positions: List<String>, folders: List<String>): Int? {
         if (positions.isEmpty()) return null
         for (part in positions.chunked(5000)) api.positions(part)
-        return folders.sumOf { Tools.runNow(api, "geotag", mapOf("folder" to it, "order" to "timeline_only")).done }
+        return fill(api, folders, NEAR).done
     }
+
+    /**
+     * From what the server knows by now, whoever told it. The photos may have
+     * come over a tablet that lay at home while a phone was with the camera,
+     * and that phone hands its positions over in its own time: what has
+     * nothing near is [Filled.waiting], and is asked about again.
+     *
+     * [minutes] is how far off in time a position may be.
+     */
+    suspend fun fill(api: Api, folders: List<String>, minutes: Int): Filled {
+        var done = 0; var left = 0; val waiting = ArrayList<String>()
+        for (f in folders) {
+            var seen: PlanView? = null
+            try {
+                val got = Tools.runNow(api, "geotag", mapOf("folder" to f, "order" to "timeline_only", "max_gap" to "$minutes")) { seen = it }
+                done += got.done
+                val missed = seen?.skipped.orEmpty().count { (_, why) -> why.startsWith("nothing within") || why.startsWith("no reference") } + got.failed
+                // The server sends the first two thousand it passed over, and says no more of the rest.
+                if (missed > 0 || seen?.skipped.orEmpty().size >= 2000) { left += missed; waiting += f }
+            } catch (e: ApiError) {
+                if (e.code == 0 || e.needsPassword) throw e
+                // Sorted into the library since, and not ours to look for there.
+                if (e.message.orEmpty().startsWith("There is no folder")) continue
+                waiting += f
+            }
+        }
+        return Filled(done, left, waiting)
+    }
+
+    /** With positions of this phone's own, or after a day of waiting. What Geotag itself goes by. */
+    const val NEAR = 60
+    /** While a phone may still tell more. Its last word may be home, an hour before the photo on the hill,
+     *  and a location once written is not looked at again. */
+    const val SURE = 15
 
     /** The folders of what was sent, without those inside another of them. */
     fun folders(into: String, rels: List<String>): List<String> {

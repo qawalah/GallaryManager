@@ -26,6 +26,7 @@ object Ico {
     val Ok by lazy { line("Ok", "M3.5 12a8.5 8.5 0 1 0 17.0 0a8.5 8.5 0 1 0 -17.0 0M8.5 12.3l2.4 2.4 4.6-5") }
     val Info by lazy { line("Info", "M3.5 12a8.5 8.5 0 1 0 17.0 0a8.5 8.5 0 1 0 -17.0 0M12 11v5.2M12 7.8v.1") }
     val Warning by lazy { line("Warning", "M10.3 4.6 3.2 17a2 2 0 0 0 1.7 3h14.2a2 2 0 0 0 1.7-3L13.7 4.6a2 2 0 0 0-3.4 0zM12 9.5v4M12 16.8v.1") }
+    val Share by lazy { line("Share", "M12 14.5V3.8M8 7.5l4-4 4 4M7.5 11H6a1.5 1.5 0 0 0-1.5 1.5v6A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5v-6A1.5 1.5 0 0 0 18 11h-1.5") }
     val Trash by lazy { line("Trash", "M4.5 7h15M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2M6.5 7l.8 11.6a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4L17.5 7M10 11v5.5M14 11v5.5") }
     val Filter by lazy { line("Filter", "M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0") }
     val Again by lazy { line("Again", "M19.5 12a7.5 7.5 0 1 1-2.4-5.5M19.5 4v4h-4") }

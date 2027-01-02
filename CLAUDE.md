@@ -119,7 +119,9 @@ on the server under any name; in doubt it says no, because the card is formatted
 `core/receive.py` is the receiving end of `/api/upload`: it never overwrites
 and checks every file's SHA-256 as it lands; its `held` answers `/api/upload/held`, how much
 of a long file came before the connection was lost, so that the phone sends the rest; its `still` answers `/api/upload/still`,
-what the phone asks before it removes its own copies. `core/extras.py` says what a
+what the phone asks before it removes its own copies. `core/going.py` keeps what is being done besides
+the runs (a phone's sending, files copied by hand, the index) and how fast the disk reads and writes; `/api/jobs`
+answers both, `library/js/32-activity.js` draws them. `core/extras.py` says what a
 file holds besides its marks, so a join drops nothing. `app/` and `core/` also run inside
 the Android app (`android/app/src/main/python/pm_phone.py` starts them, with
 Python 3.13 and Pillow, no ffmpeg), so nothing they import at start may need a

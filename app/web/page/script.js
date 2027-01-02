@@ -237,6 +237,7 @@ const THEMES = [
 ];
 let THEME = "auto";
 let MACHINE = {};
+let GOING = {};              // the last answer about what is being done, whole
 /* The two viewer keys, from Setup. Defaults until the first answer arrives, so
    a page that has not finished loading still answers to the usual letters. */
 let KEYS = {info: "i", histogram: "h"};
@@ -718,15 +719,20 @@ async function showRunning(){
     AUTO_RESULTS = got.auto_results || [];
     MACHINE = got.machine || {};
     AUTO_STATE = got.automation || {};
-    const seen = jobsHash(text + "|" + Object.keys(FINISHED).join(","));
-    if (seen === JOBS_SEEN) return live;
+    GOING = got;
+    drawGoing();
+    /* Not the speeds: they differ in every answer, and have places of their own. */
+    const seen = jobsHash(JSON.stringify([live, got.auto_results, got.automation,
+      barGoing(), Object.keys(FINISHED)]));
+    if (seen === JOBS_SEEN) return live.concat(barGoing().filter(d => !d.ended));
     JOBS_SEEN = seen;
     drawAuto(AUTO_STATE, live);
     drawBadge();
-  }catch(e){ live = []; JOBS_SEEN = ""; drawAuto(null, []); }
+  }catch(e){ live = []; JOBS_SEEN = ""; GOING = {}; drawGoing(); drawAuto(null, []); }
+  const also = barGoing();
   const box = document.getElementById("running");
   const done = Object.values(FINISHED);
-  if (!live.length && !done.length){ box.hidden = true; box.innerHTML = ""; return live; }
+  if (!live.length && !done.length && !also.length){ box.hidden = true; box.innerHTML = ""; return live; }
   box.hidden = false;
   box.innerHTML = done.map(f => `<div class="job jdone${f.failed ? " jfail" : ""}"
       onclick="show('${quoted(f.go)}')" title="${esc(S.noticeOpen)}">
@@ -744,7 +750,7 @@ async function showRunning(){
        until now it was the one kind of run that never appeared here at all. */
     const mine = j.by === "automation"
       ? `<span class="byauto" title="started by Automation, not by you">auto</span>`
-      : "";
+      : fromDevice(j);
     return `<div class="job" onclick="show('${quoted(j.by === "automation"
                                                  ? "automation" : j.task)}')">
       <span class="jname">${icon(j.icon)}<span>${esc(j.title)}</span>${mine}</span>
@@ -753,8 +759,8 @@ async function showRunning(){
       <span class="jnote">${j.total ? `${j.done} of ${j.total}` : ""}</span>
       <span class="jnow">${esc(j.now || "")}</span>
       <span class="note" title="what it is costing the NAS">${esc(j.cost || ago(j.seconds))}</span></div>`;
-  }).join("");
-  return live;
+  }).join("") + also.map(goingRow).join("");
+  return live.concat(also.filter(d => !d.ended));
 }
 
 /* How often to ask what is running. Quickly while something is - the bar is
