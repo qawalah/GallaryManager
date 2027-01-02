@@ -66,6 +66,10 @@ class FtpServer(
     interface Events {
         fun connected(who: String) {}
         fun left(who: String) {}
+        /** The camera began to send it, under this name. Ends in [came] or in [failed], unless the app is ended first. */
+        fun began(name: String) {}
+        /** All of it is here, by the name the camera gave it, whatever it is called here. */
+        fun came(name: String) {}
         fun receiving(name: String, bytes: Long) {}
         fun received(file: File) {}
         /** The same moment, with what the camera sent: its fingerprint before anything here writes into it. */
@@ -262,7 +266,7 @@ class FtpServer(
                         free(to).takeIf { from.renameTo(it) }
                     }
                     if (done != null && !folders) sent.remove(movingAs)?.let { sent[key(at!!)] = Sent(done, it.size) }
-                    if (done != null) { mine -= from!!; mine += done; say("250 Renamed"); events.renamed(from, done) }
+                    if (done != null) { mine -= from!!; mine += done; events.came(at!!.last()); say("250 Renamed"); events.renamed(from, done) }
                     else say("553 It could not be renamed")
                 }
                 "RETR" -> say("550 Nothing can be read from here")
@@ -319,7 +323,11 @@ class FtpServer(
             if (wanted.isDirectory) { say("553 That is a folder"); return }
             say("150 Send it")
             val s = road()
-            if (s == null) { say("425 The data connection did not open"); return }
+            if (s == null) {
+                events.failed(wanted.name, "the connection did not open")
+                say("425 The data connection did not open"); return
+            }
+            events.began(wanted.name)
             wanted.parentFile?.mkdirs()
             val temp = File(wanted.parentFile, "." + UUID.randomUUID() + TEMP)
             var got = 0L
@@ -350,7 +358,7 @@ class FtpServer(
                 old?.also { temp.delete() } ?: synchronized(placing) { settle(temp, wanted) }
             } catch (e: IOException) {
                 temp.delete()
-                events.failed(wanted.name, e.message ?: "the connection was lost")
+                events.failed(wanted.name, reason(e, got))
                 say("426 It did not all arrive. Send it again")
                 return
             }
@@ -358,15 +366,23 @@ class FtpServer(
             if (old != null) {
                 if (folders) before[wanted] = kept
                 lengths[kept] = got
-                events.again(kept); say("226 Got it"); return
+                events.came(wanted.name); events.again(kept); say("226 Got it"); return
             }
             mine += kept
             // Written down first and answered after: a camera that has its answer
             // may be switched off, and Stop may be pressed, that same moment.
             try { events.arrived(kept, sha, got) }
             catch (e: IOException) { }          // the photo is here all the same
+            events.came(wanted.name)
             events.received(kept)
             say("226 Got it")
+        }
+
+        /** In words a person can do something with. The system's own are for programmers. */
+        private fun reason(e: IOException, got: Long) = when {
+            "ENOSPC" in e.message.orEmpty() || "No space" in e.message.orEmpty() -> "this phone is full"
+            got == 0L -> "nothing of it came"
+            else -> "the connection was lost"
         }
 
         private fun list(rest: String, names: Boolean) {

@@ -12,6 +12,7 @@ import com.photomanager.client.data.Card
 import com.photomanager.client.data.Checked
 import com.photomanager.client.data.Link
 import com.photomanager.client.data.LocalFile
+import com.photomanager.client.data.Missing
 import com.photomanager.client.data.Server
 import com.photomanager.client.data.Servers
 import com.photomanager.client.data.list
@@ -81,6 +82,15 @@ class TransferState(
     val counts: StateFlow<Map<What, Counted>> = _counts.asStateFlow()
     private val _binned = MutableStateFlow(0L)
     val binned: StateFlow<Long> = _binned.asStateFlow()
+
+    private val _missing = MutableStateFlow(Missing())
+    /** What the camera began to send and did not finish, and the numbers it left out. */
+    val missing: StateFlow<Missing> = _missing.asStateFlow()
+
+    init { scope.launch { withContext(Dispatchers.IO) { PhoneService.roll(context) }.now.collect { _missing.value = it } } }
+
+    fun clearFailed() = scope.launch(Dispatchers.IO) { PhoneService.roll(context).clearFailed() }
+    fun hideGaps() = scope.launch(Dispatchers.IO) { PhoneService.roll(context).hideGaps() }
 
     fun change(how: (TransferSettings) -> TransferSettings) = scope.launch {
         store.change { how(it).counting() }
@@ -300,6 +310,11 @@ class TransferState(
                         }
                     }
                     BackupWorker.card = found
+                    // What came over the cable or from the card is not missing from the Wi-Fi.
+                    withContext(Dispatchers.IO) {
+                        val not = (found.new + found.gone).toSet()
+                        PhoneService.roll(context).elsewhere(found.all.filter { it !in not }.map { it.name })
+                    }
                     val new = found.new.filter { Backup.isShot(it.name) }
                     val fresh = new.toSet()
                     fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()

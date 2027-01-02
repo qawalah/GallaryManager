@@ -449,8 +449,9 @@ private fun PhotoPage(
         if (pic.isVideo && playing) Clip(model, pic.path)
         else AsyncImage(
             model = ImageRequest.Builder(context)
-                // At 1x the 1280px preview; the original only once zoomed in.
-                .data(if (scale > 1.05f && !pic.isVideo) api?.fileUrl(pic.path) else api?.thumbUrl(pic.path, "l"))
+                // At 1x the 1280px preview; the original only once zoomed in. A RAW has no
+                // original a screen can draw, so it keeps the preview.
+                .data(if (scale > 1.05f && !pic.isVideo && !pic.isRaw) api?.fileUrl(pic.path) else api?.thumbUrl(pic.path, "l"))
                 .placeholderMemoryCacheKey(api?.thumbUrl(pic.path, "s"))
                 .crossfade(true).build(),
             imageLoader = model.images,

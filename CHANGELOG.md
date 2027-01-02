@@ -3,6 +3,37 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.9.0 and Android 3.14.0 - 2027-01-02
+
+### Added
+
+- **RAW files in the Android app**, with the switch Show RAW files in App settings and in Filter.
+  Photos, Albums and Folders then show them with the word RAW in the corner, each after its photo.
+  It is off until asked for.
+- RAW files kept in a folder of their own are shown too. This needs the server at 4.9.0.
+
+### Fixed
+
+- RAW files of Pentax, Samsung, Minolta, Kodak, Hasselblad and older Canon and Nikon cameras had no preview.
+- Zooming in on a RAW in the app asked for a file the server does not show as a photo.
+
+## Android 3.13.0 - 2027-01-02
+
+Only the Android app changes. The server stays at 4.8.1.
+
+### Added
+
+- **Did not all arrive**, on the Camera page: every photo the camera began to send and did not
+  finish, with when and why. Each stays listed, also after the app was closed, until it arrives.
+- **Possibly missing**, apart from it: numbers left out between the photos that came, such as
+  DSC04571 to DSC04573. It is only a guess, and says so, because a deleted photo leaves the same gap.
+- Photos that a look at the card finds on the server leave both lists.
+
+### Fixed
+
+- The page named only the last photo that failed, and the next one to arrive wiped it out.
+- A photo whose connection never opened was not mentioned at all.
+
 ## 4.8.1 - 2027-01-02
 
 ### Fixed

@@ -1,9 +1,9 @@
-# Gallery Manager: Android app 3.12.0
+# Gallery Manager: Android app 3.14.0
 
 Photo Manager on a phone: on the photos of a server (release 2.0.0 or later;
 4.1.0 or later to send photos to it, 4.2.0 to remove sent ones, 4.4.0 to recognize what is on a card, 4.7.0 to go on with a long video) or on the phone's own.
 
-    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-3.12.0-debug.apk
+    ./gradlew assembleDebug        → app/build/outputs/apk/debug/PhotoManager-3.14.0-debug.apk
     ./gradlew testDebugUnitTest    → 182 JVM tests (needs python3)
     ./gradlew lintDebug
 
@@ -25,7 +25,8 @@ the page shows (plain FTP), and photos land in `DCIM/Inbox`, each shoot in a
 folder of its own (`2026-12-23 14.05 Name`), whatever folder is set in the camera unless you keep those too. From there: rate
 them, add locations (from where the phone was, or one place for all), find the
 blurry ones, and send them to a server. Each step can also run by itself as
-photos arrive. *Phone backup*: chosen folders to a server, now or every hour,
+photos arrive. What was cut off on the way is listed until it arrives, and apart from it, as a guess, the numbers
+left out between the photos that came. *Phone backup*: chosen folders to a server, now or every hour,
 only on Wi-Fi, while charging or during certain hours if you like. What the server has in any folder is not sent again.
 Every copy is checked after it lands. *Locations*: when the phone writes down where it
 is (while receiving, all day, or all the time with a notification), and whether it tells the

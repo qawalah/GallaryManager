@@ -63,6 +63,47 @@ class OverTheSampleLibrary(unittest.TestCase):
         self.assertTrue(raws, "the sample has no negatives to leave out")
         self.assertEqual(page["total"], len(self.cat.files) - len(raws))
 
+    def test_a_raw_in_its_own_tree_is_listed_after_its_photo(self):
+        """The index leaves the RAW tree out, so naming the kind finds none of
+        these; a phone asking for RAW files would be shown nothing."""
+        page = B.timeline(self.cat, None, 0, 600)
+        plain = [i["path"] for i in page["items"]]
+        got = B.with_raws(self.cat, page["items"])
+        self.assertEqual([i["path"] for i in got if i["path"] in set(plain)], plain)
+        tree = os.path.join(self.sample, demo.RAWTREE)
+        raws = [i for i in got if i["path"].startswith(tree + os.sep)]
+        self.assertTrue(raws)
+        self.assertEqual(len({i["path"] for i in got}), len(got))
+        for raw in raws:
+            photo = got[got.index(raw) - 1]
+            self.assertEqual(raw["kind"], "raw")
+            self.assertEqual(os.path.splitext(raw["name"])[0],
+                             os.path.splitext(photo["name"])[0])
+            self.assertEqual((raw["taken"], raw["stars"], raw["group"]),
+                             (photo["taken"], photo["stars"], photo["group"]))
+
+    def test_a_raw_without_its_photo_ends_its_folder(self):
+        tree = os.path.join(self.sample, demo.RAWTREE)
+        one = next(os.path.join(d, n) for d, _s, names in os.walk(tree)
+                   for n in names if n.upper().endswith((".RW2", ".ARW")))
+        alone = os.path.join(os.path.dirname(one), "ALONE_1.RW2")
+        shutil.copy(one, alone)
+        self.addCleanup(os.remove, alone)
+        here = os.path.join(self.sample, demo.LIBRARY,
+                            os.path.relpath(os.path.dirname(one), tree))
+        page = B.inside(self.cat, here, None, 0, 600)
+        self.assertNotIn(alone, [i["path"] for i in B.with_raws(self.cat, page["items"])])
+        self.assertEqual(B.with_raws(self.cat, page["items"], here)[-1]["path"], alone)
+
+    def test_raws_in_no_tree_of_their_own_change_nothing(self):
+        was = S.load()["raw"]
+        self.addCleanup(S.save, {"raw": was})
+        page = B.timeline(self.cat)
+        for raw in ("", os.path.join(self.sample, demo.LIBRARY),
+                    os.path.join(self.home, "not there")):
+            S.save({"raw": raw})
+            self.assertEqual(B.with_raws(self.cat, page["items"]), page["items"])
+
     def test_but_asking_for_them_shows_them(self):
         page = B.timeline(self.cat, find.Ask(kinds=("raw",)))
         self.assertTrue(page["items"])
