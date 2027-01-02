@@ -11,9 +11,18 @@ in `app/version.py`, and the page header shows it.
   Photos, Albums and Folders then show them with the word RAW in the corner, each after its photo.
   It is off until asked for.
 - RAW files kept in a folder of their own are shown too. This needs the server at 4.9.0.
+- **Tools for the folder that is open**, in Files and in Folders of the Android app. The tool opens
+  with that folder filled in, and Back returns to the folder. In Files it also takes several picked folders.
+
+### Changed
+
+- A chosen folder in the Android app is a row with its name, where it is, and a cross to remove it.
+  Press it to change it. Transfer and Phone backup show folders the same way.
 
 ### Fixed
 
+- The button that uses a folder lay under the phone's navigation keys and could not be pressed.
+- The clock and battery could not be read above a sheet when the app's look differed from the phone's.
 - RAW files of Pentax, Samsung, Minolta, Kodak, Hasselblad and older Canon and Nikon cameras had no preview.
 - Zooming in on a RAW in the app asked for a file the server does not show as a photo.
 
