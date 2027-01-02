@@ -181,6 +181,7 @@ function goScreen(name, how){
   if (name === "albums") return drawAlbums();
   if (name === "tools") return drawTools();
   if (name === "settings") return drawSettings();
+  if (name === "activity") return drawActivity();
 }
 
 /* ------------------------------------------------------------------ the rail */
@@ -253,7 +254,7 @@ function drawRail(){
     /* Settings stands apart from the tool groups by a gap, and is a screen
        rather than a group that opens out: its ten lines pushed the foot of the
        menu off a laptop, and said again what the screen says better. */
-    + `<div class="railgap"></div>` + settingsRow()
+    + `<div class="railgap"></div>` + activityRow() + settingsRow()
     + `<div id="railfoot">${indexLine()}
          <div class="railhelp">
            <button type="button" class="quiet" onclick="guideOpen()">${icon("info")}Show me how</button>

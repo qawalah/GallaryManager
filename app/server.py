@@ -698,7 +698,8 @@ def holding(paths):
 class FileJob:
     task, by = _Hands.task, ""
 
-    def __init__(self, what: str, jobs: list, move: bool):
+    def __init__(self, what: str, jobs: list, move: bool, device: str = ""):
+        self.device = device
         self.id = uuid.uuid4().hex[:12]
         self.what = what
         self.jobs = jobs
@@ -747,8 +748,9 @@ class FileJob:
                 "seconds": int(time.time() - self.started)}
 
 
-def start_file_job(what: str, jobs: list, move: bool) -> FileJob:
-    job = FileJob(what, jobs, move)
+def start_file_job(what: str, jobs: list, move: bool,
+                   device: str = "") -> FileJob:
+    job = FileJob(what, jobs, move, device)
     take_hold(job, [p for one in jobs for p in list(one)[:2]])
     with FILE_LOCK:
         for old in [k for k, j in FILE_JOBS.items()
@@ -945,6 +947,7 @@ class Job:
         # "automation" is the background loop, which is the one you cannot see
         # happening and therefore the one worth labelling.
         self.by = ""
+        self.device = ""           # the phone it was started on, by its name
         self.before: dict = {}
         self.cost: dict = {}
 
@@ -1066,7 +1069,7 @@ class Job:
         return {"id": self.id, "task": self.task.name, "title": self.task.title,
                 "icon": self.task.icon, "phase": self.phase,
                 "done": self.done, "total": self.total, "now": self.now,
-                "cancelled": self.cancel, "by": self.by,
+                "cancelled": self.cancel, "by": self.by, "device": self.device,
                 "cost": _load.describe(cost) if cost else "",
                 "seconds": int(time.time() - self.made)}
 
@@ -1237,6 +1240,35 @@ JOBS_LOCK = threading.Lock()
 KEEP_JOBS_SECONDS = 3600
 
 
+def doing_now() -> dict:
+    """Everything besides the runs: what a phone is sending, files being copied
+    by hand, the library being read. And what the disk does meanwhile."""
+    from core import catalogue as _cat, desktop, going, settings as _s
+    live, over = going.sendings()
+    with FILE_LOCK:
+        for job in FILE_JOBS.values():
+            if not job.finished:
+                live.append({"id": job.id, "kind": "files", "move": job.move,
+                             "into": job.what, "done": job.done,
+                             "total": job.total, "now": job.now,
+                             "cancelled": job.cancel, "device": job.device,
+                             "seconds": int(time.time() - job.started)})
+    pass_ = _cat.shared().state()
+    if pass_["building"]:
+        # Most passes only look for changes. Those are not news in the bar, but
+        # they do explain a disk that is busy.
+        live.append({"id": "index", "kind": "index", "reading": pass_["reading"],
+                     "done": pass_["done"], "total": pass_["total"],
+                     "now": os.path.basename(str(pass_["now"] or ""))})
+    live += going.working()
+    library = str(_s.load().get("library") or "")
+    if library and not path_allowed(library):
+        library = ""
+    return {"doing": live, "sent": over, "disk": going.DISK.now(library),
+            "room": going.room(library),
+            "host": going.host(desktop.as_program())}
+
+
 def work_in_flight() -> int:
     """How many runs are going right now, of any kind.
 
@@ -1247,6 +1279,8 @@ def work_in_flight() -> int:
         busy = sum(1 for j in JOBS.values() if j.busy())
     with FILE_LOCK:
         busy += sum(1 for j in FILE_JOBS.values() if not j.finished)
+    from core import going
+    busy += len(going.sendings()[0])
     return busy
 
 
@@ -1350,10 +1384,13 @@ class _Counted:
 
     def __init__(self, stream, length: int):
         self.stream, self.left = stream, length
+        self.tell = None                # told how much came, each time
 
     def read(self, n: int) -> bytes:
         got = self.stream.read(min(n, self.left)) if self.left > 0 else b""
         self.left -= len(got)
+        if self.tell and got:
+            self.tell(len(got))
         return got
 
     def drain(self) -> None:
@@ -1565,6 +1602,11 @@ class Handler(BaseHTTPRequestHandler):
         access.missed(who)
         return False
 
+    def _device(self) -> str:
+        """The name of the phone that asks. Only the app sends one."""
+        from urllib.parse import unquote
+        return " ".join(unquote(self.headers.get("X-PM-Device") or "").split())[:60]
+
     def _let_in(self) -> bool:
         """Signed in, or shown the door - and which door depends on who asked.
 
@@ -1764,7 +1806,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"running": live, "ended": ended,
                                "auto_results": list(AUTO_RESULTS),
                                "automation": automation_state(),
-                               "machine": _load.machine()})
+                               "machine": _load.machine(), **doing_now()})
         if route == "/api/start":
             return self._json(self._start())
         if route == "/api/tasks":
@@ -2396,6 +2438,15 @@ class Handler(BaseHTTPRequestHandler):
                     str(body.get("sha256") or ""))})
             except (receive.Refused, TypeError, ValueError):
                 return self._json({"held": 0})
+        if route == "/api/sending":
+            # A phone saying how far its batch is, so that this page can too.
+            from core import going
+            body = self._body()
+            into = str(body.get("into") or "")
+            if not into.strip() or not path_allowed(into):
+                return self._json({"error": f"{into or 'No folder'} is outside "
+                                            f"the allowed folders"}, 403)
+            return self._json(going.told(body, self._device()))
         if route == "/api/upload/still":
             from core import receive
             body = self._body()
@@ -2415,8 +2466,10 @@ class Handler(BaseHTTPRequestHandler):
                                             f"the allowed folders"}, 403)
             files = body.get("files")
             named: dict = {}
-            have = receive.have(into, files if isinstance(files, list) else [],
-                                named)
+            from core import going
+            with going.work("Checking what is here already", into, self._device()):
+                have = receive.have(into, files if isinstance(files, list) else [],
+                                    named)
             return self._json({"have": have, "named": named})
         if route == "/api/positions":
             # Where a phone was, for the photos it has just sent. Joined to the
@@ -2437,9 +2490,12 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("fresh"):               # the first question of a card
                 whereis.forget()
             files = body.get("files")
-            return self._json({"files": whereis.known(
-                files if isinstance(files, list) else [],
-                [into] + [r for r in whereis.roots() if r and path_allowed(r)])})
+            from core import going
+            with going.work("Checking what is here already", into, self._device()):
+                got = whereis.known(
+                    files if isinstance(files, list) else [],
+                    [into] + [r for r in whereis.roots() if r and path_allowed(r)])
+            return self._json({"files": got})
         if route == "/api/patterns":
             from core import naming
             try:
@@ -2475,7 +2531,9 @@ class Handler(BaseHTTPRequestHandler):
             # request open for it means no progress, no cancelling, and a page
             # that looks hung - so it becomes a job with an id, exactly like the
             # applying half, and the bar can show it.
-            job = remember(Job(task, raw=body.get("options") or {}))
+            job = Job(task, raw=body.get("options") or {})
+            job.device = self._device()
+            remember(job)
             threading.Thread(target=job.look, daemon=True).start()
             return self._json({"id": job.id, "phase": job.phase,
                                "task": task.name, "title": task.title})
@@ -2653,7 +2711,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         try:
-            with open(wanted, "rb") as fh:
+            from core import going
+            with open(wanted, "rb") as fh, going.work(
+                    "Downloading", os.path.basename(wanted), self._device()):
                 shutil.copyfileobj(fh, self.wfile, 1024 * 256)
         except (OSError, BrokenPipeError):
             pass
@@ -2689,7 +2749,7 @@ class Handler(BaseHTTPRequestHandler):
                                       400)
                 if not jobs:
                     return self._json({"error": "nothing there to " + do}, 400)
-                job = start_file_job(into, jobs, do == "move")
+                job = start_file_job(into, jobs, do == "move", self._device())
                 return self._json({"id": job.id, "total": len(jobs),
                                    "state": job.state()})
             if do == "cancel":
@@ -2751,7 +2811,7 @@ class Handler(BaseHTTPRequestHandler):
         after that reads the rest of the body before answering: closing on a
         phone in the middle of sending loses the sentence that says why.
         """
-        from core import receive
+        from core import going, receive
         if not self._let_in():
             self.close_connection = True
             return None
@@ -2782,11 +2842,19 @@ class Handler(BaseHTTPRequestHandler):
                 body.drain()
                 return self._json({"error": f"{into} is outside the allowed "
                                             f"folders"}, 403)
-            return self._json(receive.take(
-                body, length, into, rel, sha=q.get("sha256", ""),
-                replaces=q.get("replaces", ""), mtime=when,
-                allowed=path_allowed,
-                start=None if start is None else int(start)))
+            batch = going.coming(q.get("batch", ""), self._device(), into,
+                                 rel.replace("\\", "/").rsplit("/", 1)[-1])
+            body.tell, status = batch.got, ""
+            try:
+                got = receive.take(
+                    body, length, into, rel, sha=q.get("sha256", ""),
+                    replaces=q.get("replaces", ""), mtime=when,
+                    allowed=path_allowed,
+                    start=None if start is None else int(start))
+                status = got["status"]
+            finally:
+                going.landed(batch, status)
+            return self._json(got)
         except receive.Refused as exc:
             body.drain()
             return self._json({"error": str(exc)}, 409)

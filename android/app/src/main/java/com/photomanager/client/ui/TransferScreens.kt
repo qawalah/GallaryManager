@@ -553,38 +553,79 @@ fun CardScreen(model: AppViewModel, modifier: Modifier = Modifier) {
 
 /** Where the phone was, and putting it into photos from a camera that does not know. The same for both ways in. */
 @Composable
-private fun Locations(model: AppViewModel, set: TransferSettings) {
+internal fun Locations(model: AppViewModel, set: TransferSettings, onTimeline: Boolean = false) {
     val t = model.transfer
     val context = LocalContext.current
     val kept by t.positions.collectAsStateWithLifecycle()
     var forgetting by remember { mutableStateOf(false) }
     var wanted by remember { mutableStateOf(set.locating) }
-    val ask = rememberLocationAccess({ model.say(it) }) { t.change { it.copy(locate = wanted.name) } }
+    // Its notification is the only sign that it is on.
+    val tell = rememberReceivingAccess(track = false, hotspot = false) {}
+    val ask = rememberLocationAccess({ model.say(it) }) {
+        t.change { it.copy(locate = wanted.name) }
+        if (wanted == Locate.ALWAYS) tell()
+    }
     LaunchedEffect(set.last) { t.countPositions() }
     Folded("Locations", if (set.locating == Locate.NEVER && !set.insert) "Off" else
         set.locating.words + if (set.insert) ", put into new photos" else "") {
         Pick("Write down where this phone is", set.locating.words, Locate.entries.map { it.words to it }) { v ->
             wanted = v
-            if (v == Locate.NEVER) t.change { it.copy(locate = v.name) } else ask(v == Locate.DAY)
+            if (v == Locate.NEVER) t.change { it.copy(locate = v.name) } else ask(v.closed)
         }
         Line(when (set.locating) {
             Locate.NEVER -> "Photos from a camera without GPS get no location by themselves."
             Locate.CAMERA -> "Every minute while receiving, every 15 seconds with a camera connected. Applies from the next start."
+            Locate.ALWAYS -> "Every minute while you move, every ten minutes while you stay. A notification shows that it is on. It uses some battery."
             Locate.DAY -> "About every 15 minutes, less while the phone lies still. While receiving, every minute, and every 15 seconds with a camera connected."
         })
-        if (set.locating == Locate.DAY && !Whereabouts.allDay(context))
-            Trouble("Android only allows it while the app is open. Choose All day again to change that.")
+        if (set.locating.closed && !Whereabouts.allDay(context)) {
+            Trouble("Android only allows it while the app is open.")
+            SideKey(onClick = { wanted = set.locating; ask(true) }) { Text("Allow all the time") }
+        }
+        if (set.locating != Locate.NEVER) Share(model, set)
         OnOff("Put them into new photos", set.insert,
               "By the time each photo was taken, so the camera's clock has to be right. A location a photo already has is kept.") { v ->
             t.change { it.copy(insert = v) } }
+        if (set.insert && set.unplaced.isNotEmpty())
+            Line("Some photos on the server have no location yet. They are tried again for three days, in case another phone tells it more.")
+        set.placedSaid?.let { Line("${ago(it.at)}: ${it.words}") }
         Line(if (kept.first == 0) "None written down yet." else "${"%,d".format(kept.first)} kept on this phone, since ${kept.second}. " +
-             "Only the days of the photos you send go to the server with them.")
-        SideKey(onClick = { model.go(Where.TIMELINE) }) { Text("See the Timeline") }
+             if (set.share) "" else "Only the days of the photos you send go to the server with them.")
+        if (!onTimeline) SideKey(onClick = { model.go(Where.TIMELINE) }) { Text("See the Timeline") }
         if (kept.first > 0) WordKey(onClick = { forgetting = true }) { Text("Forget them") }
     }
-    if (forgetting) Sure("Forget where this phone was?", "${"%,d".format(kept.first)} positions are removed from this phone. Photos keep the locations they have.",
+    if (forgetting) Sure("Forget where this phone was?", "${"%,d".format(kept.first)} positions are removed from this phone. Photos keep the locations they have." +
+                         if (set.shared.isEmpty()) "" else " What was sent to a server stays there.",
                          "Forget", { forgetting = false }) { t.forgetPositions() }
 }
+
+/** Telling the server all of it, for photos that reach it from another device. */
+@Composable
+private fun Share(model: AppViewModel, set: TransferSettings) {
+    val t = model.transfer
+    val known by model.known.collectAsStateWithLifecycle()
+    val servers = known.filterNot { it.local }
+    OnOff("Send them to the server", set.share,
+          "Every hour, from today on. Photos another device sends there, such as a tablet, then get their location too. " +
+          "Turn it on only on the phone you carry.") { v ->
+        t.change { it.sharing(v) } }
+    if (!set.share) return
+    LaunchedEffect(servers.size, set.server) {
+        if (set.server.isBlank() && servers.size == 1) t.choose(servers.first(), quietly = true)
+    }
+    if (servers.isEmpty()) {
+        Line("No server yet. Add the NAS or the PC first.")
+        SideKey(onClick = { model.go(Where.SERVERS) }) { Text("Add a server") }
+        return
+    }
+    Pick("Server", servers.firstOrNull { it.id == set.server }?.name ?: "Choose a server", servers.map { it.name to it }) { t.choose(it) }
+    if (servers.none { it.id == set.server }) return
+    val last = set.shareSaid
+    if (last == null) Line("None sent yet.") else "${ago(last.at)}: ${last.words}".let { if (last.trouble) Trouble(it) else Line(it) }
+    SideKey(onClick = { t.shareNow() }) { Text("Send them now") }
+}
+
+private fun ago(at: Long) = android.text.format.DateUtils.getRelativeTimeSpanString(at).toString()
 
 /** What comes after: the server's own tools, on the photos that were sent to it. */
 @Composable
@@ -678,7 +719,7 @@ private fun Destination(model: AppViewModel, set: TransferSettings, what: What) 
             val a = api
             if (a == null) ToolsState.Places(at, null, emptyList(), "${target.name} did not answer.")
             else model.tools.browse(at, with = a)
-        }, onDismiss = { picking = false }) { got ->
+        }, make = { where, name -> model.tools.makeFolder(where, name, api) }, onDismiss = { picking = false }) { got ->
             picking = false
             t.change { if (what == What.PHONE) it.copy(backupInto = got) else it.copy(inboxInto = got) }
         }

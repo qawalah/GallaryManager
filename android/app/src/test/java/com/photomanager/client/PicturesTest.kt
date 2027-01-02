@@ -149,7 +149,12 @@ class PicturesTest {
         }
         vm.transfer.change { it.copy(hotspot = true) }; until(20_000) { vm.transfer.settings.value.hotspot }
         shot("17-camera-hotspot"); vm.transfer.change { it.copy(hotspot = false) }
-         vm.go(Where.CARD); shot("17-card"); vm.go(Where.BACKUP); shot("18-backup")
+        ui.onNodeWithText("Locations").performScrollTo().performClick()
+        vm.transfer.change { it.copy(share = true, locate = com.photomanager.client.phone.Locate.ALWAYS.name) }
+        until(5_000) { vm.transfer.settings.value.share }
+        ui.waitForIdle(); ui.onNodeWithText("Send them now").performScrollTo(); shot("17-locations")
+        vm.transfer.change { it.copy(share = false, locate = "") }
+        vm.go(Where.CARD); shot("17-card"); vm.go(Where.BACKUP); shot("18-backup")
         val was = vm.transfer.settings.value
         vm.transfer.change { it.copy(auto = true, hours = com.photomanager.client.phone.Hours(true)) }
         until(20_000) { vm.transfer.settings.value.hours.on }

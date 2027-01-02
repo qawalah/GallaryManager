@@ -20,6 +20,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,13 +39,18 @@ import com.photomanager.client.ToolsState
 fun FolderPicker(
     title: String, start: String, files: Boolean = false,
     look: suspend (String) -> ToolsState.Places,
+    /** Makes a folder in the one shown and answers its path. Without it there is no New folder. */
+    make: (suspend (String, String) -> String)? = null,
     onDismiss: () -> Unit, onPick: (String) -> Unit,
 ) {
     var at by remember { mutableStateOf(start) }
     var shown by remember { mutableStateOf<ToolsState.Places?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var naming by remember { mutableStateOf(false) }
+    var trouble by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(at) {
-        loading = true
+        loading = true; trouble = ""
         var got = look(at)
         // A remembered folder that has gone since: begin at the top instead.
         if (got.error.isNotBlank() && got.items.isEmpty() && at == start && at.isNotBlank()) got = look("")
@@ -53,6 +60,15 @@ fun FolderPicker(
     val up = s?.parent?.takeIf { it != s.path }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(enabled = up != null) { at = up.orEmpty() }
+        if (naming && make != null && s != null) Named("New folder", "", "Make it", { naming = false }) { name ->
+            scope.launch {
+                loading = true; trouble = ""
+                // Made, it is opened: it is the one that was wanted.
+                try { at = make(s.path, name) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { trouble = e.message ?: "It could not be made." ; loading = false }
+            }
+        }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -63,11 +79,14 @@ fun FolderPicker(
                         Text(title, style = MaterialTheme.typography.titleLarge)
                         Line(s?.path.orEmpty())
                     }
+                    if (make != null && !files && !s?.path.isNullOrBlank() && s?.error.isNullOrBlank())
+                        SignKey(Ico.Plus, "New folder") { naming = true }
                     IconButton(onClick = onDismiss) { Icon(Ico.Close, "Close") }
                 }
                 if (loading) FilmProgress(Modifier.fillMaxWidth())
                 if (s != null && s.error.isNotBlank())
                     Trouble(s.error, Modifier.padding(16.dp))
+                if (trouble.isNotBlank()) Trouble(trouble, Modifier.padding(16.dp))
                 LazyColumn(Modifier.weight(1f)) {
                     if (s != null && s.items.isEmpty() && !loading && s.error.isBlank())
                         item { Line(if (files) "Nothing to choose here." else "No folders inside.", Modifier.padding(16.dp)) }

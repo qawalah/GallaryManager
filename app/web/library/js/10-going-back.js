@@ -88,7 +88,7 @@ function drawBack(){
 function screenTitle(name){
   const said = {home: "Home", photos: "Photos", places: "Places",
                 albums: "Albums", people: "People", tools: "Tools",
-                settings: "Settings", start: "Get started"};
+                settings: "Settings", activity: S.goActivity, start: "Get started"};
   return said[name] || name;
 }
 

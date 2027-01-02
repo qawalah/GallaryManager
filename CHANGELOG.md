@@ -3,9 +3,9 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
-## Android 3.11.0 - 2027-01-02
+## Android 3.13.0 - 2027-01-02
 
-Only the Android app changes. The server stays at 4.7.1.
+Only the Android app changes. The server stays at 4.8.0.
 
 ### Added
 
@@ -19,6 +19,44 @@ Only the Android app changes. The server stays at 4.7.1.
 
 - The page named only the last photo that failed, and the next one to arrive wiped it out.
 - A photo whose connection never opened was not mentioned at all.
+
+## 4.8.0 and Android 3.12.0 - 2027-01-02
+
+### Added
+
+- **The server shows what a phone is doing.** Photos on their way from the Android app are in
+  the bar at the top: how many of how many, the file, the speed and the phone's name. So are
+  files being copied in the File explorer and the library being read. An older app shows
+  what has arrived, without the total.
+- **Activity, a page of its own.** How fast the disk reads and writes, how busy it is, and how
+  much of that is this app. Below it: what is being done now, what arrived lately, whether
+  the library can be written, and what the server runs on. The disk is in the header too.
+- **Share, in the Android app.** From an open photo, a selection, or the File explorer, to any
+  other app. The file goes as it is, with its location if it has one.
+- **New folder while choosing a folder** in the Android app: where camera photos or a backup
+  go, where to copy or move, and in every tool.
+- The app's Runs page shows the same work and the disk.
+
+## Android 3.11.0 - 2027-01-02
+
+Only the Android app changes. The server stays at 4.7.1 (4.4.0 or later is enough).
+
+### Added
+
+- **The phone can write down where it is all the time.** Under Locations, choose All the
+  time, every minute. It goes on with the app closed and after a restart, and a
+  notification shows that it is on. All day is still there and leaves the moments to Android.
+- **Send them to the server.** Off until you turn it on. The phone then hands the server
+  its positions every hour, from that day on. Photos another device sent, such as a tablet,
+  get their location from them.
+- Locations is on the Timeline page as well.
+
+### Changed
+
+- **Photos sent from the camera inbox or a card get their location on the server**, also
+  when the device that sent them knows nothing. What has no position near its time is
+  tried again for three days, and the Locations page says what came of it. Turn off
+  Put them into new photos to leave them alone.
 
 ## Android 3.10.0 - 2026-12-25
 

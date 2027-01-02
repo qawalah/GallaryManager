@@ -34,6 +34,7 @@ import com.photomanager.client.data.str
 import com.photomanager.client.data.words
 import com.photomanager.client.phone.PhoneLibrary
 import com.photomanager.client.phone.PhoneService
+import com.photomanager.client.phone.Sharing
 import com.photomanager.client.phone.Storage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -133,8 +134,6 @@ data class Home(val board: Dashboard? = null, val loading: Boolean = false, val 
 data class Hit(val name: String, val path: String, val cells: List<String>) {
     fun asPic() = Pic(path = path, name = name, kind = com.photomanager.client.data.Backup.kindOf(name))
 }
-
-data class Job(val title: String, val note: String, val id: String, val running: Boolean)
 
 /** A message, and - only if THIS message has one - what its Undo does. */
 data class Note(val text: String, val undo: (() -> Unit)? = null, val n: Long = System.nanoTime())
@@ -240,8 +239,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val hits: StateFlow<List<Hit>> = _hits.asStateFlow()
     private val _foundNote = MutableStateFlow("")
     val foundNote: StateFlow<String> = _foundNote.asStateFlow()
-    private val _jobs = MutableStateFlow<List<Job>>(emptyList())
-    val jobs: StateFlow<List<Job>> = _jobs.asStateFlow()
+    private val _disk = MutableStateFlow<List<String>>(emptyList())
+    val disk: StateFlow<List<String>> = _disk.asStateFlow()
+    private val _sharing = MutableStateFlow<android.content.Intent?>(null)
+    val sharing: StateFlow<android.content.Intent?> = _sharing.asStateFlow()
+    private val _jobs = MutableStateFlow<List<com.photomanager.client.data.Job>>(emptyList())
+    val jobs: StateFlow<List<com.photomanager.client.data.Job>> = _jobs.asStateFlow()
 
     /** One sequence number per screen; an answer that does not carry the current one is dropped. */
     private var gridSeq = 0
@@ -282,6 +285,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // Below everything it uses: a collector can run before the constructor ends.
     init {
+        Api.device = PhoneLibrary.deviceName(app)
         transfer.ready()
         viewModelScope.launch { servers.all.collect { _known.value = it } }
         viewModelScope.launch {
@@ -1085,6 +1089,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun shareSelected() = share(_selected.value.toList())
+
+    /** Fetch these and offer them to the other apps. The bar shows how far it is, and Stop stops it. */
+    fun share(paths: List<String>) {
+        val api = api() ?: return
+        val local = server.value?.local == true
+        if (paths.isEmpty() || _batch.value?.running == true) return
+        if (paths.size > Sharing.MOST) { say("Share up to ${Sharing.MOST} at a time."); return }
+        stopBatch = false
+        fun at(n: Int, running: Boolean = true) { _batch.value = Batch("Getting ready to share", n, 0, paths.size, running) }
+        at(0)
+        viewModelScope.launch {
+            try {
+                val uris = withContext(Dispatchers.IO) {
+                    val app = getApplication<Application>()
+                    Sharing.tidy(app)
+                    val room = Sharing.room(app)
+                    paths.mapIndexedNotNull { i, p ->
+                        if (stopBatch) null else Sharing.ready(app, api, p, local, java.io.File(room, "$i")).also { at(i + 1) }
+                    }
+                }
+                if (!stopBatch) _sharing.value = Sharing.intent(uris, paths)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { say(e.message ?: "It could not be shared.") }
+            finally { _batch.value = null }
+        }
+    }
+
+    fun shared() { _sharing.value = null }
+
     fun deleteSelected() {
         val paths = _selected.value.toList()
         val moves = java.util.Collections.synchronizedList(ArrayList<Pair<String, String>>())
@@ -1223,13 +1257,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val api = api() ?: return@launch
         try {
             val got = api.jobs()
-            val running = got.list("running").map {
-                Job(it.str("title"), it.str("cost").ifBlank { "running" }, it.str("id"), true)
-            }
-            val ended = got.list("ended").map {
-                Job(it.str("title"), it.str("says").ifBlank { "finished" }, it.str("id"), false)
-            }
-            _jobs.value = running + ended
+            _jobs.value = com.photomanager.client.data.Going.jobs(got)
+            _disk.value = com.photomanager.client.data.Going.disk(got)
         } catch (e: Exception) {
             say(e.message ?: "Could not read what is running.")
         }

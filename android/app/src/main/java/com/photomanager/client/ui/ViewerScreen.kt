@@ -107,6 +107,7 @@ fun ViewerScreen(model: AppViewModel) {
     val culled by model.culled.collectAsStateWithLifecycle()
     val quick by model.quickTags.collectAsStateWithLifecycle()
     val detail by model.detail.collectAsStateWithLifecycle()
+    val fetching by model.batch.collectAsStateWithLifecycle()
     val v = viewer ?: return
 
     // Reading all three keeps the roll live: a delete, or one more page, shows here at once.
@@ -222,9 +223,15 @@ fun ViewerScreen(model: AppViewModel) {
                         }
                     } else {
                         TextButton(onClick = { model.setCulling(true); chrome = false }) {
-                            Icon(Ico.Cull, null, Modifier.size(20.dp), tint = Color.White)
-                            Gap(6.dp)
-                            Text("Cull", color = Color.White)
+                            // On a narrow phone the photo's name needs the room more than the word does.
+                            val room = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 380
+                            Icon(Ico.Cull, if (room) null else "Cull", Modifier.size(20.dp), tint = Color.White)
+                            if (room) { Gap(6.dp); Text("Cull", color = Color.White) }
+                        }
+                        IconButton(onClick = { settled?.let { model.share(listOf(it.path)) } }, enabled = fetching?.running != true) {
+                            if (fetching?.running == true) androidx.compose.material3.CircularProgressIndicator(
+                                Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                            else Icon(Ico.Share, contentDescription = "Share", tint = Color.White)
                         }
                         IconButton(onClick = { settled?.let { model.loadDetail(it.path) } }) {
                             Icon(Ico.Info, contentDescription = "Details", tint = Color.White)

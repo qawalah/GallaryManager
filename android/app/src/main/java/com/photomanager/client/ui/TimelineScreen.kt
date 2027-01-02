@@ -72,10 +72,11 @@ fun TimelineScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     var lesson by remember { mutableStateOf(false) }
     val way by t.way.collectAsStateWithLifecycle()
     val app by model.prefs.now.collectAsStateWithLifecycle()
+    val set by t.settings.collectAsStateWithLifecycle()
     TimelineDays(found, scanning, modifier, allow = if (allowed) null else ask, scan = { t.scanPlaces() },
                  way = way, show = { t.openDay(it) }, streets = app.streets, onStreets = { on -> model.prefs.change { it.copy(streets = on, streetsAsked = true) } },
                  askStreets = !app.streets && !app.streetsAsked,
-                 zoomBy = app.zoomBy, hold = app.holdMs, help = { lesson = true }) { model.photosOf(it.toString()) }
+                 zoomBy = app.zoomBy, hold = app.holdMs, help = { lesson = true }, more = { Locations(model, set, onTimeline = true) }) { model.photosOf(it.toString()) }
     // The first time there is a day to pick, how it is picked.
     if (lesson || (!app.lessonSeen && way != null)) ScrubberLesson(app.zoomBy) {
         lesson = false; model.prefs.change { it.copy(lessonSeen = true) } }
@@ -84,7 +85,7 @@ fun TimelineScreen(model: AppViewModel, modifier: Modifier = Modifier) {
 @Composable
 internal fun TimelineDays(found: PhoneTimeline?, scanning: Boolean, modifier: Modifier = Modifier, allow: (() -> Unit)? = null, scan: () -> Unit,
                           way: DayWay? = null, show: (LocalDate) -> Unit = {}, streets: Boolean = false, onStreets: (Boolean) -> Unit = {}, askStreets: Boolean = false,
-                          zoomBy: ZoomBy = ZoomBy.PULL, hold: Int = 600, help: () -> Unit = {}, open: (LocalDate) -> Unit) {
+                          zoomBy: ZoomBy = ZoomBy.PULL, hold: Int = 600, help: () -> Unit = {}, more: @Composable () -> Unit = {}, open: (LocalDate) -> Unit) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     LazyColumn(modifier, list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
@@ -106,6 +107,7 @@ internal fun TimelineDays(found: PhoneTimeline?, scanning: Boolean, modifier: Mo
                 FilmProgress(Modifier.fillMaxWidth())
                 Line("Looking through the photos on this phone. The first time takes a few minutes.", Modifier.padding(top = 6.dp))
             } else SideKey(onClick = scan) { Text("Scan again") }
+            Box(Modifier.padding(top = 10.dp)) { more() }
         }
         if (!scanning && found != null && found.total == 0) item {
             Empty(Thing.PHONE, "No locations found",

@@ -91,6 +91,11 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   part under one line that already answers it, and keep how it was left. (2026-12-24) → DevStore
 - **Try a bar chart with one large number and a few small ones.** Seven beside eighteen thousand was drawn as nothing;
   the sample library is too even to show it. (2026-12-24) → DevStore
+- **What one device knows, the others need to be able to ask for.** Locations went to the server only with the same
+  phone's photos, so a tablet that sent them left them without, while the phone that knew lay beside it. Ask of every
+  piece of data which other device may be the one that needs it. (2027-01-02) → DevStore
+- **When an answer cannot be taken back, wait for the sure one.** A photo placed from the phone's last word an hour before would
+  have been pinned at home for good. Take only what is near while more may come, and the rest later. (2027-01-02) → DevStore
 - **A failure shown only until the next success is not shown.** The camera page named the last photo that was cut off, and
   the next one that arrived wiped it out, so after a batch nobody knew which to send again. Keep a list until each is
   settled. (2027-01-02) → DevStore
