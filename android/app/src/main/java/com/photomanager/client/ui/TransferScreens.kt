@@ -83,7 +83,9 @@ fun TransferScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                  modifier = Modifier.weight(1f).semantics { heading() })
             SignKey(Ico.Settings, "Settings", Modifier.offset(x = 12.dp)) { model.go(Where.SETTINGS) }
         }
-        Way("Camera", if (r.on) "Receiving  ·  ${r.count} so far" else "Receive photos over Wi-Fi as they are taken",
+        val missing by model.transfer.missing.collectAsStateWithLifecycle()
+        Way("Camera", if (r.on) "Receiving  ·  ${r.count} so far"
+                      else if (missing.failed.isNotEmpty()) "${missing.failed.size} did not all arrive. Open to see which" else "Receive photos over Wi-Fi as they are taken",
             counts[What.INBOX], "in the inbox", { Art(Thing.CAMERA, it, open = lens) }) { model.go(Where.CAMERA) }
         Way("Card or USB camera",
             if (sending.what == What.CARD) "Sending ${sending.progress.done} of ${sending.progress.total}"
@@ -305,6 +307,8 @@ fun CameraScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             if (!r.on) FtpLogin(set) { how -> t.change(how) }
         }
 
+        NotHere(t)
+
         Section("Inbox") {
             Line(waiting(inbox, "in the inbox").ifBlank { "Nothing in the inbox yet." })
             if (inbox.shots > 0) {
@@ -414,6 +418,44 @@ private fun FtpLogin(set: TransferSettings, change: ((TransferSettings) -> Trans
 }
 
 // ================================================================== a card
+
+/**
+ * What the camera did not get across. Two sections, because one is known and
+ * the other is a guess, and a guess under the same heading reads as a fact.
+ */
+@Composable
+private fun NotHere(t: com.photomanager.client.TransferState) {
+    val missing by t.missing.collectAsStateWithLifecycle()
+    var clearing by remember { mutableStateOf(false) }
+    var allFailed by rememberSaveable { mutableStateOf(false) }
+    var allGaps by rememberSaveable { mutableStateOf(false) }
+    val few = 8
+    if (missing.failed.isNotEmpty()) Section("Did not all arrive") {
+        val time = remember { java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT) }
+        Trouble("The camera began to send ${if (missing.failed.size == 1) "this one" else "these ${missing.failed.size}"}, and not all of it came.")
+        for (f in if (allFailed) missing.failed else missing.failed.take(few)) Column {
+            Text(f.name)
+            Line(java.time.Instant.ofEpochMilli(f.at).atZone(java.time.ZoneId.systemDefault()).format(time) + "  ·  " + f.why +
+                 if (f.before) ". One of this name came earlier, so it may be here already" else "")
+        }
+        if (missing.failed.size > few && !allFailed) WordKey(onClick = { allFailed = true }) { Text("Show all ${missing.failed.size}") }
+        Line("Send them again from the camera, or the whole day: what is still on this phone is not kept twice. Each leaves this list once it arrives.")
+        SideKey(onClick = { clearing = true }) { Text("Clear this list") }
+    }
+    if (missing.gaps.isNotEmpty()) Section("Possibly missing") {
+        Line("Only a guess, from numbers left out between the photos that came. " +
+             "A photo you deleted, or did not send, leaves the same gap. The app cannot see what is on the camera.")
+        for (g in if (allGaps) missing.gaps else missing.gaps.take(few)) Column {
+            Text(if (g.many == 1) "${g.from}?" else "${g.from} to ${g.to}?")
+            Line(if (g.many == 1) "1 number left out" else "${g.many} numbers left out")
+        }
+        if (missing.gaps.size > few && !allGaps) WordKey(onClick = { allGaps = true }) { Text("Show all ${missing.gaps.size}") }
+        Line("Photos missing before the first or after the last one that came leave no gap, and are not listed.")
+        SideKey(onClick = { t.hideGaps() }) { Text("Hide these") }
+    }
+    if (clearing) Sure("Clear the list?", "The app forgets which ${missing.failed.size} did not all arrive. Nothing on the camera or this phone is removed.",
+                       "Clear", { clearing = false }) { t.clearFailed() }
+}
 
 /** A card in a reader, a drive, or a camera on its cable: what is new on it, straight to the server. */
 @Composable
