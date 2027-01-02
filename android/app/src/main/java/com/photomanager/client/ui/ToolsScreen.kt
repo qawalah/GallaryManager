@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -216,8 +217,10 @@ private fun Form(model: AppViewModel, r: ToolRun, modifier: Modifier) {
         items(r.tool.groups, key = { r.tool.name + "/" + it.name }) { g ->
             val shown = g.options.filter { it.shown(r.values) }
             if (shown.isEmpty()) return@items
-            if (g.name.isBlank()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Fields(model, shown, r.values)
+            // On a sheet like the named ones, so that every label and every box of the form stands on the same two lines.
+            if (g.name.isBlank()) Panel(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                       verticalArrangement = Arrangement.spacedBy(12.dp)) { Fields(model, shown, r.values) }
             } else Panel(Modifier.fillMaxWidth()) {
                 var open by rememberSaveable { mutableStateOf(
                     (!g.advanced && !r.tool.foldGroups) || g.name in r.tool.openGroups) }
@@ -253,13 +256,18 @@ internal fun Fields(model: AppViewModel, shown: List<ToolOption>, values: Map<St
                 Between(o.pair, values[o.name].orEmpty(), values[end.name].orEmpty(), o.common,
                         { model.tools.set(o.name, it) }, { model.tools.set(end.name, it) },
                         enabled = !o.locked(values), number = o.kind == "number", toCommon = end.common) {
-                    TextButton(onClick = { help = !help }) { Text(if (help) "Less" else "Help") }
+                    HelpKey(help) { help = !help }
                 }
                 if (help) { Line("From: ${o.help}"); Line("To: ${end.help}") }
             }
         }
     }
 }
+
+/** The words for more, ending where the boxes end, whatever room a finger needs beside them. */
+@Composable
+private fun HelpKey(open: Boolean, onClick: () -> Unit) =
+    TextButton(onClick, Modifier.offset(x = 12.dp)) { Text(if (open) "Less" else "Help") }
 
 /** One box, drawn from what the server says it is. */
 @Composable
@@ -272,7 +280,7 @@ private fun Field(model: AppViewModel, o: ToolOption, values: Map<String, String
     @Composable fun Label() {
         Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(o.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            if (o.help.isNotBlank()) TextButton(onClick = { help = !help }) { Text(if (help) "Less" else "Help") }
+            if (o.help.isNotBlank()) HelpKey(help) { help = !help }
         }
     }
     Column(Modifier.fillMaxWidth()) {
@@ -284,7 +292,7 @@ private fun Field(model: AppViewModel, o: ToolOption, values: Map<String, String
                     Gap(12.dp)
                     Text(o.label)
                 }
-                if (o.help.isNotBlank()) TextButton(onClick = { help = !help }) { Text(if (help) "Less" else "Help") }
+                if (o.help.isNotBlank()) HelpKey(help) { help = !help }
             }
             "choice" -> {
                 Label()
@@ -309,41 +317,37 @@ private fun Field(model: AppViewModel, o: ToolOption, values: Map<String, String
                     Pick("", "Add a part", o.variables.map { it.second to it.first }, enabled = on) { set("$value{$it}") }
             }
         }
-        if (help) Line(o.help)
+        if (help) Line(o.help, Modifier.padding(top = 6.dp))
         if (!on) Line("Decided by another choice above.")
     }
 }
 
+/** Folders, or a file: what is chosen stands on a shelf, and a press on it chooses another in its place. */
 @Composable
 private fun Places(model: AppViewModel, o: ToolOption, value: String, on: Boolean,
                    label: @Composable () -> Unit, set: (String) -> Unit) {
-    val many = o.many || o.kind == "folders"
+    val file = o.kind == "file"
     val chosen = value.lines().map { it.trim() }.filter { it.isNotEmpty() }
     var picking by remember { mutableStateOf(false) }
+    // The one being changed. Null while another is being added.
+    var instead by remember { mutableStateOf<String?>(null) }
+    fun pick(p: String?) { instead = p; picking = true }
     label()
-    chosen.forEach { p ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(p, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            IconButton(onClick = { set((chosen - p).joinToString("\n")) }, enabled = on) {
-                Icon(Ico.Close, "Remove $p")
-            }
+    Shelf(enabled = on) {
+        chosen.forEach { p ->
+            PlaceRow(p, file = file, enabled = on, onChange = { pick(p) }, onRemove = { set((chosen - p).joinToString("\n")) })
         }
+        if (chosen.isEmpty()) NoPlace(if (file) "Choose a file" else "Choose a folder", o.blank, file, on) { pick(null) }
+        else if (o.several) ShelfKey(Ico.Plus, "Add a folder", on) { pick(null) }
     }
-    SideKey(onClick = { picking = true }, enabled = on) {
-        Text(when {
-            o.kind == "file" -> if (chosen.isEmpty()) "Choose a file" else "Choose another file"
-            chosen.isEmpty() -> "Choose a folder"
-            many -> "Add a folder"
-            else -> "Choose another folder"
-        })
-    }
-    if (picking) FolderPicker(o.label, if (o.kind == "file") "" else chosen.lastOrNull().orEmpty(),
-        files = o.kind == "file",
-        look = { model.tools.browse(it, if (o.kind == "file") o.suffixes else emptyList()) },
+    if (picking) FolderPicker(o.label, if (file) "" else instead ?: chosen.lastOrNull().orEmpty(),
+        files = file,
+        look = { model.tools.browse(it, if (file) o.suffixes else emptyList()) },
         make = model.tools::makeFolder,
         onDismiss = { picking = false }) { got ->
         picking = false
-        set(if (many) (chosen + got).distinct().joinToString("\n") else got)
+        set(if (!o.several) got else (if (instead == null) chosen + got else chosen.map { if (it == instead) got else it })
+            .distinct().joinToString("\n"))
     }
 }
 
@@ -394,7 +398,7 @@ private fun PlanList(model: AppViewModel, r: ToolRun, p: PlanView, modifier: Mod
                     }
                 }
                 row.act?.let { a ->
-                    WordKey(onClick = { model.tools.open(a.task, mapOf(a.option to a.value), look = true) }) { Text(a.label) }
+                    WordKey(onClick = { model.tools.open(a.task, mapOf(a.option to a.value), look = true, from = r.from) }) { Text(a.label) }
                 }
                 HorizontalDivider()
             }
@@ -436,7 +440,7 @@ private fun Outcome(model: AppViewModel, r: ToolRun, res: ToolResult, modifier: 
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (res.photosIn.isNotBlank()) SideKey(onClick = { model.seeFolder(res.photosIn) }) { Text("See the photos") }
         if (res.undo.isNotBlank()) SideKey(onClick = {
-            model.tools.open("undo", mapOf("no" to res.undo), look = true) }) { Text("Put it back") }
+            model.tools.open("undo", mapOf("no" to res.undo), look = true, from = r.from) }) { Text("Put it back") }
     }
     MainKey(onClick = { model.toolBack() }, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("Done") }
 }

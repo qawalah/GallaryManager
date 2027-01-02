@@ -2,6 +2,7 @@ package com.photomanager.client
 
 import com.photomanager.client.ui.largest
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.SemanticsMatcher
@@ -640,5 +641,128 @@ class ScreensTest {
             assertEquals("done with, so nothing stays picked", emptySet<String>(), vm.files.picked.value)
             assertTrue(File(one.path).isFile)
         } finally { to.deleteRecursively() }
+    }
+
+    /** A tool from the list in an open folder: at its set-up step with that folder in it, and nothing asked of the server yet. */
+    private fun openHere(tool: String, box: String, folders: List<String>) {
+        val t = vm.tools.list.value.families.flatMap { it.tools }.first { it.name == tool }
+        until(5_000) { ui.onAllNodes(hasTestTag("tools for a folder")).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("tools for a folder").performScrollToNode(hasText(t.title) and hasClickAction())
+        ui.onNode(hasText(t.title) and hasClickAction() and hasAnyAncestor(hasTestTag("tools for a folder"))).performClick()
+        until(15_000) { vm.where.value == Where.TOOLS && vm.tools.run.value?.tool?.name == tool }
+        val run = vm.tools.run.value!!
+        assertEquals(folders.joinToString("\n"), run.values[box])
+        assertEquals(Step.SET_UP, run.step)
+        assertEquals("", run.id)
+    }
+
+    @Test fun aToolIsOpenedOnTheFolderOpenInFilesAndBackIsThatFolder() {
+        page("Files")
+        until(15_000) { vm.folder.value.path.isNotBlank() && vm.folder.value.folders.isNotEmpty() }
+        val f = vm.folder.value.folders.first()
+        ui.onNodeWithText(f.name).performClick()
+        until(15_000) { vm.folder.value.path == f.path }
+        ui.onNodeWithTag("folder tools").performClick()
+        until(15_000) { vm.tools.list.value.families.isNotEmpty() }
+        openHere("geotag", "folder", listOf(f.path))
+        ui.waitForIdle()
+        // Seen on the form as a folder, and every step back is one step.
+        ui.onNodeWithTag("place:${f.path}").assertExists()
+        back()
+        until(5_000) { vm.where.value == Where.FILES }
+        assertEquals(f.path, vm.folder.value.path)
+        assertEquals(null, vm.tools.run.value)
+    }
+
+    @Test fun aToolIsOpenedOnTheFolderOpenInFolders() {
+        page("Folders")
+        until(15_000) { vm.inside.value.inside != null }
+        val f = vm.inside.value.inside!!.folders.first()
+        ui.onNodeWithText(f.name).performClick()
+        until(15_000) { vm.inside.value.inside?.where == f.path }
+        ui.waitForIdle()
+        ui.onNodeWithTag("folder tools").performClick()
+        until(15_000) { vm.tools.list.value.families.isNotEmpty() }
+        // Read from the folder, written somewhere else: the folder goes into the first and not the second.
+        openHere("timeline", "folders", listOf(f.path))
+        assertTrue(f.path != vm.tools.run.value!!.values["out"])
+        // The list and back to the form are steps of the tool, and only then is it the folder again.
+        ui.onNodeWithText("Check the list").performClick()
+        until(60_000) { vm.tools.run.value?.step == Step.CHECK || vm.tools.run.value?.error?.isNotBlank() == true }
+        ui.waitForIdle()
+        if (vm.tools.run.value!!.step == Step.CHECK) { back(); until(5_000) { vm.tools.run.value?.step == Step.SET_UP }; ui.waitForIdle() }
+        back()
+        until(5_000) { vm.where.value == Where.FOLDERS }
+        assertEquals(f.path, vm.inside.value.inside?.where)
+    }
+
+    /** What takes one folder is not offered for two, and a file among them is not a folder at all. */
+    @Test fun aToolIsOpenedOnTheFoldersThatWerePicked() {
+        page("Files")
+        until(15_000) { vm.folder.value.folders.size >= 2 }
+        ui.waitForIdle()                 // what was picked is let go when a folder comes on, this one too
+        val two = vm.folder.value.folders.take(2)
+        two.forEach { f -> ui.runOnUiThread { vm.files.pick(f.path) } }
+        ui.waitForIdle()
+        ui.onNodeWithText("2 picked").assertExists()
+        ui.onNodeWithTag("folder tools").performClick()
+        until(15_000) { vm.tools.list.value.families.isNotEmpty() }
+        val offered = com.photomanager.client.data.Tools.forFolders(vm.tools.list.value.families, 2).flatMap { it.tools }.map { it.name }
+        assertTrue("geotag" !in offered && "bydate" in offered)
+        ui.onNodeWithText("2 folders").assertExists()
+        openHere("bydate", "folder", two.map { it.path })
+        back()
+        until(15_000) { vm.where.value == Where.FILES && !vm.busy.value }
+        ui.waitForIdle()
+        ui.runOnUiThread { vm.files.clear(); vm.files.pick(two[0].path); vm.files.pick("/a/photo.jpg") }
+        ui.waitForIdle()
+        ui.onNodeWithText("2 picked").assertExists()
+        ui.onNodeWithTag("folder tools").assertDoesNotExist()
+        ui.runOnUiThread { vm.files.clear() }
+    }
+
+    /** A folder a tool moved or deleted is not what Back shows: the one it was in is. */
+    @Test fun aFolderThatIsGoneGivesWayToTheOneItWasIn() {
+        page("Files")
+        until(15_000) { vm.folder.value.path.isNotBlank() && !vm.busy.value }
+        val top = vm.folder.value.path
+        val gone = File(top, "gone ${System.nanoTime()}").apply { mkdirs() }
+        ui.runOnUiThread { vm.openFolder(gone.path) }
+        until(15_000) { vm.folder.value.path == gone.path }
+        gone.delete()
+        ui.runOnUiThread { vm.openFolder(gone.path, orElse = vm.folder.value.parent) }
+        until(15_000) { vm.folder.value.path == top }
+    }
+
+    /** A chosen folder is a row with its name, the way there, a cross, and another one a press away. */
+    @Test fun aChosenFolderIsARowOfItsOwn() {
+        val long = "/volume1/homes/Somebody/Photos/Inbox/2027-01-01 23.56"
+        fun chosen() = vm.tools.run.value!!.values["folder"]!!.lines().filter { it.isNotBlank() }
+        ui.runOnUiThread { vm.tools.open("bydate", mapOf("folder" to "$long\n/volume1/Photos/2025", "into" to "")); vm.go(Where.TOOLS) }
+        until(15_000) { vm.tools.run.value?.tool?.name == "bydate" }
+        ui.waitForIdle()
+        ui.onNodeWithText("2027-01-01 23.56").assertIsDisplayed()
+        ui.onNode(hasContentDescription(long), useUnmergedTree = true).assertExists()
+        // Empty, with what that means in the server's own words.
+        ui.onNodeWithText("Blank builds them inside the folder being sorted.", substring = true).assertExists()
+        ui.onNodeWithText("Add a folder").performClick()
+        until(15_000) { ui.onAllNodes(hasContentDescription("Close")).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Close").performClick(); ui.waitForIdle()
+        ui.onNodeWithContentDescription("Remove /volume1/Photos/2025").performClick(); ui.waitForIdle()
+        assertEquals(listOf(long), chosen())
+        // Pressed, the picker opens, and what is chosen there takes its place. This server has no such folder, so it is at the top.
+        ui.onNodeWithText("2027-01-01 23.56").performClick()
+        val first = kotlinx.coroutines.runBlocking { vm.tools.browse("").items.first() }
+        until(20_000) { ui.onAllNodes(hasText(com.photomanager.client.data.Words.leafOf(first.name)) and hasContentDescription(first.name) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasText(com.photomanager.client.data.Words.leafOf(first.name)) and hasContentDescription(first.name) and hasClickAction()).performClick()
+        until(20_000) { ui.onAllNodes(hasText("Use ", substring = true) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        val use = ui.onNode(hasText("Use ", substring = true) and hasClickAction())
+        until(20_000) { runCatching { use.assertIsEnabled() }.isSuccess }
+        use.performClick(); ui.waitForIdle()
+        assertEquals(listOf(first.path), chosen())
+        ui.onNodeWithContentDescription("Remove ${chosen()[0]}").performClick(); ui.waitForIdle()
+        assertEquals(emptyList<String>(), chosen())
+        ui.onAllNodesWithText("Choose a folder", substring = true).assertCountEquals(2)
+        ui.runOnUiThread { vm.tools.close() }
     }
 }

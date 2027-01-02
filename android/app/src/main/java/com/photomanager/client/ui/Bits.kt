@@ -284,6 +284,10 @@ private val FolderShape = GenericShape { size, _ ->
     close()
 }
 
+/** The same folder small, in a row that names it. */
+@Composable
+fun FolderDrawing(modifier: Modifier = Modifier) = Box(modifier.clip(FolderShape).background(MaterialTheme.colorScheme.outline))
+
 /** A folder: one shape, filled with its own photo, or plain grey when there is no picture to show. */
 @Composable
 fun FolderWith(model: AppViewModel, cover: String, modifier: Modifier = Modifier) {

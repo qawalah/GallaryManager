@@ -70,6 +70,7 @@ fun TagSheet(
     val isNew = typed.isNotBlank() && !Words.known(typed, words, have)
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        ClockOnSheet()
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding()) {
             Text(if (many) "Tag or untag the selection" else "Tags",
                  style = MaterialTheme.typography.headlineSmall)
@@ -143,6 +144,7 @@ fun FilterSheet(model: AppViewModel, onDismiss: () -> Unit) {
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        ClockOnSheet()
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding()
                    .verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -186,6 +188,7 @@ fun FilterSheet(model: AppViewModel, onDismiss: () -> Unit) {
 fun DetailSheet(d: Detail, onDismiss: () -> Unit) {
     val context = LocalContext.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        ClockOnSheet()
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding()
                    .verticalScroll(rememberScrollState()),
                verticalArrangement = Arrangement.spacedBy(6.dp)) {

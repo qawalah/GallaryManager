@@ -146,6 +146,12 @@ all, now}` says how far a batch is, at most once a second, and with `over` how i
 answers `doing` (`kind`: `sending`, `files`, `index`, `work`), `sent`, `disk` (bytes a second, null where not known),
 `room` and `host`. They are apart from `running`, whose ids `/api/cancel` takes. `/api/download` is what Share fetches.
 
+**Tools on the folder in front of you** (the Tools key in Files and Folders). Which option the folder goes into is
+worked out, not named (`Tool.worksOn` in `data/Tools.kt`): the first one of kind `folder`, or of kind `folders` with a
+`setting` behind it, that is not where a tool writes (`into`, `out`, `to`, `*_into`). A new tool should keep the
+folder it reads first and use one of those names for the one it writes. For several folders only a tool whose
+option takes several is offered. The sentences of an option's `help` that begin with "Blank" stand in its empty box.
+
 `/api/tasks` also sends `settings_sections` since 4.5.0. An older server sends none, and
 its settings are then one section, "This library".
 

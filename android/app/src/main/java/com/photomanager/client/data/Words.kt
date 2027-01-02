@@ -147,6 +147,20 @@ object Words {
             .ifBlank { trimmed }
     }
 
+    /**
+     * A path cut to what there is room for, out of its middle: `/volume1/…/Inbox/2027-01-01 23.56`. Where it begins says
+     * which disk, where it ends says which folder, and the end goes last. `fits` measures.
+     */
+    fun shorter(path: String, fits: (String) -> Boolean): String {
+        if (fits(path)) return path
+        // Each part keeps the slash before it, whichever kind this machine writes.
+        val parts = Regex("[/\\\\]*[^/\\\\]+").findAll(path.trimEnd('/', '\\')).map { it.value }.toList()
+        for (first in listOf(parts.take(1).joinToString(""), ""))
+            for (from in 2 until parts.size) (first + (if (first.isEmpty()) "" else parts[1].take(1)) + "…" + parts.drop(from).joinToString(""))
+                .let { if (fits(it)) return it }
+        return if (parts.size > 1) "…" + parts.last() else path
+    }
+
     /** The folder a file is in, again for either kind of slash. */
     fun folderOf(path: String): String {
         val cut = maxOf(path.lastIndexOf('/'), path.lastIndexOf('\\'))

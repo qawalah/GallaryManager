@@ -16,7 +16,15 @@ data class ToolOption(
     val variables: List<Pair<String, String>> = emptyList(),
     /** The other end of a range this box starts, what the two are called together, and values worth offering. */
     val to: String = "", val pair: String = "", val common: List<Pair<String, String>> = emptyList(),
+    /** The Setup value this box falls back to, by its name there. */
+    val setting: String = "",
 ) {
+    /** Takes several folders in one run. */
+    val several get() = many || kind == "folders"
+
+    /** What leaving this empty means, in the server's own sentence, or blank when it does not say. */
+    val blank get() = help.split(Regex("(?<=\\.)\\s+")).filter { it.startsWith("Blank ") }.joinToString(" ")
+
     val isOn get() = default == "true"
 
     /**
@@ -41,6 +49,18 @@ data class Tool(
 ) {
     val options get() = groups.flatMap { it.options }
     fun defaults() = options.associate { it.name to it.default }
+
+    /**
+     * The box that says which folder this tool works on, or null when there is none to give it.
+     *
+     * It is the first one the server lists, since a tool asks what to work on before it asks where to put it, leaving out:
+     * the top of a tree that mirrors another (`tree`), which is a place from Setup and not a folder somebody is looking at;
+     * a list with nothing in Setup behind it, which is folders to skip or to prefer, not to read;
+     * and a place that is written into, by the names the server gives those.
+     */
+    val worksOn: ToolOption? get() = options.firstOrNull { o ->
+        (o.kind == "folder" || o.kind == "folders" && o.setting.isNotBlank()) && !o.tree &&
+            o.name !in setOf("into", "out", "to") && !o.name.endsWith("_into") }
 }
 
 data class Family(val label: String, val note: String, val tools: List<Tool>,
@@ -104,6 +124,16 @@ object Tools {
         return if (left.isEmpty()) out else out + Family(if (out.isEmpty()) "This library" else "Other", "", left, "paper")
     }
 
+    /**
+     * The same groups, with only the tools that can be given this many folders. File explorer is left out, being the page
+     * the folders are on, and so is an editor this app has no screen for: a folder cannot be handed to the full page.
+     */
+    fun forFolders(all: List<Family>, many: Int = 1): List<Family> = all.mapNotNull { f ->
+        val fit = f.tools.filter { t -> !t.settings && !t.inline && t.editor != "files" &&
+            (t.editor.isBlank() || t.editor in Editors.here) && t.worksOn?.let { many == 1 || it.several } == true }
+        if (fit.isEmpty()) null else f.copy(tools = fit)
+    }
+
     fun byName(o: JsonObject): Map<String, Tool> = o.list("tasks").map(::tool).associateBy { it.name }
 
     fun tool(o: JsonObject) = Tool(
@@ -125,7 +155,7 @@ object Tools {
         needsOff = o.str("needs_off"), onlyWhen = o.str("only_when"), tree = o.bool("tree"),
         variables = o.list("variables").map { it.str("name") to it.str("label") },
         to = o.str("to"), pair = o.str("pair"),
-        common = o.list("common").map { it.str("label") to it.str("value") },
+        common = o.list("common").map { it.str("label") to it.str("value") }, setting = o.str("setting"),
     )
 
     private fun text(e: Any?): String = when (e) {

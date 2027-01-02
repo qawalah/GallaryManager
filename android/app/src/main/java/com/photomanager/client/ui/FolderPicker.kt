@@ -4,16 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,9 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.photomanager.client.ToolsState
+import com.photomanager.client.data.Words
 
 /**
  * Walk to a folder (or a file) and choose it. Full screen: a path is long and
@@ -58,7 +54,7 @@ fun FolderPicker(
     }
     val s = shown
     val up = s?.parent?.takeIf { it != s.path }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    WholeScreen(onDismiss) {
         BackHandler(enabled = up != null) { at = up.orEmpty() }
         if (naming && make != null && s != null) Named("New folder", "", "Make it", { naming = false }) { name ->
             scope.launch {
@@ -69,45 +65,43 @@ fun FolderPicker(
                 catch (e: Exception) { trouble = e.message ?: "It could not be made." ; loading = false }
             }
         }
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.safeDrawingPadding()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { at = up.orEmpty() }, enabled = up != null) {
-                        Icon(Ico.Back, "Up a folder")
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.titleLarge)
-                        Line(s?.path.orEmpty())
-                    }
-                    if (make != null && !files && !s?.path.isNullOrBlank() && s?.error.isNullOrBlank())
-                        SignKey(Ico.Plus, "New folder") { naming = true }
-                    IconButton(onClick = onDismiss) { Icon(Ico.Close, "Close") }
-                }
-                if (loading) FilmProgress(Modifier.fillMaxWidth())
-                if (s != null && s.error.isNotBlank())
-                    Trouble(s.error, Modifier.padding(16.dp))
-                if (trouble.isNotBlank()) Trouble(trouble, Modifier.padding(16.dp))
-                LazyColumn(Modifier.weight(1f)) {
-                    if (s != null && s.items.isEmpty() && !loading && s.error.isBlank())
-                        item { Line(if (files) "Nothing to choose here." else "No folders inside.", Modifier.padding(16.dp)) }
-                    items(s?.items.orEmpty(), key = { it.path }) { p ->
-                        Row(Modifier.fillMaxWidth().clickable(enabled = !loading) {
-                                if (p.file) onPick(p.path) else at = p.path
-                            }.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (p.file) Ico.Page else Ico.Folder, null)
-                            Gap(12.dp)
-                            Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-                if (!files) MainKey(onClick = { onPick(s!!.path) },
-                                   enabled = !loading && !s?.path.isNullOrBlank() && s?.error.isNullOrBlank(),
-                                   modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Use " + s?.path.orEmpty().trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
-                        .ifBlank { "this folder" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { at = up.orEmpty() }, enabled = up != null) {
+                Icon(Ico.Back, "Up a folder")
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                Line(s?.path.orEmpty())
+            }
+            if (make != null && !files && !s?.path.isNullOrBlank() && s?.error.isNullOrBlank())
+                SignKey(Ico.Plus, "New folder") { naming = true }
+            IconButton(onClick = onDismiss) { Icon(Ico.Close, "Close") }
+        }
+        if (loading) FilmProgress(Modifier.fillMaxWidth())
+        if (s != null && s.error.isNotBlank())
+            Trouble(s.error, Modifier.padding(16.dp))
+        if (trouble.isNotBlank()) Trouble(trouble, Modifier.padding(16.dp))
+        LazyColumn(Modifier.weight(1f)) {
+            if (s != null && s.items.isEmpty() && !loading && s.error.isBlank())
+                item { Line(if (files) "Nothing to choose here." else "No folders inside.", Modifier.padding(16.dp)) }
+            items(s?.items.orEmpty(), key = { it.path }) { p ->
+                Row(Modifier.fillMaxWidth().clickable(enabled = !loading) {
+                        if (p.file) onPick(p.path) else at = p.path
+                    }.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (p.file) Ico.Page else Ico.Folder, null)
+                    Gap(12.dp)
+                    // At the top the server names whole paths, and their ends, which tell them apart, were cut off.
+                    Column { Text(Words.leafOf(p.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                             if (Words.leafOf(p.name) != p.name) WayThere(p.name) }
                 }
             }
+        }
+        if (!files) MainKey(onClick = { onPick(s!!.path) },
+                           enabled = !loading && !s?.path.isNullOrBlank() && s?.error.isNullOrBlank(),
+                           modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Use " + s?.path.orEmpty().trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+                .ifBlank { "this folder" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

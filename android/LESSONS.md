@@ -96,3 +96,9 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   piece of data which other device may be the one that needs it. (2027-01-02) → DevStore
 - **When an answer cannot be taken back, wait for the sure one.** A photo placed from the phone's last word an hour before would
   have been pinned at home for good. Take only what is near while more may come, and the rest later. (2027-01-02) → DevStore
+- **Look at a full-screen dialog on the newest Android with the three keys showing.** Its page was as tall as the whole
+  screen while its window stopped at the bars and reported none, so the last key lay under the navigation keys. Say
+  the window fills the screen and that the page keeps clear by itself, and test where the last key ends. (2027-01-02) → DevStore
+- **What was chosen has to look like a thing in a box.** A folder shown as a bare path, cut at the end that told it
+  apart, looked like text left over. Show its name large, the way to it small, and the key that removes it in the same
+  row. (2027-01-02) → DevStore
