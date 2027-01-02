@@ -23,6 +23,7 @@ import com.photomanager.client.phone.Cards
 import com.photomanager.client.phone.Locate
 import com.photomanager.client.phone.PhoneLibrary
 import com.photomanager.client.phone.PhoneService
+import com.photomanager.client.phone.ShareWorker
 import com.photomanager.client.phone.Storage
 import com.photomanager.client.phone.TransferSettings
 import com.photomanager.client.phone.TransferStore
@@ -83,7 +84,7 @@ class TransferState(
 
     fun change(how: (TransferSettings) -> TransferSettings) = scope.launch {
         store.change { how(it).counting() }
-        BackupWorker.schedule(context, store.now()); Whereabouts.schedule(context, store.now())
+        BackupWorker.schedule(context, store.now()); Whereabouts.schedule(context, store.now()); ShareWorker.schedule(context, store.now())
         recount()
     }
 
@@ -99,6 +100,9 @@ class TransferState(
         PhoneLibrary.forgetPositions(context)
         say("The positions on this phone are gone."); countPositions(); showTimeline()
     }
+
+    /** Hand the server what it was not told yet, and say what came of it. */
+    fun shareNow() = scope.launch { say(ShareWorker.share(context)) }
 
     private val _timeline = MutableStateFlow<PhoneTimeline?>(null)
     /** Where this phone was, a day at a time. Null until it was asked for. */
@@ -165,6 +169,7 @@ class TransferState(
         // An app updated from before days were counted starts counting now.
         store.change { it.counting() }
         BackupWorker.schedule(context, store.now()); Whereabouts.schedule(context, store.now())
+        ShareWorker.schedule(context, store.now()); ShareWorker.now(context, store.now())
         recount()
     }
 
@@ -220,6 +225,7 @@ class TransferState(
                             // photos. Without one, a folder of its own in the library.
                             inboxInto = tree("inbox").ifBlank { Backup.join(library, "Camera inbox") })
             }
+            ShareWorker.schedule(context, store.now())
             recount()
         } catch (e: Exception) { say(e.message ?: "${s.name} did not say where its library is.") }
     }

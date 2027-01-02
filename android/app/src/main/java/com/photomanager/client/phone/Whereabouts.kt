@@ -30,6 +30,11 @@ enum class Locate(val words: String) {
     NEVER("Never"),
     CAMERA("While receiving from a camera"),
     DAY("All day, more often with a camera"),
+    ALWAYS("All the time, every minute"),
+    ;
+
+    /** Also with the app closed. */
+    val closed get() = this == DAY || this == ALWAYS
 }
 
 /** Where the phone was: written down here, by the receiving service or by itself through the day. */
@@ -103,7 +108,8 @@ object Whereabouts {
 
     fun schedule(context: Context, set: TransferSettings) {
         val w = WorkManager.getInstance(context)
-        if (set.locating != Locate.DAY) { w.cancelUniqueWork("positions"); return }
+        if (set.locating == Locate.ALWAYS) TrackService.start(context) else TrackService.stop(context)
+        if (!set.locating.closed) { w.cancelUniqueWork("positions"); return }
         // A quarter of an hour is the shortest Android offers. It stretches it
         // while the phone lies still, when there is nothing new to write.
         w.enqueueUniquePeriodicWork("positions", ExistingPeriodicWorkPolicy.KEEP,
@@ -113,8 +119,13 @@ object Whereabouts {
 
 class PositionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        // While receiving, the service writes them down closer together.
-        if (!PhoneService.state.value.on) Whereabouts.noteNow(applicationContext)
+        val always = TransferStore(applicationContext).now().locating == Locate.ALWAYS
+        // Android or a battery saver may have ended it. Until it may start
+        // again, a quarter of an hour is what there is.
+        if (always) TrackService.start(applicationContext)
+        // While receiving, the service writes them down closer together. All
+        // the time, a phone lying still is written down every ten minutes.
+        if (!PhoneService.state.value.on) Whereabouts.noteNow(applicationContext, if (always) 12 else 5)
         Whereabouts.kept(applicationContext).prune()
         return Result.success()
     }

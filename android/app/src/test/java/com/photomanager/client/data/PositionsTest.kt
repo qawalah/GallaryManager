@@ -76,6 +76,61 @@ class PositionsTest {
         }
     }
 
+    /** In UTC order: on a flight west the clock on the wall goes back. */
+    @Test fun whatTheServerWasNotToldGoesAndNothingFromBefore() {
+        val p = Positions(file)
+        fun utc(t: LocalDateTime) = t.toEpochSecond(java.time.ZoneOffset.UTC)
+        p.at(noon)                                                   // 09:00 in UTC
+        p.note(noon.minusHours(4), -60, 51.5, -0.1, 8f)              // 08:00 on the wall, and 09:00 too
+        p.note(noon.minusHours(3).plusMinutes(5), -60, 51.5, -0.1, 8f) // 10:05 in UTC
+        val nine = utc(noon.minusHours(3))
+        assertEquals(listOf(nine, nine, nine + 3900), p.since(0).map { it.first })
+        assertTrue("turned on after all of them", Sharing.due(p, nine + 4000, 0).isEmpty())
+        assertEquals("only from when it was turned on", 1, Sharing.due(p, nine + 60, 0).size)
+        assertTrue("the server has the newest", Sharing.due(p, 0, nine + 3900).isEmpty())
+        p.note(noon.minusHours(3).plusMinutes(4), -60, 51.5, -0.1, 8f) // written late
+        p.note(noon.minusHours(3).plusMinutes(9), -60, 51.5, -0.1, 8f)
+        assertEquals("and the last minutes once more", 3, Sharing.due(p, 0, nine + 3900).size)
+    }
+
+    @Test fun theLastOneIsFoundAtTheEndOfALongLog() {
+        val p = Positions(file)
+        assertNull(p.last())
+        for (m in 0L..300L) p.at(noon.plusMinutes(m))
+        assertEquals(noon.plusMinutes(300), p.last())
+        file.appendText("2026-12-20T12:0")
+        assertEquals("a line cut short is not it", noon.plusMinutes(300), p.last())
+    }
+
+    /**
+     * The phone was with the camera, the tablet lay at home and sent the photos
+     * before the phone had told the server anything. Both are only known there.
+     */
+    @Test fun aPhotoAnotherDeviceSentGetsItsPlaceOnceThePhoneHasTold() = runBlocking {
+        RealServer(tmp.newFolder("nas")).use { nas ->
+            nas.link.again()
+            val into = File(nas.top, "DCIM/Camera inbox").path
+            val photo = File(into, "shoot/1.JPG").apply { parentFile!!.mkdirs(); writeBytes(RealServer.photo()) }
+            val folders = Placing.folders(into, listOf("shoot/1.JPG"))
+            assertEquals("the server knows nothing yet", Filled(0, 0, folders), Placing.fill(nas.api, folders, Placing.SURE))
+
+            val p = Positions(file)
+            suspend fun tell(upTo: Long): Long { var got = upTo
+                Sharing.send(nas.api, Sharing.due(p, 0, upTo)) { got = it }; return got }
+            p.at(TAKEN.minusMinutes(50))                             // home, the last word before the walk
+            val first = tell(0)
+            assertEquals("home is not where it was taken", Filled(0, 1, folders), Placing.fill(nas.api, folders, Placing.SURE))
+            assertTrue(photo.readBytes().contentEquals(RealServer.photo()))
+
+            p.at(TAKEN.minusMinutes(1), 24.9); p.at(TAKEN.plusMinutes(1), 24.9)
+            assertTrue(tell(first) > first)
+            assertEquals(Filled(1, 0, emptyList()), Placing.fill(nas.api, folders, Placing.SURE))
+            assertFalse(photo.readBytes().contentEquals(RealServer.photo()))
+            assertEquals("sorted away since", Filled(0, 0, emptyList()),
+                Placing.fill(nas.api, listOf(File(into, "gone").path), Placing.SURE))
+        }
+    }
+
     private companion object { val TAKEN: LocalDateTime = LocalDateTime.parse("2022-07-14T18:03:22") }
 
     /** Arrivals with no location said nothing for a week: now it says how many, and why not. */

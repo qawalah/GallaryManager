@@ -27,7 +27,9 @@ them, add locations (from where the phone was, or one place for all), find the
 blurry ones, and send them to a server. Each step can also run by itself as
 photos arrive. *Phone backup*: chosen folders to a server, now or every hour,
 only on Wi-Fi, while charging or during certain hours if you like. What the server has in any folder is not sent again.
-Every copy is checked after it lands.
+Every copy is checked after it lands. *Locations*: when the phone writes down where it
+is (while receiving, all day, or all the time with a notification), and whether it tells the
+server, so that photos a tablet sent there get the place of the phone you carried.
 
 **Map** — *Timeline*: where this phone was, a day at a time, from the locations
 in its own photos and the positions it wrote down. A slider, or Play, goes through a

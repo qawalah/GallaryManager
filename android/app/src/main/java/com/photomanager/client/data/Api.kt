@@ -36,7 +36,7 @@ class ApiError(message: String, val code: Int = 0, val needsPassword: Boolean = 
  * here reads what it needs and steps over the rest.
  */
 class Api(
-    private val server: Server,
+    val server: Server,
     private val client: OkHttpClient,
     private val link: Link,
 ) {
@@ -384,6 +384,10 @@ class Api(
         }
         json.parseToJsonElement(said) as? JsonObject ?: JsonObject(emptyMap())
     }
+
+    /** Whether the server says it can do this (`can`). */
+    suspend fun can(what: String): Boolean = (client()["can"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+        .any { (it as? kotlinx.serialization.json.JsonPrimitive)?.content == what }
 
     /** The sending its uploads belong to ([Telling]). */
     @Volatile var batch = ""

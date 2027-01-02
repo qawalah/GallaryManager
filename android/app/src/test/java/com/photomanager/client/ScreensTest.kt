@@ -399,6 +399,11 @@ class ScreensTest {
         ui.onNodeWithText("Locations").performScrollTo().performClick()
         ui.onNodeWithText("Put them into new photos").assertExists()
         ui.onNodeWithText("None written down yet.").assertExists()
+        ui.onNodeWithText("Send them to the server").performScrollTo().performClick()
+        until(5_000) { vm.transfer.settings.value.share }
+        ui.onNodeWithText("None sent yet.").performScrollTo().assertExists()
+        ui.onNodeWithText("Send them to the server").performScrollTo().performClick()
+        until(5_000) { !vm.transfer.settings.value.share }
         ui.onNodeWithText("As photos arrive").performScrollTo().performClick()
         ui.onNodeWithText("Blurry photos", substring = true).assertExists()
         ui.onNodeWithText("View").performClick()

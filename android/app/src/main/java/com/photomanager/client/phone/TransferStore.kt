@@ -58,6 +58,15 @@ data class TransferSettings(
     val cameraFolders: Boolean = false,
     /** Put what was written down into new photos, whichever way they came. */
     val insert: Boolean = true,
+    /** Hand the server where this phone was as it is written down ([ShareWorker]), and since when that is on. */
+    val share: Boolean = false,
+    val shareFrom: Long = 0,
+    /** The newest position each server has, by its id, and how the last sending of them went. */
+    val shared: Map<String, Long> = emptyMap(),
+    val shareSaid: LastSent? = null,
+    /** Folders on a server with photos that wait for a position, as "id|folder", and since when. */
+    val unplaced: Map<String, Long> = emptyMap(),
+    val placedSaid: LastSent? = null,
     val blurry: String = Blurry.LEAVE.name,
     val sendInbox: Boolean = false,
 
@@ -69,6 +78,10 @@ data class TransferSettings(
     val good: Map<String, Long> = emptyMap(),
 ) {
     val locating get() = Locate.entries.firstOrNull { it.name == locate } ?: if (track) Locate.CAMERA else Locate.NEVER
+    /** Turned on: from the start of this day. Before that it was written down for this phone alone. */
+    fun sharing(on: Boolean, today: java.time.LocalDate = java.time.LocalDate.now()) = copy(share = on,
+        shareFrom = if (on) today.atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond() else shareFrom)
+
     fun wifi(what: What) = if (what == What.INBOX) inboxWifiOnly else wifiOnly
     fun charging(what: What) = if (what == What.INBOX) inboxChargingOnly else chargingOnly
     fun hours(what: What) = if (what == What.INBOX) inboxHours else hours

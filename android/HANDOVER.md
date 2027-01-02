@@ -72,7 +72,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **205 unit tests, 0 failures; lint 0 errors**.
+  **213 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -95,7 +95,7 @@ NAS) and is **not** in this repo.
   Backups are off (`allowBackup=false`, data-extraction rules exclude it).
 - The same DataStore holds `transfer.v1` (backup and camera settings, the FTP
   password among them). `filesDir/sent.jsonl` is the record of what each server
-  confirmed (a line with `gone` is a photo removed from the phone since), `filesDir/track.tsv` where the phone was (a year; only copies of the days asked for leave it),
+  confirmed (a line with `gone` is a photo removed from the phone since), `filesDir/track.tsv` where the phone was (a year; copies of the days asked for leave it, and with Send them to the server on all that is written from that day),
   `filesDir/library/` the settings and index of "This phone".
 - `SharedPreferences` `app` (`data/AppPrefs.kt`): look, opening page, photo size, what
   Home shows and in what order, which of its sections are open. Apart from the DataStore because it is read before the
@@ -112,7 +112,7 @@ NAS) and is **not** in this repo.
   network, one user and password, nothing can be downloaded through it.
 - Permissions: All files access and media location (asked together, on first
   use of "This phone", backup or receiving), notifications and location (asked
-  when receiving starts, both may be refused), location all the time (only for All day), foreground services. All files
+  when receiving starts, both may be refused), location all the time (only for All day and All the time), foreground services. All files
   access is fine for an APK from DevStore; Google Play would want a reason.
 
 ## Secrets
@@ -207,8 +207,19 @@ the server, so the positions of their days follow (`/api/positions`, lines as in
 phone they are also put into its own library, all of them, with the locations of the
 phone's photos (`pm_phone.places`, before every Geotag and after arrivals). **The inbox
 is left out of that**: its photos got their locations from it. Never send
-the whole log: it is where somebody was all year. All day needs Android's "Allow all the
-time", asked for only when it is chosen.
+the whole log unasked: it is where somebody was all year. All day and All the time need Android's "Allow all the
+time", asked for only when one of them is chosen.
+
+**Since 3.11.0 a phone may tell the server as it goes** (owner, 2027-01-02: the phone was with the camera, the tablet
+received the photos and sent them, and knew no location). *Send them to the server* is off until pressed, and then sends
+from the start of that day, never what was written before. `ShareWorker` goes hourly to the backup's server, by
+the newest moment in UTC that server took (`shared`). On the sending side `BackupWorker.filled` runs the server's `geotag` on the
+folders of every inbox or card load, whether or not this device knew anything, and `PlaceWorker` asks again for three
+days. **The first day it takes only a position within 15 minutes** (`Placing.SURE`): the phone's last word may be home,
+an hour before the photo, and a location once written is kept. After a day it is Geotag's own 60. The server keeps one
+Timeline for everybody, so only the phone that is carried should send.
+All the time is a service of its own (`TrackService`): WorkManager lets hours go by on a phone whose app is seldom
+opened. It starts again after a restart and an update, two moments Android allows that.
 
 A server that is not set up yet (no library chosen) is not an empty library:
 signed in, its `/api/client` answer has no entry with `key: "library"` in
@@ -257,6 +268,8 @@ network** by that name, so renaming that button means changing `startFind` in
   along it. Streets are OpenStreetMap's pictures, fetched by an image loader of their own that
   carries no password, and only when *Street map* is on. Each map asks once. Do not switch it on by default: it
   tells somebody else's server where the phone was. "Have I been here?" was not brought over.
+- **3.11.0's All the time has not been on a real phone**: what it costs the battery, and whether a maker's battery saver
+  ends it, is not known. The sending and the placing were tested against the real server.
 - **3.7.0's hotspot has not been on a real phone, and no camera has joined it.** Its logic is tested on a made-up
   radio (`HotspotTest`). Phone makers may change the address, and a camera may not list a network named DIRECT-.
 - **3.4.0's folders for each shoot, Timeline and editors have not been on a real phone**, nor has 3.6.0's going

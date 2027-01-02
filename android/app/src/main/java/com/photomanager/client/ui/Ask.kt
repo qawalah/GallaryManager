@@ -87,7 +87,7 @@ fun rememberLocationAccess(refused: (String) -> Unit, then: () -> Unit): (Boolea
     val no by rememberUpdatedState(refused)
     val always = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (Whereabouts.allDay(context)) go()
-        else no("For all day, choose Allow all the time under Location. Until then it is only written down while receiving.")
+        else no("Choose Allow all the time under Location for that. Until then it is only written down while receiving.")
     }
     val wanted = androidx.compose.runtime.remember { booleanArrayOf(false) }
     fun next() = if (wanted[0] && !Whereabouts.allDay(context)) always.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) else go()
