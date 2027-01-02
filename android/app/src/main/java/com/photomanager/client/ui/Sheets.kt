@@ -70,6 +70,7 @@ fun TagSheet(
     val isNew = typed.isNotBlank() && !Words.known(typed, words, have)
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        ClockOnSheet()
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding()) {
             Text(if (many) "Tag or untag the selection" else "Tags",
                  style = MaterialTheme.typography.headlineSmall)
@@ -143,6 +144,7 @@ fun FilterSheet(model: AppViewModel, onDismiss: () -> Unit) {
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        ClockOnSheet()
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding()
                    .verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -151,6 +153,9 @@ fun FilterSheet(model: AppViewModel, onDismiss: () -> Unit) {
             }
             Pick("Show", grid.show.words, Show.entries.map { it.words to it },
                  modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) { model.setShow(it) }
+            val kept by model.prefs.now.collectAsStateWithLifecycle()
+            // A kind chosen below already says whether RAW files are wanted.
+            if (ask["kinds"].isNullOrBlank()) RawsShown(kept.raws) { model.showRaws(it) }
             Box(Modifier.padding(vertical = 6.dp)) {
                 ShotRanges(ask, settle = true, shot = false) { key, v -> model.setFilter(key, v) }
             }
@@ -186,6 +191,7 @@ fun FilterSheet(model: AppViewModel, onDismiss: () -> Unit) {
 fun DetailSheet(d: Detail, onDismiss: () -> Unit) {
     val context = LocalContext.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        ClockOnSheet()
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding()
                    .verticalScroll(rememberScrollState()),
                verticalArrangement = Arrangement.spacedBy(6.dp)) {

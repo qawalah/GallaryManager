@@ -674,8 +674,7 @@ private fun Destination(model: AppViewModel, set: TransferSettings, what: What) 
     Pick("Server", target?.name ?: "Choose a server", servers.map { it.name to it }) { t.choose(it) }
     if (target == null) return
     Line("Into")
-    Text(into, style = MaterialTheme.typography.titleSmall)
-    WordKey(onClick = { picking = true }) { Text("Change folder") }
+    Shelf { PlaceRow(into, onChange = { picking = true }); ShelfKey(null, "Change folder") { picking = true } }
     val p = sending.progress
     when (sending.what) {
         what -> {
@@ -774,15 +773,12 @@ fun BackupScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         }
         Section("From these folders") {
             val shown = set.folders.ifEmpty { listOf(Storage.camera.path) }
-            shown.forEach { f ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(f.removePrefix(Storage.main.path + "/"), modifier = Modifier.weight(1f))
-                    if (shown.size > 1) IconButton(onClick = { t.change { it.copy(folders = shown - f) } }) {
-                        Icon(Ico.Close, "Remove $f")
-                    }
-                }
+            Shelf {
+                // One has to stay: with none the app goes back to the camera's own folder.
+                shown.forEach { f -> PlaceRow(f, said = f.removePrefix(Storage.main.path + "/"),
+                    onRemove = if (shown.size > 1) ({ t.change { it.copy(folders = shown - f) } }) else null) }
+                ShelfKey(Ico.Plus, "Add a folder", enabled = allowed) { adding = true }
             }
-            SideKey(onClick = { adding = true }, enabled = allowed) { Text("Add a folder") }
         }
         Section("By itself") {
             OnOff("Back up every hour", set.auto) { v -> t.change { it.copy(auto = v) } }

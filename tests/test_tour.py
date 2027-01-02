@@ -200,7 +200,11 @@ class TakingIt(OnThePage):
                              ["scan-0014.jpg"])
             self.read()
             self.step(pg, 7)                   # one star
-            pg.wait_for_function("() => !LOADING && SHOTS.length", timeout=20000)
+            # What the grid held when the sample was built (the library before it)
+            # is still in SHOTS until Photos opens and asks again, so wait for the
+            # tiles on that screen, which are what somebody would press.
+            pg.wait_for_function("() => SCREEN === 'photos' && !LOADING"
+                                 " && document.querySelector('#tiles .shot')", timeout=20000)
             pg.evaluate("() => openShot(SHOTS[0].path)")
             pg.wait_for_selector("#vstars .vstar", timeout=10000)
             pg.wait_for_function("() => viewItem(viewerPath()).fresh", timeout=10000)

@@ -205,8 +205,7 @@ private fun RenameEditor(model: AppViewModel, r: ToolRun, modifier: Modifier) {
                 MainKey(onClick = { list() }, enabled = folder.isNotBlank() && !d.busy) { Text("List the folders") }
             } else {
                 Line("The folders in")
-                Text(folder, style = MaterialTheme.typography.bodyMedium)
-                SideKey(onClick = { asking = true }) { Text("Choose which folders") }
+                Shelf { PlaceRow(folder, onChange = { asking = true }); ShelfKey(null, "Choose which folders") { asking = true } }
             }
         } } }
         val all = rows ?: return@Page

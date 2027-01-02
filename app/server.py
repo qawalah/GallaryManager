@@ -1888,6 +1888,7 @@ class Handler(BaseHTTPRequestHandler):
             limit = min(600, _whole(flat.pop("limit", ""), 240) or 240)
             album = str(flat.pop("album", "") or "")
             by = str(flat.pop("by", "date") or "date")
+            raws = flat.pop("raws", "") == "1"
             flat.pop("t", None)
             try:
                 ask = _find.from_dict(flat) if flat else None
@@ -1897,6 +1898,8 @@ class Handler(BaseHTTPRequestHandler):
             except _find.Refused as bad:
                 return self._json({"error": str(bad)}, 400)
             page = _b.timeline(_cat.shared(), ask, offset, limit, by)
+            if raws:
+                page["items"] = _b.with_raws(_cat.shared(), page["items"])
             if album:
                 page["album"] = _b.album_named(album)
             return self._json(page)
@@ -1947,13 +1950,19 @@ class Handler(BaseHTTPRequestHandler):
             offset = _whole(flat.pop("offset", ""), 0)
             limit = min(600, _whole(flat.pop("limit", ""), 240) or 240)
             deep = str(flat.pop("deep", "") or "") in ("1", "yes", "true")
+            raws = flat.pop("raws", "") == "1"
             flat.pop("t", None)
             try:
                 ask = _find.from_dict(flat) if flat else None
             except _find.Refused as bad:
                 return self._json({"error": str(bad)}, 400)
-            return self._json(_b.inside(_cat.shared(), where, ask, offset, limit,
-                                        deep))
+            page = _b.inside(_cat.shared(), where, ask, offset, limit, deep)
+            if raws:
+                # The last page of one folder also holds the RAWs without a photo.
+                last = not deep and offset + limit >= page["total"]
+                page["items"] = _b.with_raws(_cat.shared(), page["items"],
+                                             page["where"] if last else "")
+            return self._json(page)
         if route == "/api/choices":
             # What the library holds, per criterion, from the index - so a menu
             # of cameras is there the moment the panel opens.

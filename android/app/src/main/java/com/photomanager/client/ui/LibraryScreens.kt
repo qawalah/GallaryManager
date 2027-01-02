@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -217,6 +218,7 @@ fun FoldersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val selected by model.selected.collectAsStateWithLifecycle()
     val batch by model.batch.collectAsStateWithLifecycle()
     var tagging by remember { mutableStateOf(false) }
+    var onFolder by remember { mutableStateOf<String?>(null) }
     val state = rememberLazyGridState()
     val i = view.inside
 
@@ -233,7 +235,10 @@ fun FoldersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             SignKey(Ico.Back, "Up a folder",
                     enabled = i != null && (i.up.isNotEmpty() || (i.atTop && i.roots > 1 && view.path.isNotEmpty()))) { model.insideUp() }
-            LazyRow(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            // The end of the way is the folder that is open, so that is the part in sight.
+            val way = rememberLazyListState()
+            LaunchedEffect(i?.where) { i?.crumbs?.size?.takeIf { it > 0 }?.let { way.scrollToItem(it - 1) } }
+            LazyRow(Modifier.weight(1f), way, verticalAlignment = Alignment.CenterVertically) {
                 val crumbs = i?.crumbs.orEmpty()
                 items(crumbs.size) { n ->
                     val c = crumbs[n]
@@ -241,6 +246,8 @@ fun FoldersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                     TextButton(onClick = { model.openInside(c.path) }) { Text(c.name, maxLines = 1) }
                 }
             }
+            // Above several trees there is no folder open to run anything on.
+            if (!i?.where.isNullOrBlank()) ToolsKey { onFolder = i?.where }
             SignKey(Ico.Again, "Again") { model.openInside(view.path) }
         }
         if (view.loading && i == null) FilmProgress(Modifier.fillMaxWidth())
@@ -261,12 +268,13 @@ fun FoldersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                     }
                 }
                 if (folders.isNotEmpty() && i?.items?.isNotEmpty() == true)
-                    item(span = { GridItemSpan(maxLineSpan) }) { Rebate("In this folder", "${i.total}", Modifier.padding(top = 10.dp, bottom = 1.dp)) }
+                    item(span = { GridItemSpan(maxLineSpan) }) { Rebate("In this folder", "${if (i.total > 0) i.total else i.items.size}", Modifier.padding(top = 10.dp, bottom = 1.dp)) }
             })
         }
         if (selected.isNotEmpty() || batch != null)
             SelectionBar(model, selected.size, batch) { tagging = true }
     }
+    onFolder?.let { FolderTools(model, listOf(it)) { onFolder = null } }
     if (tagging) TagSheet(model.tagWords(), emptyList(), many = true,
                           onAdd = { w -> tagging = false; model.markSelected("Tagging") { api, p -> api.tag(p, w) } },
                           onRemove = { w -> tagging = false; model.markSelected("Untagging") { api, p -> api.untag(p, w) } },

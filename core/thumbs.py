@@ -32,6 +32,7 @@ import os
 import threading
 
 from . import heif
+from .photo import RAW_EXTS
 from .store import store_path
 
 SIZES = {"s": 240, "m": 640, "l": 1280}
@@ -62,7 +63,7 @@ def keeping() -> int:
         return KEEP
 PICTURES = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".heic", ".heif",
             ".hif", ".gif", ".bmp"}
-RAWS = {".rw2", ".arw", ".dng", ".cr2", ".cr3", ".nef", ".orf", ".raf"}
+RAWS = RAW_EXTS                     # every RAW the app knows, or a listed one is a blank tile
 VIDEOS = {".mp4", ".mov", ".mts", ".m4v", ".avi", ".webm", ".mkv", ".m2ts",
           ".3gp", ".wmv", ".mpg", ".mpeg"}
 

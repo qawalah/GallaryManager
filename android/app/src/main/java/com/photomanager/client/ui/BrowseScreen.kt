@@ -61,6 +61,7 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val carrying by model.files.carrying.collectAsStateWithLifecycle()
     var making by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf<String?>(null) }
+    var onFolders by remember { mutableStateOf<List<String>?>(null) }
     var carry by remember { mutableStateOf<Boolean?>(null) }          // true is move, false is copy
     // What was picked in one folder is not to be moved by a press in another.
     LaunchedEffect(folder.path) { model.files.clear() }
@@ -87,9 +88,15 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         // Where you are, as a drop-down of every level above - and the server's
         // roots when there is nowhere else to be. A menu, not a row of chips.
         val places = if (folder.crumbs.isNotEmpty()) folder.crumbs else folder.roots
-        if (places.isNotEmpty()) Pick(if (folder.crumbs.isNotEmpty()) "Go to" else "Start at",
-                                      places.lastOrNull()?.first.orEmpty(), places.map { it.first to it.second },
-                                      modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { model.openFolder(it) }
+        if (places.isNotEmpty() || folder.path.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                                                 verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).padding(end = 12.dp)) {
+                if (places.isNotEmpty()) Pick(if (folder.crumbs.isNotEmpty()) "Go to" else "Start at",
+                    places.lastOrNull()?.first.orEmpty(), places.map { it.first to it.second }) { model.openFolder(it) }
+            }
+            // While something is picked, the tools are offered for that, beside how much it is.
+            if (folder.path.isNotEmpty() && picked.isEmpty()) ToolsKey { onFolders = listOf(folder.path) }
+        }
 
         if (busy) FilmProgress(Modifier.fillMaxWidth())
 
@@ -146,6 +153,7 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                         .semantics { contentDescription = p.name + if (p.path in picked) ", picked" else "" }) {
                     Thumb(model, p.path, "m", Modifier.fillMaxSize())
                     if (p.isVideo) PlayMark(Modifier.align(Alignment.Center))
+                    if (p.kind == "raw") RawMark(Modifier.align(Alignment.TopEnd))
                     if (p.path in picked) PencilMark(Mark.LOOP, Modifier.fillMaxSize().padding(3.dp), width = 3.5.dp, under = Color(0x99FFFFFF))
                 }
             }
@@ -191,6 +199,9 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${picked.size} picked", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    // A tool takes folders. With a file among them there is none that takes all that was picked.
+                    val dirs = folder.folders.map { it.path }.filter { it in picked }
+                    if (dirs.size == picked.size) ToolsKey { onFolders = dirs }
                     TextButton(onClick = { model.files.clear() }) { Text("Clear") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -205,6 +216,7 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
         }
     }
 
+    onFolders?.let { FolderTools(model, it) { onFolders = null } }
     carry?.let { move ->
         FolderPicker(if (move) "Move to" else "Copy to", folder.path, look = { model.tools.browse(it) }, make = model.tools::makeFolder, onDismiss = { carry = null }) { into ->
             carry = null; model.files.carry(into, move)

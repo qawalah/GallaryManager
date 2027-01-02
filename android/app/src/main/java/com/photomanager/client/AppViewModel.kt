@@ -22,6 +22,7 @@ import com.photomanager.client.data.Marking
 import com.photomanager.client.data.Marks
 import com.photomanager.client.data.Pic
 import com.photomanager.client.data.Probe
+import com.photomanager.client.data.Raws
 import com.photomanager.client.data.Reading
 import com.photomanager.client.data.Server
 import com.photomanager.client.data.Servers
@@ -341,6 +342,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _home.value = Home(); _albums.value = emptyList()
         loadPhotos(true); loadHome(); loadChoices()
         if (_inside.value.inside != null) openInside(_inside.value.path)
+        // What a tool moved is not in the open folder any more, and the folder itself may be gone.
+        _folder.value.let { if (it.path.isNotEmpty()) openFolder(it.path, orElse = it.parent) }
     }
 
     /** Show the phone's inbox in Folders. */
@@ -424,6 +427,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (t.editor.isNotBlank() && t.editor !in com.photomanager.client.data.Editors.here) { fullPage(t.name); return }
         val from = if (_where.value == Where.SETTINGS) Where.SETTINGS else Where.TOOLS
         viewModelScope.launch { tools.open(t.name, from = from).join(); if (from != Where.TOOLS) go(Where.TOOLS) }
+    }
+
+    /** A tool, on the folders somebody is looking at, at its first step. Back from it is back to them. */
+    fun openToolOn(t: com.photomanager.client.data.Tool, folders: List<String>) = viewModelScope.launch {
+        val box = t.worksOn ?: return@launch
+        tools.open(t.name, mapOf(box.name to folders.joinToString("\n")), from = _where.value).join()
+        if (tools.run.value?.tool?.name == t.name) go(Where.TOOLS)
     }
 
     /** One of the library's settings, by name: Setup, from a page that says it is needed. */
@@ -720,7 +730,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val now = _grid.value
-                val ask = if (now.album.isNotEmpty()) emptyMap() else now.ask + now.show.ask
+                val ask = Raws.ask(if (now.album.isNotEmpty()) emptyMap() else now.ask + now.show.ask, prefs.now.value.raws)
                 val got = api.timeline(ask, offset, PAGE, now.by, now.album)
                 if (seq != gridSeq) return@launch
                 val p = Reading.page(got)
@@ -761,6 +771,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setBy(by: String) {
         _grid.update { it.copy(by = by) }
         loadPhotos(true)
+    }
+
+    /** RAW files in Photos, Albums and Folders, or not; what is on the screen is asked for again. */
+    fun showRaws(yes: Boolean) {
+        if (prefs.now.value.raws == yes) return
+        prefs.change { it.copy(raws = yes) }
+        _selected.value = emptySet()
+        loadPhotos(true)
+        if (_inside.value.inside != null) openInside(_inside.value.path)
     }
 
     fun clearFilters() = setFilters(emptyMap(), Show.ALL)
@@ -805,7 +824,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                         path = path, loading = true)
         viewModelScope.launch {
             try {
-                val got = Reading.inside(api.inside(path, emptyMap(), offset, PAGE))
+                val got = Reading.inside(api.inside(path, Raws.ask(emptyMap(), prefs.now.value.raws), offset, PAGE))
                 if (seq != insideSeq) return@launch
                 val cur = _inside.value
                 val merged = if (more && cur.inside != null) {
@@ -856,7 +875,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------- the explorer (View > Files)
 
-    fun openFolder(path: String) = viewModelScope.launch {
+    /** `orElse` is opened instead when the folder is not there any more. */
+    fun openFolder(path: String, orElse: String = ""): kotlinx.coroutines.Job = viewModelScope.launch {
         val api = api() ?: return@launch
         _busy.value = true
         try {
@@ -873,7 +893,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _server.value?.let { servers.rememberFolder(it.id, got.str("path")) }
             askStatus(got.str("path"))
         } catch (e: Exception) {
-            say(e.message ?: "That folder could not be read.")
+            if (orElse.isNotEmpty() && e is com.photomanager.client.data.ApiError && e.code == 404) openFolder(orElse)
+            else say(e.message ?: "That folder could not be read.")
         } finally {
             _busy.value = false
         }

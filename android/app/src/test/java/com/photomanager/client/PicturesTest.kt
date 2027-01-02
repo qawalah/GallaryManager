@@ -111,11 +111,17 @@ class PicturesTest {
         ui.activity.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }; ui.waitForIdle()
         vm.go(Where.ALBUMS); until(20_000) { vm.albums.value.isNotEmpty() }; shot("07-albums")
         vm.go(Where.FOLDERS); until(20_000) { vm.inside.value.inside != null }; shot("08-folders")
+        vm.inside.value.inside!!.folders.first().path.let { f -> ui.runOnUiThread { vm.openInside(f) }; until(20_000) { vm.inside.value.inside?.where == f } }; shot("08-folder-open")
         vm.go(Where.SEARCH); shot("09-search")
         vm.go(Where.FILES); until(20_000) { vm.folder.value.path.isNotEmpty() || vm.folder.value.roots.isNotEmpty() }; shot("10-files")
         vm.home.value.latest!![0].path.substringBeforeLast('/').let { f ->
             ui.runOnUiThread { vm.openFolder(f) }; until(20_000) { vm.folder.value.path == f }; settle(10)
             ui.runOnUiThread { vm.files.pick(vm.folder.value.files.filter { it.showable }[0].path) }; shot("10-files-picked"); ui.runOnUiThread { vm.files.clear() } }
+        vm.folder.value.parent.let { f -> ui.runOnUiThread { vm.openFolder(f) }; until(20_000) { vm.folder.value.path == f && !vm.busy.value }; settle(6) }
+        vm.tools.load(); until(20_000) { vm.tools.list.value.families.isNotEmpty() }
+        ui.onNodeWithTag("folder tools").performClick(); shot("10-folder-tools")
+        ui.onNodeWithTag("tools for a folder").performScrollToIndex(20); shot("10-folder-tools-further")
+        ui.activity.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }; settle(10)
         ui.onNodeWithTag("library").performClick(); shot("10-library-menu")
         ui.onNodeWithText("Server, over the network").performClick(); ui.waitForIdle()
         vm.go(Mode.TOOLS); until(20_000) { vm.tools.list.value.families.isNotEmpty() }; shot("11-tools")
@@ -126,6 +132,15 @@ class PicturesTest {
         ui.runOnUiThread { vm.tools.look() }
         until(60_000) { vm.tools.run.value?.let { it.step == Step.CHECK || it.error.isNotBlank() } == true }; shot("15-tool-list")
         ui.runOnUiThread { vm.toolBack(); vm.toolBack() }
+        // Folders as they stand on a form: none, one with a long way to it, several, and where they are chosen.
+        val long = "/volume1/homes/Somebody/Photos/Inbox/2027-01-01 23.56"
+        for ((n, v) in listOf("none" to "", "one" to long, "several" to "$long\n/volume1/homes/Somebody/Photos/2026/Spain\n/volume1/homes/Somebody/Photos/2025")) {
+            ui.runOnUiThread { vm.tools.open("bydate", mapOf("folder" to v, "into" to if (v.isEmpty()) "" else "/volume1/homes/Somebody/Photos")) }
+            until(20_000) { vm.tools.run.value?.values?.get("folder") == v }; shot("15-places-$n") }
+        ui.onNodeWithText("2025").performScrollTo().performClick(); shot("15-places-choosing")
+        ui.onNodeWithContentDescription("Close").performClick(); ui.waitForIdle()
+        ui.runOnUiThread { vm.toolBack(); vm.tools.open("retime", mapOf("mode" to "photo")) }; until(20_000) { vm.tools.run.value?.tool?.name == "retime" }; shot("15-places-file")
+        ui.runOnUiThread { vm.toolBack() }
         for (name in listOf("bands", "cameras", "rename", "flows")) {
             ui.runOnUiThread { vm.openTool(vm.tools.list.value.let { it.families + it.settings }.flatMap { it.tools }.first { it.name == name }) }
             settle(20); shot("15-$name"); ui.runOnUiThread { vm.toolBack() }
@@ -155,6 +170,7 @@ class PicturesTest {
         ui.waitForIdle(); ui.onNodeWithText("Send them now").performScrollTo(); shot("17-locations")
         vm.transfer.change { it.copy(share = false, locate = "") }
         vm.go(Where.CARD); shot("17-card"); vm.go(Where.BACKUP); shot("18-backup")
+        ui.onNodeWithText("Add a folder").performScrollTo(); shot("18-backup-folders")
         val was = vm.transfer.settings.value
         vm.transfer.change { it.copy(auto = true, hours = com.photomanager.client.phone.Hours(true)) }
         until(20_000) { vm.transfer.settings.value.hours.on }

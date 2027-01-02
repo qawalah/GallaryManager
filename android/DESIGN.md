@@ -21,6 +21,8 @@ two share the typeface and the five colours of the groups of tools.
 | `ui/Art.kt` | film (`Rebate`, `FilmProgress`), the iris, the objects (`Thing`) |
 | `ui/Icons.kt` | `Ico`, the one icon set (24 grid, 1.8 stroke) |
 | `ui/Bits.kt` | keys, `Pick`, `PicTile`, `Slide`, `FolderWith`, `Empty`, `Trouble` |
+| `ui/Shelf.kt` | `Shelf`, `PlaceRow`, `NoPlace`, `ShelfKey`: a chosen folder or file |
+| `ui/WholeScreen.kt` | `WholeScreen`: a page over all the others, clear of the system's bars |
 | `res/font/archivo.ttf` | Archivo, variable in weight and width (SIL OFL, `assets/licenses/Archivo-OFL.txt`, in the APK too) |
 
 ## Rules
@@ -44,6 +46,10 @@ two share the typeface and the five colours of the groups of tools.
   usual values with "Type a number" at its end. Never two boxes with names of their own.
 - **Panels are flat**, told from the table by tone. Corners are 4 (keys), 6
   (panels, slides) and 8 dp (the large slide). No shadows, no side stripes.
+- **A chosen folder is a row on a shelf** (`PlaceRow`): a folder, its own name in full, the way to it beneath in small
+  with its middle left out, a cross at the end. Pressing it changes it, and "Add a folder" is the last row. An empty
+  shelf has the same shape and says so. A bare path on the panel read as text that had come loose (owner, 2027-01-02).
+- **A page over the others is a `WholeScreen`**, never a `Dialog` told to be as wide as the screen.
 - **Figures are large and light, titles heavy and a little wide**, what is read
   is plain. One face does all three. Sizes come from the theme's type scale.
 - **An object is drawn where it says something**: which box, which machine,

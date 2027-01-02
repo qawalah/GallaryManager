@@ -195,6 +195,7 @@ fun PicTile(model: AppViewModel, pic: Pic, picked: Boolean, selecting: Boolean,
         Box(Modifier.fillMaxSize().graphicsLayer { scaleX = inset; scaleY = inset }) {
             Thumb(model, pic.path, "s", Modifier.fillMaxSize())
             if (pic.isVideo) PlayMark(Modifier.align(Alignment.Center))
+            if (pic.isRaw) RawMark(Modifier.align(Alignment.TopEnd))
             if (pic.stars > 0 || pic.colour.isNotBlank()) Row(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000))))
@@ -220,6 +221,12 @@ fun PlayMark(modifier: Modifier = Modifier, size: Dp = 34.dp) =
     Box(modifier.size(size).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
         Icon(Ico.Play, contentDescription = "video", tint = Color.White, modifier = Modifier.size(size * 0.56f))
     }
+
+/** On a RAW file in a grid, which otherwise looks the same as the JPEG beside it. */
+@Composable
+fun RawMark(modifier: Modifier = Modifier) =
+    Text("RAW", style = MaterialTheme.typography.labelSmall, color = Color.White,
+         modifier = modifier.background(Color(0x99000000)).padding(horizontal = 5.dp, vertical = 2.dp))
 
 /**
  * A photo as a slide: the card it sits in, the window, and what is written on
@@ -283,6 +290,10 @@ private val FolderShape = GenericShape { size, _ ->
     quadraticTo(0f, h, 0f, h - r)
     close()
 }
+
+/** The same folder small, in a row that names it. */
+@Composable
+fun FolderDrawing(modifier: Modifier = Modifier) = Box(modifier.clip(FolderShape).background(MaterialTheme.colorScheme.outline))
 
 /** A folder: one shape, filled with its own photo, or plain grey when there is no picture to show. */
 @Composable

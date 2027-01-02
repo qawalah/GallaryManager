@@ -109,4 +109,17 @@ class WordsTest {
         assertEquals("0 photos  ·  1 video", said(0, 1, ""))
         assertTrue("a date stays in one piece", Words.inFolder(2, 0, "2025-04-05").endsWith("5\u00A0Apr\u00A02025"))
     }
+
+    /** Cut out of the middle, so that the disk and the folder's own name are both still there. */
+    @Test fun aLongPathLosesItsMiddle() {
+        fun cut(path: String, room: Int) = Words.shorter(path) { it.length <= room }
+        val long = "/volume1/homes/Somebody/Photos/Inbox/2027-01-01 23.56"
+        assertEquals(long, cut(long, 99))
+        assertEquals("/volume1/…/Photos/Inbox/2027-01-01 23.56", cut(long, 42))
+        assertEquals("/volume1/…/2027-01-01 23.56", cut(long, 28))
+        assertEquals("…/2027-01-01 23.56", cut(long, 20))
+        assertEquals("its name is never what goes", "…/2027-01-01 23.56", cut(long, 5))
+        assertEquals("N:\\…\\Spain", cut("N:\\Photos\\2022\\Spain", 12))
+        assertEquals("Photos", cut("Photos", 3))
+    }
 }
