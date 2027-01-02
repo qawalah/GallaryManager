@@ -67,6 +67,7 @@ fun SettingsScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 Asked("Look", kept.look.words, Light.entries.map { it.words to it }) { v -> model.prefs.change { it.copy(look = v) } }
                 Asked("Opens on", kept.opens.words, Opens.entries.map { it.words to it }) { v -> model.prefs.change { it.copy(opens = v) } }
                 Asked("Photo size", kept.tiles.words, Tiles.entries.map { it.words to it }) { v -> model.prefs.change { it.copy(tiles = v) } }
+                RawsShown(kept.raws) { model.showRaws(it) }
                 Pictures(model)
             }
         }
@@ -131,6 +132,18 @@ private fun <T> Asked(label: String, now: String, all: List<Pair<String, T>>, on
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
         Pick("", now, all) { onPick(it) }
+    }
+
+/** The same switch in App settings and in Filter. */
+@Composable
+fun RawsShown(on: Boolean, set: (Boolean) -> Unit) =
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = set),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text("Show RAW files", style = MaterialTheme.typography.titleMedium)
+            Line("In Photos, Albums and Folders, each beside its photo")
+        }
+        Switch(checked = on, onCheckedChange = null)
     }
 
 /** The small pictures kept on the phone so a grid seen before is there at once. */

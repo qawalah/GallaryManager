@@ -3,6 +3,20 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.9.0 and Android 3.14.0 - 2027-01-02
+
+### Added
+
+- **RAW files in the Android app**, with the switch Show RAW files in App settings and in Filter.
+  Photos, Albums and Folders then show them with the word RAW in the corner, each after its photo.
+  It is off until asked for.
+- RAW files kept in a folder of their own are shown too. This needs the server at 4.9.0.
+
+### Fixed
+
+- RAW files of Pentax, Samsung, Minolta, Kodak, Hasselblad and older Canon and Nikon cameras had no preview.
+- Zooming in on a RAW in the app asked for a file the server does not show as a photo.
+
 ## Android 3.13.0 - 2027-01-02
 
 Only the Android app changes. The server stays at 4.8.1.

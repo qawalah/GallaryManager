@@ -32,6 +32,7 @@ data class Pic(
     val group: String = "",
 ) {
     val isVideo get() = kind == "video"
+    val isRaw get() = kind == "raw"
     val isPicture get() = kind == "jpeg" || kind == "raw" || kind == "image"
 }
 

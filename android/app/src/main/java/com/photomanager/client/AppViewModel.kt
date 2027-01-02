@@ -22,6 +22,7 @@ import com.photomanager.client.data.Marking
 import com.photomanager.client.data.Marks
 import com.photomanager.client.data.Pic
 import com.photomanager.client.data.Probe
+import com.photomanager.client.data.Raws
 import com.photomanager.client.data.Reading
 import com.photomanager.client.data.Server
 import com.photomanager.client.data.Servers
@@ -720,7 +721,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val now = _grid.value
-                val ask = if (now.album.isNotEmpty()) emptyMap() else now.ask + now.show.ask
+                val ask = Raws.ask(if (now.album.isNotEmpty()) emptyMap() else now.ask + now.show.ask, prefs.now.value.raws)
                 val got = api.timeline(ask, offset, PAGE, now.by, now.album)
                 if (seq != gridSeq) return@launch
                 val p = Reading.page(got)
@@ -761,6 +762,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setBy(by: String) {
         _grid.update { it.copy(by = by) }
         loadPhotos(true)
+    }
+
+    /** RAW files in Photos, Albums and Folders, or not; what is on the screen is asked for again. */
+    fun showRaws(yes: Boolean) {
+        if (prefs.now.value.raws == yes) return
+        prefs.change { it.copy(raws = yes) }
+        _selected.value = emptySet()
+        loadPhotos(true)
+        if (_inside.value.inside != null) openInside(_inside.value.path)
     }
 
     fun clearFilters() = setFilters(emptyMap(), Show.ALL)
@@ -805,7 +815,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                         path = path, loading = true)
         viewModelScope.launch {
             try {
-                val got = Reading.inside(api.inside(path, emptyMap(), offset, PAGE))
+                val got = Reading.inside(api.inside(path, Raws.ask(emptyMap(), prefs.now.value.raws), offset, PAGE))
                 if (seq != insideSeq) return@launch
                 val cur = _inside.value
                 val merged = if (more && cur.inside != null) {

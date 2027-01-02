@@ -25,6 +25,7 @@ be the old thirty-second Library tab wearing a different coat.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 import time
@@ -367,6 +368,77 @@ def _folder_label(folder: str, roots) -> str:
         if low.startswith(base + os.sep):
             return folder[len(str(root)):].strip("\\/") or os.path.basename(folder)
     return folder
+
+
+def _raw_folder(folder: str) -> str:
+    """Where the RAW tree keeps this library folder's RAWs, or ""."""
+    from . import paths as P
+    from . import settings as S
+    saved = S.load()
+    library, raw = (os.path.abspath(str(saved[k])) if str(saved[k] or "").strip() else ""
+                    for k in ("library", "raw"))
+    low, base = os.path.normcase(os.path.abspath(folder)), os.path.normcase(library)
+    if not library or not raw or os.path.normcase(raw) == base:
+        return ""
+    if low == base:
+        return raw
+    return P.mirror(folder, library, raw) if low.startswith(base.rstrip(os.sep) + os.sep) else ""
+
+
+def with_raws(cat, items: list, whole: str = "") -> list:
+    """These cards, each followed by its RAW from the separate RAW tree.
+
+    The index leaves that tree out, so asking the index for RAWs finds only the
+    ones lying in the library. This reads the names in the matching folder, once
+    for each folder on the page, and opens nothing. `whole` is a library folder
+    whose page this ends: RAWs there with no photo beside them come last, or
+    they would be nowhere. Paging still counts the photos alone.
+    """
+    from .photo import RAW_EXTS
+    seen: dict = {}
+
+    def raws(folder):
+        if folder not in seen:
+            seen[folder] = found = {}
+            there = _raw_folder(folder)
+            try:
+                with os.scandir(there) if there else contextlib.nullcontext(()) as rows:
+                    for e in rows:
+                        stem, ext = os.path.splitext(e.name)
+                        # One inside the library is in the index already.
+                        if (ext.lower() in RAW_EXTS and e.is_file()
+                                and cat.entry(e.path) is None):
+                            found.setdefault(stem.lower(), []).append(e)
+            except OSError:
+                pass                     # no such folder: nothing was separated
+        return seen[folder]
+
+    def one_raw(e, like):
+        try:
+            st = e.stat()
+        except OSError:
+            return None
+        return {**like, "path": e.path, "name": e.name, "kind": "raw",
+                "size": st.st_size, "when": st.st_mtime}
+
+    out, used = [], set()
+    for card_ in items:
+        out.append(card_)
+        if card_.get("kind") not in ("jpeg", "image"):
+            continue
+        folder, name = os.path.split(card_["path"])
+        for e in raws(folder).get(os.path.splitext(name)[0].lower(), ()):
+            if e.path not in used:
+                used.add(e.path)
+                out.append(one_raw(e, card_))
+    if whole:
+        held = {os.path.splitext(os.path.basename(p))[0].lower()
+                for _k, p in cat.rows() if os.path.dirname(p) == whole}
+        for stem, rows in sorted(raws(whole).items()):
+            if stem not in held:
+                out += [one_raw(e, {"taken": "", "stars": 0, "colour": "",
+                                    "located": False, "group": whole}) for e in rows]
+    return [c for c in out if c is not None]
 
 
 def timeline(cat, ask=None, offset: int = 0, limit: int = 240,

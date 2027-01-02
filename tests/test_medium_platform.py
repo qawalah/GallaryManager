@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import sys
 import time
 import unittest
@@ -153,6 +154,27 @@ class Asked(Files):
                            ("/api/flows", {"flows": "all"})):
             r, data = self.ask("POST", path, body)
             self.assertLess(r.status, 500, (path, data[:200]))
+
+    def test_raws_of_their_own_folder_come_when_asked_for(self):
+        """What the phone's Show RAW files sends; the web page never does."""
+        from core import catalogue as C
+        tree = os.path.join(self.dir, "Raw")
+        for where, name in ((self.lib, "A1.JPG"), (tree, "A1.RW2"), (tree, "ALONE.RW2")):
+            os.makedirs(where, exist_ok=True)
+            shutil.copy(os.path.join(ROOT, "tests", "fixtures", "aeb1.jpg"), os.path.join(where, name))
+        S.save({"raw": tree})
+        C.forget_all()
+        self.addCleanup(C.forget_all)
+        C.shared().refresh([self.lib])
+
+        def names(path):
+            return [i["name"] for i in json.loads(self.ask("GET", path)[1])["items"]]
+        self.assertNotIn("A1.RW2", names("/api/timeline"))
+        got = names("/api/timeline?raws=1")
+        self.assertEqual(got[got.index("A1.JPG") + 1], "A1.RW2")
+        self.assertNotIn("ALONE.RW2", got)
+        self.assertEqual(names("/api/inside?raws=1")[-1], "ALONE.RW2")
+        self.assertNotIn("A1.RW2", names("/api/inside"))
 
     def test_apply_before_the_list_is_there(self):                  # PL24
         job = SV.Job(R.get("cull"))

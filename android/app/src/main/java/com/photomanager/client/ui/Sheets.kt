@@ -151,6 +151,9 @@ fun FilterSheet(model: AppViewModel, onDismiss: () -> Unit) {
             }
             Pick("Show", grid.show.words, Show.entries.map { it.words to it },
                  modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) { model.setShow(it) }
+            val kept by model.prefs.now.collectAsStateWithLifecycle()
+            // A kind chosen below already says whether RAW files are wanted.
+            if (ask["kinds"].isNullOrBlank()) RawsShown(kept.raws) { model.showRaws(it) }
             Box(Modifier.padding(vertical = 6.dp)) {
                 ShotRanges(ask, settle = true, shot = false) { key, v -> model.setFilter(key, v) }
             }

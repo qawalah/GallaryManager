@@ -146,6 +146,7 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                         .semantics { contentDescription = p.name + if (p.path in picked) ", picked" else "" }) {
                     Thumb(model, p.path, "m", Modifier.fillMaxSize())
                     if (p.isVideo) PlayMark(Modifier.align(Alignment.Center))
+                    if (p.kind == "raw") RawMark(Modifier.align(Alignment.TopEnd))
                     if (p.path in picked) PencilMark(Mark.LOOP, Modifier.fillMaxSize().padding(3.dp), width = 3.5.dp, under = Color(0x99FFFFFF))
                 }
             }

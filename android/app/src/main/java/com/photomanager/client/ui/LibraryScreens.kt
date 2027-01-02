@@ -261,7 +261,7 @@ fun FoldersScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                     }
                 }
                 if (folders.isNotEmpty() && i?.items?.isNotEmpty() == true)
-                    item(span = { GridItemSpan(maxLineSpan) }) { Rebate("In this folder", "${i.total}", Modifier.padding(top = 10.dp, bottom = 1.dp)) }
+                    item(span = { GridItemSpan(maxLineSpan) }) { Rebate("In this folder", "${if (i.total > 0) i.total else i.items.size}", Modifier.padding(top = 10.dp, bottom = 1.dp)) }
             })
         }
         if (selected.isNotEmpty() || batch != null)

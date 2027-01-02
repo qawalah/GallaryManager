@@ -171,7 +171,7 @@ class Api(
         q += "limit" to limit.toString()
         q += "by" to by
         if (album.isNotEmpty()) q += "album" to album
-        else ask.forEach { (k, v) -> if (v.isNotBlank()) q += k to v }
+        ask.forEach { (k, v) -> if (v.isNotBlank()) q += k to v }
         return getJson("/api/timeline", *q.toTypedArray())
     }
 

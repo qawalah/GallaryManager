@@ -317,6 +317,40 @@ class ScreensTest {
         assertTrue(vm.grid.value.items.all { it.stars == 0 })
     }
 
+    /** RAW files stay out of the grid until asked for, in Filter or in App settings, and then open like any photo. */
+    @Test fun rawFilesAreShownWhenAskedFor() {
+        page("Photos")
+        until(15_000) { vm.grid.value.items.isNotEmpty() && !vm.grid.value.loading }
+        val photos = vm.grid.value.total
+        fun shown() = !vm.grid.value.loading && vm.grid.value.items.any { it.isRaw }
+        assertTrue(vm.grid.value.items.none { it.isRaw })
+        ui.onNodeWithContentDescription("Filter").performClick()
+        ui.onNodeWithText("Show RAW files").performClick()
+        until(15_000) { shown() }
+        ui.runOnUiThread { vm.setShow(Show.UNRATED) }
+        until(15_000) { !vm.grid.value.loading && vm.grid.value.show == Show.UNRATED }
+        assertTrue("with another filter on", vm.grid.value.items.any { it.isRaw } && vm.grid.value.items.any { !it.isRaw })
+        ui.runOnUiThread { vm.setFilters(mapOf("kinds" to "video"), Show.ALL) }
+        until(15_000) { !vm.grid.value.loading && vm.grid.value.items.isNotEmpty() }
+        assertTrue("a kind that was chosen is left alone", vm.grid.value.items.all { it.isVideo })
+        ui.runOnUiThread { vm.clearFilters() }
+        until(15_000) { shown() }
+
+        // The sample keeps them in a folder of their own, so each follows its photo.
+        val at = vm.grid.value.items.indexOfFirst { it.isRaw }
+        val raw = vm.grid.value.items[at]
+        val photo = vm.grid.value.items[at - 1]
+        assertEquals(photo.name.substringBeforeLast('.'), raw.name.substringBeforeLast('.'))
+        ui.runOnUiThread { vm.openInside(photo.path.substringBeforeLast('/')) }
+        until(15_000) { vm.inside.value.inside?.items?.any { it.path == raw.path } == true }
+        assertTrue("kept for the next start", com.photomanager.client.data.AppPrefs(vm.getApplication()).now.value.raws)
+
+        ui.runOnUiThread { vm.showRaws(false) }
+        until(15_000) { !vm.grid.value.loading && vm.grid.value.items.isNotEmpty() && vm.grid.value.items.none { it.isRaw } }
+        assertEquals(photos, vm.grid.value.total)
+        until(15_000) { vm.inside.value.inside?.items?.none { it.isRaw } == true }
+    }
+
     /** A range is picked at each end from the values a camera has, or typed; the grid asks again by itself. */
     @Test fun aRangeIsPickedFromTheFilter() {
         page("Photos")
