@@ -3,6 +3,13 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.8.1 - 2027-01-02
+
+### Fixed
+
+- **A container with a password no longer reports itself as unhealthy.** Its health check
+  asked without the password and took being asked for one as a failure.
+
 ## 4.8.0 and Android 3.12.0 - 2027-01-02
 
 ### Added
