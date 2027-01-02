@@ -135,6 +135,15 @@ class PicturesTest {
         vm.go(Where.MAP); until(20_000) { vm.pins.value.all.isNotEmpty() }; shot("16-map-asks")
         ui.onNodeWithText("Show streets").performClick(); shot("16-map")
         vm.go(Where.CAMERA); shot("17-camera")
+        com.photomanager.client.phone.PhoneService.roll(vm.getApplication()).let { r ->
+            for (n in listOf(4568, 4569, 4570, 4574, 4576)) r.came("DSC0$n.JPG")
+            r.failed("DSC04569.ARW", "the connection was lost"); r.failed("DSC04570.JPG", "this phone is full")
+            until(20_000) { vm.transfer.missing.value.failed.size == 2 }
+            ui.onNodeWithText("Hide these").performScrollTo(); shot("17-camera-missing")
+            ui.onNodeWithText("Hide these").performClick(); until(20_000) { vm.transfer.missing.value.gaps.isEmpty() }
+            ui.onNodeWithText("Clear this list").performScrollTo().performClick(); ui.onNodeWithText("Clear").performClick()
+            until(20_000) { vm.transfer.missing.value.failed.isEmpty() }
+        }
         vm.transfer.change { it.copy(hotspot = true) }; until(20_000) { vm.transfer.settings.value.hotspot }
         shot("17-camera-hotspot"); vm.transfer.change { it.copy(hotspot = false) }
          vm.go(Where.CARD); shot("17-card"); vm.go(Where.BACKUP); shot("18-backup")

@@ -3,6 +3,23 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## Android 3.11.0 - 2027-01-02
+
+Only the Android app changes. The server stays at 4.7.1.
+
+### Added
+
+- **Did not all arrive**, on the Camera page: every photo the camera began to send and did not
+  finish, with when and why. Each stays listed, also after the app was closed, until it arrives.
+- **Possibly missing**, apart from it: numbers left out between the photos that came, such as
+  DSC04571 to DSC04573. It is only a guess, and says so, because a deleted photo leaves the same gap.
+- Photos that a look at the card finds on the server leave both lists.
+
+### Fixed
+
+- The page named only the last photo that failed, and the next one to arrive wiped it out.
+- A photo whose connection never opened was not mentioned at all.
+
 ## Android 3.10.0 - 2026-12-25
 
 Only the Android app changes. The server stays at 4.7.1.

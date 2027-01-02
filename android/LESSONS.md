@@ -91,3 +91,6 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
   part under one line that already answers it, and keep how it was left. (2026-12-24) → DevStore
 - **Try a bar chart with one large number and a few small ones.** Seven beside eighteen thousand was drawn as nothing;
   the sample library is too even to show it. (2026-12-24) → DevStore
+- **A failure shown only until the next success is not shown.** The camera page named the last photo that was cut off, and
+  the next one that arrived wiped it out, so after a batch nobody knew which to send again. Keep a list until each is
+  settled. (2027-01-02) → DevStore

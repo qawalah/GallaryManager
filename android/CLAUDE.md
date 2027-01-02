@@ -30,7 +30,7 @@ the pictures after changing one. Run both before a release: CI does not.
 
 | | |
 |---|---|
-| `data/` | no Android screens: `Api`, `Link` (which address, and the password gate), `Tools` (forms and plans read off the server), `FtpServer`, `Backup` (scan, ledger, verified send), `Card` (what on a camera's card is new, and sending it), `Positions` (where the phone was, handing it over, and what adding locations came to), `Loads` (a folder in the inbox for each shoot), `Editors` (what the native editors ask) |
+| `data/` | no Android screens: `Api`, `Link` (which address, and the password gate), `Tools` (forms and plans read off the server), `FtpServer`, `Backup` (scan, ledger, verified send), `Card` (what on a camera's card is new, and sending it), `Positions` (where the phone was, handing it over, and what adding locations came to), `Loads` (a folder in the inbox for each shoot), `Missing` (what the camera did not get across, and what is only assumed missing), `Editors` (what the native editors ask) |
 | `phone/` | `PhoneLibrary` (the server in the app), `Hotspot` (the camera's own network, Wi-Fi Direct), `PhoneService` (receiving, the location track, steps as photos arrive), `Cards` (readers, drives and cameras on a cable: three ways to the same `CardFile`), `BackupWorker` (WorkManager), `Hours` (when it may run by itself), `Whereabouts` (writing positions down), `Storage` (paths, permissions), `TransferStore` (settings) |
 | `ToolsState`, `TransferState`, `FilesState`, `AppViewModel` | what the screens show and press |
 | `ui/` | the screens; `Theme.kt` colours and type, `Marks.kt` the pencil, `Art.kt` film and objects, `Icons.kt` the icon set, `Bits.kt` keys and shared pieces, `Ask.kt` the permission steps |
