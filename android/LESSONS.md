@@ -102,6 +102,12 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
 - **What was chosen has to look like a thing in a box.** A folder shown as a bare path, cut at the end that told it
   apart, looked like text left over. Show its name large, the way to it small, and the key that removes it in the same
   row. (2027-01-02) → DevStore
+- **A page that lists every number it was sent has not answered anything.** The sort's list began with four paths and
+  fifteen equal rows, eleven of them 0, and 422, 205 and 204 stood there unexplained. Say what will happen, to how
+  many, where to and whether it can be undone; keep the rest one press away, with a count on it. Try it with the longest
+  real path, not the sample's. (2027-01-02) → DevStore
+- **Two counts of one thing have to be counted one way.** The server's folder headings counted a RAW file as a photo, so
+  the folders came to more photos than the headline. Count what is shown from the rows shown. (2027-01-02) → DevStore
 - **A failure shown only until the next success is not shown.** The camera page named the last photo that was cut off, and
   the next one that arrived wiped it out, so after a batch nobody knew which to send again. Keep a list until each is
   settled. (2027-01-02) → DevStore
