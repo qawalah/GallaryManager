@@ -70,6 +70,15 @@ data class TransferSettings(
     val blurry: String = Blurry.LEAVE.name,
     val sendInbox: Boolean = false,
 
+    /** Folders and marks kept the same as the server's ([SyncWorker]). What is kept is the server's to remember. */
+    val sync: Boolean = false,
+    /** This phone in the server's list. Made once. */
+    val device: String = "",
+    /** Where each folder is on this phone, for the ones that were changed. */
+    val syncFolders: Map<String, String> = emptyMap(),
+    val syncWifiOnly: Boolean = true,
+    val syncSaid: LastSent? = null,
+
     /** How the last sending of each kind ended, by its name. Kept, because the
      *  one that matters ran in the night and the app has been closed since. */
     val last: Map<String, LastSent> = emptyMap(),

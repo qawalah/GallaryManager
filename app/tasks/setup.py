@@ -46,7 +46,7 @@ FIELDS = ["library", "raw", "previews", "video", "also_allowed",
          "bracket_group", "bracket_gap", "bracket_min_set", "bracket_max_set",
          "bracket_probable",
          "preview_profile", "preview_long_edge", "preview_quality",
-         "ignore", "develop", "inbox", "filed_where", "filed_into",
+         "ignore", "develop", "inbox", "arrivals", "filed_where", "filed_into",
          "develop_raw_at", "develop_jpeg_at", "develop_prune",
          "develop_tags", "develop_tags_rule", "develop_tags_all",
          "develop_colour", "develop_labels",
@@ -59,7 +59,8 @@ def _in_the_way(opts):
     from core.paths import under
     from core.renames import trouble
     got = {k: str(opts.get(k) or "").strip()
-           for k in ("library", "raw", "develop", "inbox", "filed_into")}
+           for k in ("library", "raw", "develop", "inbox", "arrivals",
+                     "filed_into")}
 
     def inside(a, b):
         """a is b, or is somewhere in it."""
@@ -74,14 +75,19 @@ def _in_the_way(opts):
             "RAW files there again. Choose a folder beside the library.")
     if inside("inbox", "develop") or inside("develop", "inbox"):
         yield ("develop", "inbox"), (
-            "The export folder and the develop tree are the same place, or one "
+            "The Developed folder and the develop tree are the same place, or one "
             "is inside the other. What is sent would be filed straight back. "
             "Give them separate folders.")
     if inside("inbox", "library"):
         yield ("library", "inbox"), (
-            "The export folder is inside the library, so an export counts as a "
+            "The Developed folder is inside the library, so an export counts as a "
             "photo of its own before it is filed. Choose a folder beside the "
             "library.")
+    if inside("arrivals", "develop") or inside("develop", "arrivals"):
+        yield ("develop", "arrivals"), (
+            "The Inbox and the develop tree are the same place, or one is "
+            "inside the other. What is sent to be edited would be sorted as "
+            "new photos. Give them separate folders.")
     said = trouble(got["filed_into"]) if got["filed_into"] else ""
     if said:
         yield ("filed_into",), f"Subfolder name: {said}"
@@ -267,6 +273,11 @@ register(Task(
                help="The top folder for videos, shaped like the library. "
                     "Videos are large and many tools skip them, so keeping "
                     "them apart helps. Blank until you want it."),
+        Folder("arrivals", "Inbox", default="", must_exist=False,
+               setting="arrivals", group="Trees",
+               help="Where new photos wait to be sorted, such as those the "
+                    "Android app sends from a camera or a card. Blank uses the "
+                    "Developed folder, as before 4.10.0."),
         # Not drawn where ALLOWED_ROOTS is set (app.server.SETUP_FENCE_OPTIONS):
         # without it the trees above are the fence, and a file the app needs from elsewhere - a GeoNames
         # download, an export folder - has to be let in by name.
@@ -349,7 +360,7 @@ register(Task(
                         ("beside", "Beside the original")],
                setting="filed_where", group="Tablet workflow",
                help="Where File developed puts each export once its original "
-                    "is found. The export folder from the tablet is one flat "
+                    "is found. The Developed folder from the tablet is one flat "
                     "folder, so each export is first matched to its original "
                     "by capture time, camera and name. A subfolder keeps the "
                     "shoot folder for camera files only."),
@@ -364,16 +375,16 @@ register(Task(
         Flag("filed_tidy_resync", "Clear re-synced copies", default=True,
              setting="filed_tidy_resync", group="Tablet workflow",
              advanced=True,
-             help="Removes an export from the export folder when the same "
+             help="Removes an export from the Developed folder when the same "
                   "file was already filed, because the tablet can sync its "
-                  "copy back again. Only the export folder is touched, never "
+                  "copy back again. Only the Developed folder is touched, never "
                   "the library. Off, such copies are listed and left, and "
-                  "the export folder slowly fills. On by default."),
+                  "the Developed folder slowly fills. On by default."),
         Flag("filed_keep", "Keep the export",
              default=False, setting="filed_keep",
              group="Tablet workflow", advanced=True,
              help="Copies each export into the library instead of moving it. "
-                  "Off by default: the export is moved and the export folder "
+                  "Off by default: the export is moved and the Developed folder "
                   "empties for the next round."),
         Folder("develop", "Develop tree", default="", must_exist=False,
                setting="develop", group="Tablet workflow",
@@ -381,7 +392,7 @@ register(Task(
                     "develop copies qualifying photos here, keeping the "
                     "library's shape, and removes them when they are "
                     "finished. Sync this folder to the tablet."),
-        Folder("inbox", "Lightroom's export folder", default="", must_exist=False,
+        Folder("inbox", "Developed", default="", must_exist=False,
                setting="inbox", group="Tablet workflow",
                help="The folder Lightroom on the tablet exports into, synced "
                     "back to the NAS. Keep it outside the library, or every "

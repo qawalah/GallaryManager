@@ -58,7 +58,7 @@ import com.photomanager.client.phone.Whereabouts
 import com.photomanager.client.data.Every
 import com.photomanager.client.data.Loads
 
-private fun size(bytes: Long): String = when {
+internal fun size(bytes: Long): String = when {
     bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1e9)
     bytes >= 1_000_000 -> "%.0f MB".format(bytes / 1e6)
     else -> "${bytes / 1000} KB"
@@ -96,6 +96,7 @@ fun TransferScreen(model: AppViewModel, modifier: Modifier = Modifier) {
             if (sending.what == What.PHONE) "Sending ${sending.progress.done} of ${sending.progress.total}"
             else "Copy this phone's photos and videos to a server",
             counts[What.PHONE], "on this phone", { Art(Thing.PHONE, it) }) { model.go(Where.BACKUP) }
+        SyncDoor(model)
         val found by model.transfer.timeline.collectAsStateWithLifecycle()
         Panel(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { model.go(Where.TIMELINE) }) {
             Row(Modifier.padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {

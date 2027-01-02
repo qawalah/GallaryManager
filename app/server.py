@@ -1903,6 +1903,10 @@ class Handler(BaseHTTPRequestHandler):
             if album:
                 page["album"] = _b.album_named(album)
             return self._json(page)
+        if route == "/api/sync":
+            from core import synced
+            return self._json({"folders": synced.folders(path_allowed),
+                               "devices": synced.devices(path_allowed)})
         if route == "/api/places":
             from core import browse as _b, catalogue as _cat
             q = parse_qs(urlparse(self.path).query)
@@ -2447,6 +2451,8 @@ class Handler(BaseHTTPRequestHandler):
                     str(body.get("sha256") or ""))})
             except (receive.Refused, TypeError, ValueError):
                 return self._json({"held": 0})
+        if route == "/api/sync":
+            return self._sync(self._body())
         if route == "/api/sending":
             # A phone saying how far its batch is, so that this page can too.
             from core import going
@@ -2726,6 +2732,48 @@ class Handler(BaseHTTPRequestHandler):
                 shutil.copyfileobj(fh, self.wfile, 1024 * 256)
         except (OSError, BrokenPipeError):
             pass
+
+    def _sync(self, body: dict):
+        """A device that keeps folders of this server: who it is, what it is to
+        hold, and the stars given on either side (core/synced.py)."""
+        from core import catalogue, synced
+        do, key = str(body.get("do") or ""), str(body.get("id") or "")
+        try:
+            if do == "hello":
+                d = synced.hello(key, body.get("name"), body.get("has"), body.get("said"))
+                return self._json({"device": d, "folders": synced.folders(path_allowed)})
+            if do == "want":
+                synced.want(key, body.get("wants"), body.get("room"))
+            elif do == "forget":
+                synced.forget(key)
+            elif do == "list":
+                name = str(body.get("tree") or "")
+                where = synced.folder_of(name)
+                if where and not path_allowed(where):
+                    return self._json({"error": "outside the allowed folders"}, 403)
+                return self._json(synced.listing(name, key))
+            elif do == "marks":
+                where = synced.folder_of(str(body.get("tree") or ""))
+                if where and not path_allowed(where):
+                    return self._json({"error": "outside the allowed folders"}, 403)
+                return self._json({"now": int(time.time() * 1000), "marks": synced.marks(
+                    str(body.get("tree") or ""), body.get("files"), path_allowed)})
+            elif do == "shots":
+                return self._json({"shots": synced.shots(catalogue.shared())})
+            elif do == "match":
+                return self._json({"now": int(time.time() * 1000), "marks": synced.match(
+                    catalogue.shared(), body.get("shots"), bool(body.get("when")))})
+            elif do == "mark":
+                return self._json({"marks": synced.mark(catalogue.shared(),
+                                                        body.get("items"), path_allowed)})
+            else:
+                return self._json({"error": "That is not something to ask here."}, 400)
+        except synced.Refused as no:
+            return self._json({"error": str(no)}, 409)
+        except OSError as exc:
+            return self._json({"error": str(exc)}, 500)
+        return self._json({"folders": synced.folders(path_allowed),
+                           "devices": synced.devices(path_allowed)})
 
     def _files(self):
         """Everything the file manager does that writes."""

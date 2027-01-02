@@ -33,6 +33,9 @@ from .sidecar import beside
 from .store import store_path
 
 TREES = ("library", "raw", "previews")
+# Stars, colours and tags also reach the copy being edited, or the tablet that
+# holds it shows the old ones. Delete and the rest leave that copy alone.
+MARKED = TREES + ("develop",)
 RECENT = "quicktags.json"
 KEEP_RECENT = 40
 # A CLIP CAN BE MARKED, AND IT ALWAYS COULD HAVE BEEN.
@@ -68,17 +71,17 @@ def _check(path: str, kinds=EDITABLE) -> str:
     return path
 
 
-def copies(path: str) -> list:
+def copies(path: str, trees=TREES) -> list:
     """This file, then the same shot in the other trees - same folder, same name."""
     out = [path]
     saved = S.load()
-    roots = {k: str(saved[k] or "").strip() for k in TREES}
-    home = next((k for k in TREES if roots[k] and under(path, roots[k])), "")
+    roots = {k: str(saved[k] or "").strip() for k in trees}
+    home = next((k for k in trees if roots[k] and under(path, roots[k])), "")
     if not home:
         return out
     rel = os.path.relpath(os.path.dirname(path), roots[home])
     stem = os.path.splitext(os.path.basename(path))[0].lower()
-    for key in TREES:
+    for key in trees:
         if key == home or not roots[key]:
             continue
         folder = os.path.normpath(os.path.join(roots[key], rel))
@@ -173,7 +176,7 @@ def _each(path: str, write) -> dict:
     """Write to every copy; the one on screen must work, the others try."""
     path = _check(path)
     done, failed = [], []
-    for one in copies(path):
+    for one in copies(path, MARKED):
         try:
             write(one)
             done.append(one)

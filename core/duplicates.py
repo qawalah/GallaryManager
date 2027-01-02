@@ -245,7 +245,7 @@ def waiting(path: str) -> bool:
     from . import settings
     from .paths import under
     saved = settings.load()
-    inbox, library = (str(saved[k] or "").strip() for k in ("inbox", "library"))
+    inbox, library = settings.arrivals(saved), str(saved["library"] or "").strip()
     return bool(inbox and library and not under(library, inbox)
                 and under(path, inbox))
 

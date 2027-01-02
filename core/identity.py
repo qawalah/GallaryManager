@@ -67,6 +67,7 @@ CAN = [
     "held",          # /api/upload/held - and `from`: a long file goes on where it stopped
     "sending",       # /api/sending - a phone says how far its batch is
     "going",         # /api/jobs says what else is being done, and what the disk does
+    "sync",          # /api/sync - which devices hold which folders, and marks
     "still",         # /api/upload/still - is what it sent still here?
 ]
 
@@ -129,10 +130,13 @@ def trees() -> list:
     """
     saved = S.load()
     out = []
-    for key, label in (("library", "The library"), ("raw", "RAWs"),
-                       ("previews", "Previews"), ("video", "Video"),
-                       ("inbox", "Inbox")):
-        path = str(saved[key] or "").strip()
+    # A phone asks for "inbox" to know where new photos go. In Setup that is
+    # `arrivals` since 4.10.0, and what it was called before is Developed.
+    for key, label, kept in (("library", "The library", ""), ("raw", "RAWs", ""),
+                             ("previews", "Previews", ""), ("video", "Video", ""),
+                             ("inbox", "Inbox", "arrivals"), ("develop", "Develop", ""),
+                             ("developed", "Developed", "inbox")):
+        path = S.tree(kept or key, saved)
         if not path:
             continue
         out.append({"key": key, "name": label, "path": path,

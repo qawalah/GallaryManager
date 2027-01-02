@@ -3,6 +3,28 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.10.0 and Android 3.16.0 - 2027-01-02
+
+### Added
+
+- **Synced folders** in the Android app, under Transfer. Each phone or tablet keeps the folders
+  switched on for it: Previews and Develop are copied to it, and edits saved in Developed go to the server.
+  Previews can be on the tablet and not on the phone.
+- **Stars, colours and tags are the same on every device.** A rating reaches the server soon after it is
+  given, and the other devices when they next sync. Where two changed the same photo, the newer one wins.
+  The phone's own photos are matched to the library by name and the second they were taken.
+- **Synced devices** on the server's Activity page: what each device keeps, whether it is in sync, and
+  a switch for each folder.
+- **Get started offers the other folders**: Inbox, Raw, Previews, Video, Develop and Developed, beside the
+  library. Each can be changed or left out before it is saved.
+- **The Inbox has its own folder in Setup.** Until now it shared one with Lightroom's exports. Left blank,
+  that one folder still does both.
+
+### Changed
+
+- "Lightroom's export folder" is now called **Developed**, everywhere.
+- A rating also reaches the copy in the develop tree.
+
 ## 4.9.1 and Android 3.15.0 - 2027-01-02
 
 ### Changed

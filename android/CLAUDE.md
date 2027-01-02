@@ -12,7 +12,7 @@ anything looks.
 ## Build and test (from this folder)
 
 ```
-./gradlew assembleDebug testDebugUnitTest lintDebug   # 264 tests, lint 0 errors
+./gradlew assembleDebug testDebugUnitTest lintDebug   # 280 tests, lint 0 errors
 ./gradlew assembleDebug -Pemulator                    # adds x86_64, for an emulator
 PM_TEST_SERVER=http://host:port ./gradlew testDebugUnitTest   # adds ScreensTest and PicturesTest
 ```
@@ -30,8 +30,8 @@ the pictures after changing one. Run both before a release: CI does not.
 
 | | |
 |---|---|
-| `data/` | no Android screens: `Api`, `Link` (which address, and the password gate), `Tools` (forms and plans read off the server), `Glance` (what of a plan is said first and what waits under Details), `FtpServer`, `Backup` (scan, ledger, verified send), `Card` (what on a camera's card is new, and sending it), `Positions` (where the phone was, handing it over with photos or as it is written (`Sharing`), and what adding locations came to), `Loads` (a folder in the inbox for each shoot), `Missing` (what the camera did not get across, and what is only assumed missing), `Editors` (what the native editors ask) |
-| `phone/` | `PhoneLibrary` (the server in the app), `Hotspot` (the camera's own network, Wi-Fi Direct), `PhoneService` (receiving, the location track, steps as photos arrive), `Cards` (readers, drives and cameras on a cable: three ways to the same `CardFile`), `BackupWorker` (WorkManager), `Hours` (when it may run by itself), `Whereabouts` (writing positions down), `TrackService` (all the time, with a notification), `ShareWorker` (telling the server; `PlaceWorker` asks it again about photos without a location), `Storage` (paths, permissions), `TransferStore` (settings) |
+| `data/` | no Android screens: `Api`, `Link` (which address, and the password gate), `Tools` (forms and plans read off the server), `Glance` (what of a plan is said first and what waits under Details), `FtpServer`, `Backup` (scan, ledger, verified send), `Card` (what on a camera's card is new, and sending it), `Positions` (where the phone was, handing it over with photos or as it is written (`Sharing`), and what adding locations came to), `Loads` (a folder in the inbox for each shoot), `Missing` (what the camera did not get across, and what is only assumed missing), `Editors` (what the native editors ask), `Synced` (folders and marks kept the same as a server's) |
+| `phone/` | `PhoneLibrary` (the server in the app), `Hotspot` (the camera's own network, Wi-Fi Direct), `PhoneService` (receiving, the location track, steps as photos arrive), `Cards` (readers, drives and cameras on a cable: three ways to the same `CardFile`), `BackupWorker` (WorkManager), `Hours` (when it may run by itself), `Whereabouts` (writing positions down), `TrackService` (all the time, with a notification), `ShareWorker` (telling the server; `PlaceWorker` asks it again about photos without a location), `SyncWorker` (when and which folders are synced), `Storage` (paths, permissions), `TransferStore` (settings) |
 | `ToolsState`, `TransferState`, `FilesState`, `AppViewModel` | what the screens show and press |
 | `ui/` | the screens; `Theme.kt` colours and type, `Marks.kt` the pencil, `Art.kt` film and objects, `Icons.kt` the icon set, `Bits.kt` keys and shared pieces, `Ask.kt` the permission steps, `Shelf.kt` the rows every chosen folder is, `WholeScreen.kt` a page over all the others, `FolderTools.kt` the tools for a folder, `CheckList.kt` a tool's list, the wait and the result |
 | `src/main/python/pm_phone.py` | starts `app/` and `core/` on the phone; the Gradle task `stageServer` copies them in |
@@ -55,7 +55,7 @@ What Back does (`AppViewModel.back`, `toolBack`), one screen each time:
 | a tool's list | its form, still filled in |
 | a tool's form or result | where it was opened from (All tools, Settings, Camera, Card, or the folder open in Files or Folders) |
 | Runs, the full page | Tools (the page first walks its own history) |
-| Camera, Card or USB camera, Phone backup | Transfer |
+| Camera, Card or USB camera, Phone backup, Synced folders | Transfer |
 | Timeline, Photo map | the Transfer or Tools page that opened it, or Home |
 | the photos of a pin | Photo map |
 | Servers | the page it was opened from |

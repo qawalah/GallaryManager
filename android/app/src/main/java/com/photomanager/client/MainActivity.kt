@@ -92,6 +92,7 @@ import com.photomanager.client.ui.SearchScreen
 import com.photomanager.client.ui.ServersScreen
 import com.photomanager.client.ui.SettingsScreen
 import com.photomanager.client.ui.SignKey
+import com.photomanager.client.ui.SyncScreen
 import com.photomanager.client.ui.Thing
 import com.photomanager.client.ui.ToolsScreen
 import com.photomanager.client.ui.TransferScreen
@@ -260,6 +261,7 @@ private fun ColumnScope.Screen(model: AppViewModel, where: Where, none: Boolean,
         Where.CAMERA -> CameraScreen(model, page)
         Where.CARD -> CardScreen(model, page)
         Where.BACKUP -> BackupScreen(model, page)
+        Where.SYNC -> SyncScreen(model, page)
         Where.MAP -> com.photomanager.client.ui.MapScreen(model, all)
         Where.TIMELINE -> com.photomanager.client.ui.TimelineScreen(model, page)
         Where.SETTINGS -> SettingsScreen(model, page)

@@ -515,7 +515,7 @@ class DrawnAsAChain(Flows):
     def test_each_block_says_what_it_watches(self):
         got = {b["task"]: b for b in FT.diagram(F.read()[0])}
         self.assertEqual(got["ratings"]["watches"], "The previews tree")
-        self.assertEqual(got["filed"]["watches"], "Lightroom's export folder")
+        self.assertEqual(got["filed"]["watches"], "The Developed folder")
 
     def test_and_whether_that_tree_is_actually_set_up(self):
         """A step that cannot run because Setup is half filled in should say so

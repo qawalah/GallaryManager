@@ -37,7 +37,7 @@ from .paths import (companions, developed_beside, developed_name, developed_targ
                     skip_folder, tidy_empty_folders, under)
 from .photo import kind
 
-TREES = ("library", "raw", "previews", "video", "develop", "inbox")
+TREES = ("library", "raw", "previews", "video", "develop", "inbox", "arrivals")
 HIDDEN_START = (".", "@", "#")
 
 
@@ -77,7 +77,10 @@ def _saved_trees() -> list:
 def roots() -> list:
     """The trees from Setup, for the Go to menu in the file manager."""
     names = {"library": "Library", "raw": "RAWs", "previews": "Previews",
-             "video": "Video", "develop": "Develop", "inbox": "Inbox"}
+             "video": "Video", "develop": "Develop", "inbox": "Developed",
+             "arrivals": "Inbox"}
+    if not str(S.load()["arrivals"] or "").strip():
+        names["inbox"] = "Inbox"             # one folder is both
     return [{"key": k, "name": names.get(k, k), "path": p, "there": os.path.isdir(p)}
             for k, p in _saved_trees()]
 

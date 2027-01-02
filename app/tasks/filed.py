@@ -162,7 +162,7 @@ def plan(opts, progress=None) -> Plan:
                     source=path, target="", size=0,
                     detail=f"already filed, in {os.path.dirname(target)} - this "
                            f"copy came back with the sync and is being taken out "
-                           f"of the export folder",
+                           f"of the Developed folder",
                     data={"from": path, "to": "", "drop": True}))
             else:
                 p.skipped.append((path,
@@ -253,7 +253,7 @@ def plan(opts, progress=None) -> Plan:
             f"{again} export(s) are already filed and arrived again - the export "
             f"folder is a one-way sync, so the tablet keeps its copy and can push "
             f"it back. They are "
-            + ("being taken out of the export folder rather than filed a second "
+            + ("being taken out of the Developed folder rather than filed a second "
                "time." if tidy else "left where they are.")
             + " Without this they would land beside the first as 'photo (1).jpg', "
               "over and over.")
@@ -365,7 +365,7 @@ register(Task(
     tab="File developed",
     order=56,
     options=[
-        Folder("inbox", "Lightroom's export folder", default="", setting="inbox",
+        Folder("inbox", "Developed", default="", setting="inbox",
                help="The folder Lightroom on the tablet exports into, synced "
                     "back to the NAS. Keep it outside the library, or every "
                     "export is read as an original photo. From Setup by "
@@ -398,16 +398,16 @@ register(Task(
         Flag("tidy_resync", "Clear re-synced copies",
              default=True, advanced=True, group="Advanced",
              setting="filed_tidy_resync",
-             help="Removes an export from the export folder when the same "
+             help="Removes an export from the Developed folder when the same "
                   "file was already filed, because the tablet can sync its "
-                  "copy back again. Only the export folder is touched, never "
+                  "copy back again. Only the Developed folder is touched, never "
                   "the library. Off, such copies are listed and left, and "
-                  "the export folder slowly fills. On by default. From Setup "
+                  "the Developed folder slowly fills. On by default. From Setup "
                   "by default."),
         Flag("keep_exports", "Keep the export", default=False,
              advanced=True, group="Advanced", setting="filed_keep",
              help="Copies each export into the library instead of moving it. "
-                  "Off by default: the export is moved and the export folder "
+                  "Off by default: the export is moved and the Developed folder "
                   "empties for the next round. From Setup by default."),
     ],
     plan=plan,

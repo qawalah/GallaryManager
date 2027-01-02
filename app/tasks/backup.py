@@ -54,6 +54,7 @@ KEPT = [
     ("places.tsv", "the imported place names"),
     ("recent.json", "folders you used recently"),
     ("quicktags.json", "tags used recently in the viewer"),
+    ("devices.json", "phones and tablets that sync, and what each keeps"),
     ("wording.json", "the texts changed in Wording"),
     ("hijri-starts.tsv", "Hijri month starts typed by hand"),
     ("desktop.json", "how the window opens on a PC"),

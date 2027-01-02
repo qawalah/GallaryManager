@@ -47,7 +47,7 @@ RESERVED = ({"CON", "PRN", "AUX", "NUL"} | {f"COM{n}" for n in range(1, 10)}
             | {f"LPT{n}" for n in range(1, 10)})
 BAD = '\\/:*?"<>|'
 HIDDEN_START = (".", "@", "#")
-TREES = ("library", "raw", "previews", "video", "develop", "inbox")
+TREES = ("library", "raw", "previews", "video", "develop", "inbox", "arrivals")
 
 
 class Refused(Exception):

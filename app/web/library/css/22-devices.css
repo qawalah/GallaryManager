@@ -1,0 +1,15 @@
+
+/* DEVICES, on Activity: one entry a device, one ruled row a folder. */
+.dvrow{display:flex;align-items:center;justify-content:space-between;gap:16px;
+  border-top:1px solid var(--line);padding:10px 0}
+.dvrow .note .ic{width:12px;height:12px;vertical-align:-1px}
+.dvrow > div{min-width:0;overflow-wrap:anywhere}
+.dvice .gohead{margin-bottom:10px}
+.dvroom{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px;font-size:13px;color:var(--dim)}
+.dvwhere{border-top:1px solid var(--line);padding:12px 0}
+.dvwhere summary{cursor:pointer;font-weight:600}
+.startfolder{border-top:1px solid var(--line);padding:10px 0}
+.startfolder .note{margin:0 0 6px}
+.startpick{display:flex;gap:8px;align-items:center}
+.startpick input{flex:1;min-width:0;max-width:none}
+.startpick button{flex:none;margin:0}

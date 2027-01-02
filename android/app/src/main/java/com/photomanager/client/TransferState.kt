@@ -24,7 +24,9 @@ import com.photomanager.client.phone.Cards
 import com.photomanager.client.phone.Locate
 import com.photomanager.client.phone.PhoneLibrary
 import com.photomanager.client.phone.PhoneService
+import com.photomanager.client.phone.Share
 import com.photomanager.client.phone.ShareWorker
+import com.photomanager.client.phone.SyncWorker
 import com.photomanager.client.phone.Storage
 import com.photomanager.client.phone.TransferSettings
 import com.photomanager.client.phone.TransferStore
@@ -95,7 +97,61 @@ class TransferState(
     fun change(how: (TransferSettings) -> TransferSettings) = scope.launch {
         store.change { how(it).counting() }
         BackupWorker.schedule(context, store.now()); Whereabouts.schedule(context, store.now()); ShareWorker.schedule(context, store.now())
+        SyncWorker.schedule(context, store.now())
         recount()
+    }
+
+    // ---------------------------------------------------------------- synced folders
+
+    val syncing get() = SyncWorker.now
+    val synced get() = SyncWorker.seen
+    private val _copies = MutableStateFlow<Map<Share, Int>>(emptyMap())
+    /** How many copies of each folder are on this phone. */
+    val copies: StateFlow<Map<Share, Int>> = _copies.asStateFlow()
+
+    fun countCopies() = scope.launch {
+        val set = store.now()
+        _copies.value = withContext(Dispatchers.IO) { Share.entries.filter { it.folder }.associateWith { SyncWorker.here(context, set, it) } }
+    }
+
+    fun lookAtSync() = scope.launch { if (store.now().server.isNotBlank()) SyncWorker.look(context); countCopies() }
+
+    fun sync(on: Boolean) = scope.launch {
+        if (!on) SyncWorker.leave(context)
+        store.change { it.copy(sync = on, device = it.device.ifBlank { java.util.UUID.randomUUID().toString() }) }
+        SyncWorker.schedule(context, store.now())
+        if (on) { SyncWorker.look(context); syncAgain() } else SyncWorker.stop()
+    }
+
+    fun keep(what: Share, yes: Boolean) = wanting(mapOf(what.key to yes), null)
+    fun previewRoom(gb: Int) = wanting(emptyMap(), gb)
+
+    private fun wanting(wants: Map<String, Boolean>, room: Int?) = scope.launch {
+        val no = SyncWorker.want(context, wants, room)
+        if (no.isNotBlank()) say(no) else syncAgain()
+    }
+
+    fun syncNow() = SyncWorker.now(context)
+    /** After another choice: at once, but not over mobile data without being asked. */
+    private suspend fun syncAgain() = if (metered()) SyncWorker.soon(context, store.now(), seconds = 0) else SyncWorker.now(context)
+    fun stopSync() = SyncWorker.stop()
+
+    fun syncInto(what: Share, folder: String) = scope.launch {
+        val set = store.now()
+        val other = Share.entries.firstOrNull { it.folder && it != what && SyncWorker.folder(set, it).let { f ->
+            f.startsWith(File(folder)) || File(folder).startsWith(f) } }
+        if (other != null) { say("That folder is used for ${other.words}. Choose another."); return@launch }
+        // The camera's own photos are no copies of the server's, and a whole storage is no folder to send.
+        if (Storage.roots(context).any { it == File(folder) || File(it, "DCIM") == File(folder) } ||
+            listOf(Storage.camera, Storage.inbox).any { it.startsWith(File(folder)) || File(folder).startsWith(it) }) {
+            say("The camera's photos are in there. Choose a folder of its own."); return@launch }
+        store.change { it.copy(syncFolders = it.syncFolders + (what.key to folder)) }
+        countCopies(); syncAgain()
+    }
+
+    fun dropCopies(what: Share) = scope.launch {
+        val n = SyncWorker.drop(context, what)
+        say(if (n == 1) "1 copy removed from this phone." else "$n copies removed from this phone."); countCopies()
     }
 
     // ---------------------------------------------------------------- where the phone was
@@ -180,6 +236,8 @@ class TransferState(
         store.change { it.counting() }
         BackupWorker.schedule(context, store.now()); Whereabouts.schedule(context, store.now())
         ShareWorker.schedule(context, store.now()); ShareWorker.now(context, store.now())
+        SyncWorker.schedule(context, store.now()); SyncWorker.soon(context, store.now(), seconds = 3)
+        Api.marked = { scope.launch { SyncWorker.soon(context, store.now()) } }
         recount()
     }
 
@@ -435,6 +493,14 @@ class TransferState(
                 b.listFiles().orEmpty().filter { it.name != ".nomedia" }.forEach { it.deleteRecursively() } }
         }
         say("The bin is empty."); recount()
+    }
+
+    /** A new folder on the phone, and its path. */
+    suspend fun makePhoneFolder(where: String, name: String): String = withContext(Dispatchers.IO) {
+        val to = File(where, safe(name).ifBlank { throw ApiError("Give the folder a name.") })
+        if (to.exists()) throw ApiError("There is a folder of that name already.")
+        if (!to.mkdir()) throw ApiError("It could not be made here.")
+        to.path
     }
 
     /** A folder on the phone, picked from the phone's own list of them. */

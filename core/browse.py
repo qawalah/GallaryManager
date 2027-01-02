@@ -1059,7 +1059,7 @@ def waiting() -> dict:
     from . import walk
     from .photo import is_picture, kind
     saved = S.load()
-    inbox = str(saved["inbox"] or "").strip()
+    inbox = S.arrivals(saved)
     library = str(saved["library"] or "").strip()
     if not inbox or not library or not os.path.isdir(inbox):
         return {"folder": "", "name": "", "photos": 0, "library": library}

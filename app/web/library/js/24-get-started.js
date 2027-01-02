@@ -65,6 +65,33 @@ function startLibrary(){
       ${sampleButton()}</div>${sampleLine()}`;
 }
 
+/* The folders beside the library: filled in with a name each, so that the
+   inbox, the previews and the way through Lightroom work from the first day.
+   An emptied box is a folder this person does not use. */
+function startFolders(){
+  const all = START.beside, left = all.filter(f => !f.chosen).length;
+  return `<div class="note">${esc(all.some(f => f.path) ? S.startFolders : S.startFoldersNone)}</div>
+    <form class="startform startfolders" onsubmit="event.preventDefault(); startKeepFolders()">
+      ${all.map((f, i) => `<div class="startfolder"><label for="startf-${f.key}">${esc(f.name)}</label>
+        <div class="note">${esc(f.what)}</div>
+        <div class="startpick"><input type="text" id="startf-${f.key}" value="${esc(f.path)}">
+        <button type="button" class="ghost" aria-label="${esc(say("startPick", {name: f.name}))}"
+          onclick="startPickFolder(${i})">${icon("folder")}</button></div></div>`).join("")}
+      <div class="act"><button type="submit"${left ? "" : ` class="ghost"`}>${
+        esc(left ? S.startUseFolders : S.startSaveFolders)}</button></div></form>`;
+}
+
+function startPickFolder(i){
+  const f = START.beside[i], box = document.getElementById("startf-" + f.key);
+  browseTo(at => { box.value = at; }, f.chosen ? f.path : START.browse);
+}
+
+function startKeepFolders(){
+  const folders = {};
+  for (const f of START.beside) folders[f.key] = document.getElementById("startf-" + f.key).value.trim();
+  return startSave("folders", {beside: folders});
+}
+
 function startPassword(){
   const p = START.password;
   if (p.fixed) return `<div class="note">${esc(S.startFixed)}</div>`;
@@ -100,6 +127,8 @@ function paintStart(){
       <div class="sub">${esc(ready ? S.startReady : S.startOnly)}</div></div></div>
     <div class="start">
       ${startStep("library", "Your photos", "Required", ready, startLibrary())}
+      ${ready && s.may_choose ? startStep("folders", S.startFoldersName, "Recommended",
+        s.beside.every(f => f.chosen), startFolders()) : ""}
       ${startStep("password", "Password", "Recommended", s.password.on, startPassword())}
       ${startStep("phone", "Your phone", "Optional", false, startPhone())}
       <section class="startstep"><h3>Later <span class="need">Optional</span></h3>
@@ -136,7 +165,7 @@ async function startSave(key, body){
     paintStart();
     for (const id in typed){ const i = document.getElementById(id); if (i) i.value = typed[id]; }
   }
-  if (key === "library"){
+  if (key === "library" || key === "folders"){
     /* The rest of the page learns the library the way it learns any Setup
        change, and the rail starts counting. */
     await refreshTasks();

@@ -62,7 +62,8 @@ def _roots(opts) -> list:
     """The trees to clean, without repeats and without one inside another."""
     from core.paths import without_nested
     picked = []
-    for key in ("folder", "raw", "previews", "develop", "video", "inbox"):
+    for key in ("folder", "raw", "previews", "develop", "video", "inbox",
+                "arrivals"):
         for one in str(opts.get(key) or "").splitlines():
             one = one.strip()
             if one and os.path.isdir(one) and one not in picked:
@@ -507,10 +508,15 @@ register(Task(
                advanced=True,
                help="The top of the video tree, so its piles are cleaned "
                     "too. Blank leaves it alone."),
-        Folder("inbox", "Inbox", tree=True, default="",
-               must_exist=False, setting="inbox", group="Other trees",
+        Folder("arrivals", "Inbox", tree=True, default="",
+               must_exist=False, setting="arrivals", group="Other trees",
                advanced=True,
                help="The Inbox, so the piles made while culling in it are "
+                    "cleaned too. Blank leaves it alone."),
+        Folder("inbox", "Developed", tree=True, default="",
+               must_exist=False, setting="inbox", group="Other trees",
+               advanced=True,
+               help="The folder Lightroom exports into, so its piles are "
                     "cleaned too. Blank leaves it alone."),
     ],
     plan=plan,

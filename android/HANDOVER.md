@@ -60,9 +60,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `450` |
-| `versionName` | `3.15.0` |
-| APK name | `PhotoManager-3.15.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.15.0.apk` |
+| `versionCode` | `460` |
+| `versionName` | `3.16.0` |
+| APK name | `PhotoManager-3.16.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.16.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -72,7 +72,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **225 unit tests, 0 failures; lint 0 errors**.
+  **280 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -100,7 +100,8 @@ NAS) and is **not** in this repo.
 - `SharedPreferences` `app` (`data/AppPrefs.kt`): look, opening page, photo size, what
   Home shows and in what order, which of its sections are open. Apart from the DataStore because it is read before the
   first frame.
-- In shared storage: `DCIM/Inbox` (from the camera) and `#recycle` (photos
+- `filesDir/synced.json`: what each synced folder held, here and on the server, when the two last agreed, and the marks then.
+- In shared storage: `Pictures/Gallery Manager/` (synced folders, each movable), `DCIM/Inbox` (from the camera) and `#recycle` (photos
   deleted on the phone; emptied from the Transfer page).
 - Thumbnails are cached by Coil (memory + disk, app cache dir).
 - **Network**: the Photo Manager server over HTTP(S), usually port **8842**
@@ -124,7 +125,7 @@ NAS) and is **not** in this repo.
 
 ## The server contract
 
-Against server **4.9.1**, contract `api: 1` (3.7.0 and later still work, without sending photos to them; 4.1.0 takes
+Against server **4.10.0**, contract `api: 1` (3.7.0 and later still work, without sending photos to them; 4.1.0 takes
 photos but cannot say what it still has, so nothing is removed from the phone). Endpoints used: `/api/client`
 (open, the probe), `/api/dashboard`, `/api/timeline`, `/api/places`, `/api/albums`,
 `/api/inside`, `/api/choices`, `/api/item`, `/api/photo` (GET and POST:
@@ -140,6 +141,14 @@ that grows a field does not break the app. Since 4.6.0 an option in `/api/tasks`
 `common` (a range and its usual values); without them its boxes are drawn one by one. Since 4.9.0 `/api/timeline` and
 `/api/inside` take `raws=1`, which lists the RAWs of a separate RAW folder after their photos (`core/browse.with_raws`);
 a server before it ignores the word. Ask `can`, never parse `release`.
+
+Since 4.10.0 (`sync` in `can`; `data/Synced.kt`, `phone/SyncWorker.kt`): `/api/sync`. GET answers `folders`
+(`key` of `arrivals`, `previews`, `develop`, `developed`, with `path`, `way`, `there`) and `devices` (`id`, `name`, `seen`,
+`wants`, `has`, `state`, `room`, `said`). POST takes `do`: `hello` (`id`, `name`, `has`, `said`) answers this `device`;
+`want` (`wants`, `room` in GB) and `forget` change the list; `list` (`tree`) answers `files` as `[rel, size, mtime, ctime]` in
+milliseconds with a `digest` handed back in `has`, or 409 when the folder is not there; `marks` (`tree` and places, or no tree
+and whole paths) and `match` (`shots` of `[name, second]`) read stars, colours and tags; `mark` writes them. `shots` is asked
+only of the library on the phone. In `/api/client` the tree `inbox` stays the Inbox, and `developed` is the exports folder.
 
 Since 4.8.0 (`sending` and `going` in `can`; `data/Going.kt`): every request carries the phone's name in
 `X-PM-Device` (percent-encoded), and uploads a `batch`. `/api/sending` with `{batch, into, what, done, total, bytes,

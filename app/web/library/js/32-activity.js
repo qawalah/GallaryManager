@@ -101,8 +101,10 @@ function drawActivity(){
     <div id="activity">
       <section id="godisk"></section>
       <section><h3>${esc(S.goNow)}</h3><div id="golive"></div></section>
+      <section id="godevices"></section>
       <section id="gosent" hidden><h3>${esc(S.goDone)}</h3><div></div></section>
       <section><h3>${esc(S.goHost)}</h3><dl class="gofacts" id="gohost"></dl></section></div>`;
+  drawDevices();
   drawActivityParts();
   pollJobs();
 }
@@ -140,6 +142,7 @@ function goLine(title, glyph, from, d, pace, go){
 }
 
 function drawActivityParts(){
+  keepDevices();
   goPut(document.getElementById("godisk"), goDisk(GOING.disk || {}, GOING.room || {}));
   const runs = (GOING.running || []).map(j => goLine(j.title, j.icon,
     j.by === "automation" ? S.goByFlow : j.device ? say("goFrom", {device: j.device}) : "",
