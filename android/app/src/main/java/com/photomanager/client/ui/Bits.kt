@@ -297,11 +297,12 @@ fun FolderDrawing(modifier: Modifier = Modifier) = Box(modifier.clip(FolderShape
 
 /** A folder: one shape, filled with its own photo, or plain grey when there is no picture to show. */
 @Composable
-fun FolderWith(model: AppViewModel, cover: String, modifier: Modifier = Modifier) {
-    Box(modifier.size(width = 64.dp, height = 50.dp).clip(FolderShape).background(MaterialTheme.colorScheme.outlineVariant)) {
-        if (cover.isNotBlank()) Thumb(model, cover, "s", Modifier.fillMaxSize())
-    }
-}
+fun FolderWith(model: AppViewModel, cover: String, modifier: Modifier = Modifier) =
+    FolderAround(modifier) { if (cover.isNotBlank()) Thumb(model, cover, "s", Modifier.fillMaxSize()) }
+
+@Composable
+internal fun FolderAround(modifier: Modifier = Modifier, photo: @Composable () -> Unit) =
+    Box(modifier.size(width = 64.dp, height = 50.dp).clip(FolderShape).background(MaterialTheme.colorScheme.outlineVariant)) { photo() }
 
 /** Nothing here, said with what would be, and what to do about it. */
 @Composable

@@ -35,7 +35,7 @@ from app.registry import FilePath, Choice, Flag, Folder, Number, Option, Plan, R
 from core import perms
 from core import walk
 from core.exifwrite import set_datetime
-from core.pairs import build_index, find_partner
+from core.pairs import build_index, find_partner, names_of
 from core.paths import BEFORE_RETIME, ensure_folder, safe_target, under
 from core.photo import is_picture, is_video, kind, read_capture
 from core.replace import copy_kept
@@ -269,6 +269,7 @@ def plan(opts) -> Plan:
     # ------------------------------------------------------------- the RAWs
     raw_root = (opts.get("raw") or "").strip()
     raw_index = None
+    names = names_of(f for f, _c in pictures)
     if raw_root:
         if not os.path.isdir(raw_root):
             p.blocked = f"There is no RAW tree at {raw_root!r}"
@@ -276,7 +277,7 @@ def plan(opts) -> Plan:
         raw_walk = walk.walk(raw_root)
         for path, why in raw_walk.errors:
             p.errors.append(f"could not read {path}: {why}")
-        raw_index = build_index(raw_walk.files, want=("raw",))
+        raw_index = build_index(raw_walk.files, want=("raw",), names=names)
 
     # The previews carry the same clock, and it is how their stars find the way
     # back to the photo they were made from.
@@ -286,7 +287,7 @@ def plan(opts) -> Plan:
         pv_walk = walk.walk(pv_root)
         for path, why in pv_walk.errors:
             p.errors.append(f"could not read {path}: {why}")
-        pv_index = build_index(pv_walk.files, want=("jpeg", "image"))
+        pv_index = build_index(pv_walk.files, want=("jpeg", "image"), names=names)
 
     raws, pvs, listed = 0, 0, {os.path.realpath(f) for f, _c in pictures}
 

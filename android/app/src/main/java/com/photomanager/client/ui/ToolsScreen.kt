@@ -23,7 +23,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,10 +50,8 @@ import com.photomanager.client.Step
 import com.photomanager.client.ToolRun
 import com.photomanager.client.Where
 import com.photomanager.client.data.Family
-import com.photomanager.client.data.PlanView
 import com.photomanager.client.data.Tool
 import com.photomanager.client.data.ToolOption
-import com.photomanager.client.data.ToolResult
 
 /** Everything the library showing can do, under the headings its own page uses. What it keeps is under Settings. */
 @Composable
@@ -184,22 +181,21 @@ private fun ToolRunScreen(model: AppViewModel, r: ToolRun, modifier: Modifier) {
         if (r.error.isNotBlank()) Trouble(r.error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         when (r.step) {
             Step.SET_UP -> if (editor) Editor(model, r, Modifier.weight(1f)) else Form(model, r, Modifier.weight(1f))
-            Step.LOOKING, Step.APPLYING -> Column(Modifier.padding(16.dp),
-                                                  verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (r.step == Step.LOOKING) "Making the list. Nothing is changed yet."
-                     else r.plan?.headline.orEmpty(), style = MaterialTheme.typography.titleMedium)
-                if (r.total > 0) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text("%,d".format(r.done), style = MaterialTheme.typography.displayLarge)
-                        Line("of ${"%,d".format(r.total)}", Modifier.padding(start = 10.dp, bottom = 10.dp))
-                    }
-                    FilmProgress(progress = { r.done / r.total.toFloat() }, modifier = Modifier.fillMaxWidth())
-                } else FilmProgress(Modifier.fillMaxWidth())
-                Line(r.now)
-                SideKey(onClick = { state.stop() }) { Text("Stop") }
+            Step.LOOKING, Step.APPLYING -> Working(r, Modifier.weight(1f)) { state.stop() }
+            Step.CHECK -> r.plan?.let { p ->
+                CheckList(r, p, Modifier.weight(1f), photo = { path, m -> Thumb(model, path, "s", m) },
+                    onApply = { state.apply() }, onFullPage = { model.fullPage(r.tool.name) },
+                    onAct = { a -> state.open(a.task, mapOf(a.option to a.value), look = true, from = r.from) },
+                    // Nothing known about where the phone was is no dead end: it can start now, or be told.
+                    instead = if (r.local && r.tool.name == "geotag" && (p.blocked.isNotBlank() || p.rows.isEmpty())) {{
+                        SideKey(onClick = { state.open("pin", mapOf("folder" to r.values["folder"].orEmpty()), from = r.from) }) { Text("Put them all in one place") }
+                        SideKey(onClick = { model.go(Where.TIMELINE) }) { Text("See where this phone was") }
+                    }} else null)
             }
-            Step.CHECK -> r.plan?.let { PlanList(model, r, it, Modifier.weight(1f)) }
-            Step.DONE -> r.result?.let { Outcome(model, r, it, Modifier.weight(1f)) }
+            Step.DONE -> r.result?.let { res ->
+                Outcome(r, res, Modifier.weight(1f), onSee = { model.seeFolder(res.photosIn) }, onDone = { model.toolBack() },
+                    onPutBack = { state.open("undo", mapOf("no" to res.undo), look = true, from = r.from) })
+            }
         }
     }
 }
@@ -349,98 +345,4 @@ private fun Places(model: AppViewModel, o: ToolOption, value: String, on: Boolea
         set(if (!o.several) got else (if (instead == null) chosen + got else chosen.map { if (it == instead) got else it })
             .distinct().joinToString("\n"))
     }
-}
-
-// ================================================================== check the list
-
-private const val PAGE = 200
-
-@Composable
-private fun PlanList(model: AppViewModel, r: ToolRun, p: PlanView, modifier: Modifier) {
-    var many by remember(r.id) { mutableStateOf(PAGE) }
-    val nothing = p.rows.isEmpty()
-    LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (p.blocked.isNotBlank()) Trouble(p.blocked)
-                // Nothing known about where the phone was is no dead end: it can start now, or be told.
-                if (r.local && r.tool.name == "geotag" && (p.blocked.isNotBlank() || nothing)) {
-                    SideKey(onClick = { model.tools.open("pin", mapOf("folder" to r.values["folder"].orEmpty()), from = r.from) }) { Text("Put them all in one place") }
-                    SideKey(onClick = { model.go(Where.TIMELINE) }) { Text("See where this phone was") }
-                }
-                else if (p.writes) {
-                    Text(if (nothing) "Nothing to do." else p.headline, style = MaterialTheme.typography.headlineSmall)
-                    if (!nothing) {
-                        if (p.from.isNotBlank()) Line("From ${p.from}")
-                        p.into.forEach { (what, where) -> Line(listOf(what, where).filter { it.isNotBlank() }.joinToString(": ")) }
-                        if (p.risk.isNotBlank()) Text(p.risk, style = MaterialTheme.typography.bodyMedium)
-                        if (p.undo.isNotBlank()) Line(p.undo)
-                    }
-                }
-                p.stats.forEach { (what, n) -> Stat(what, n) }
-                p.notes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                p.errors.forEach { Trouble(it) }
-                if (p.moreOnPage) WordKey(onClick = { model.fullPage(r.tool.name) }) {
-                    Text(if (r.local) "See the rest on the full page" else "See the rest on the full page of ${r.on}")
-                }
-            }
-        }
-        items(p.rows.take(many)) { row ->
-            Column(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Which photo it is, seen: DSC_4711 says nothing on a phone.
-                    if (com.photomanager.client.data.Backup.isShot(com.photomanager.client.data.Words.leafOf(row.source))) {
-                        Thumb(model, row.source, "s", Modifier.size(56.dp).clip(MaterialTheme.shapes.small)); Gap(12.dp)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(row.name, style = MaterialTheme.typography.titleSmall)
-                        if (row.detail.isNotBlank()) Line(row.detail)
-                    }
-                }
-                row.act?.let { a ->
-                    WordKey(onClick = { model.tools.open(a.task, mapOf(a.option to a.value), look = true, from = r.from) }) { Text(a.label) }
-                }
-                HorizontalDivider()
-            }
-        }
-        if (p.rows.size > many) item {
-            WordKey(onClick = { many += PAGE }) { Text("Show more of the ${"%,d".format(p.rows.size)}") }
-        }
-        if (p.skipped.isNotEmpty()) {
-            item { Text("Left alone", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 14.dp)) }
-            items(p.skipped.take(PAGE)) { (what, why) -> Text(what); Line(why) }
-            if (p.skipped.size > PAGE) item { Line("and ${"%,d".format(p.skipped.size - PAGE)} more") }
-        }
-    }
-    // Only what writes has something to apply. A report is already the answer.
-    if (p.writes && !nothing && p.blocked.isBlank())
-        Surface(Modifier.topRule(MaterialTheme.colorScheme.outlineVariant), color = MaterialTheme.colorScheme.surface) {
-            MainKey(onClick = { model.tools.apply() }, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text(p.button) }
-        }
-}
-
-// ================================================================== what happened
-
-@Composable
-private fun Outcome(model: AppViewModel, r: ToolRun, res: ToolResult, modifier: Modifier) {
-    LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item {
-            // A run that went well gets the pencil's tick; one that did not says so without it.
-            if (!res.cancelled && res.failed == 0)
-                PencilMark(Mark.TICK, Modifier.padding(bottom = 10.dp).size(56.dp), width = 6.dp, millis = 420)
-            Text(when {
-                res.cancelled -> "Stopped after ${"%,d".format(res.done)}."
-                r.tool.settings -> "Saved."
-                else -> "${"%,d".format(res.done)} done" + if (res.failed > 0) ", ${"%,d".format(res.failed)} failed." else "."
-            }, style = MaterialTheme.typography.headlineMedium)
-        }
-        items(res.stats) { (what, n) -> Stat(what, n) }
-        items(res.details.take(500)) { Text(it, style = MaterialTheme.typography.bodySmall) }
-    }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (res.photosIn.isNotBlank()) SideKey(onClick = { model.seeFolder(res.photosIn) }) { Text("See the photos") }
-        if (res.undo.isNotBlank()) SideKey(onClick = {
-            model.tools.open("undo", mapOf("no" to res.undo), look = true, from = r.from) }) { Text("Put it back") }
-    }
-    MainKey(onClick = { model.toolBack() }, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("Done") }
 }

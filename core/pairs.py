@@ -32,6 +32,11 @@ from .photo import Capture, kind, read_capture
 SAME_SHOT_SECONDS = 2
 
 
+def names_of(paths) -> set:
+    """The base names in a list of files, for `build_index(names=...)`."""
+    return {base_name(p) for p in paths}
+
+
 def base_name(path: str) -> str:
     """`P1130088.RW2` -> `p1130088`. Case-folded, because Windows does not care."""
     return os.path.splitext(os.path.basename(path))[0].lower()

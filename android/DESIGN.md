@@ -21,6 +21,7 @@ two share the typeface and the five colours of the groups of tools.
 | `ui/Art.kt` | film (`Rebate`, `FilmProgress`), the iris, the objects (`Thing`) |
 | `ui/Icons.kt` | `Ico`, the one icon set (24 grid, 1.8 stroke) |
 | `ui/Bits.kt` | keys, `Pick`, `PicTile`, `Slide`, `FolderWith`, `Empty`, `Trouble` |
+| `ui/CheckList.kt`, `data/Glance.kt` | a tool's list, the wait for it and what came of it; what of a plan is said first |
 | `ui/Shelf.kt` | `Shelf`, `PlaceRow`, `NoPlace`, `ShelfKey`: a chosen folder or file |
 | `ui/WholeScreen.kt` | `WholeScreen`: a page over all the others, clear of the system's bars |
 | `res/font/archivo.ttf` | Archivo, variable in weight and width (SIL OFL, `assets/licenses/Archivo-OFL.txt`, in the APK too) |
@@ -50,6 +51,16 @@ two share the typeface and the five colours of the groups of tools.
   with its middle left out, a cross at the end. Pressing it changes it, and "Add a folder" is the last row. An empty
   shelf has the same shape and says so. A bare path on the panel read as text that had come loose (owner, 2027-01-02).
 - **A page over the others is a `WholeScreen`**, never a `Dialog` told to be as wide as the screen.
+- **A tool's list answers before it lists** (owner, 2027-01-02: "looks very bad and not easy to read"). From the top:
+  what will happen and to how many, what the number is made of, whether it can be had back, what asks for attention;
+  then the folders, each with a photo out of it and its count; then where from and where to, what is left alone by its
+  reason, and Details. Noughts, notes that explain and folders nothing goes to are under Details, and nothing is only
+  there without the row saying how much it holds. A report is the other way round: its figures come first, noughts too.
+- **A path is said once**, by its last folder in ink with what it is to this run before it ("From **Inbox**"), the way
+  there small beneath. Pressed, it is whole.
+- **What opens is a white row with an arrow** (`Opens`), and what is inside lies on the table under it, set in by 12 dp.
+- **The key of every step is in the same bar at the bottom**, Stop too. A wait shows the count large, the file it is at
+  on one line that never grows, and how long it has been once that is ten seconds.
 - **Figures are large and light, titles heavy and a little wide**, what is read
   is plain. One face does all three. Sizes come from the theme's type scale.
 - **An object is drawn where it says something**: which box, which machine,

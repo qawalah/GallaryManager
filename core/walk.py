@@ -28,7 +28,8 @@ class Walk:
 
 
 def walk(root: str, skip_names: set[str] | None = None,
-         include_junk: bool = False, include_ours: bool = False) -> Walk:
+         include_junk: bool = False, include_ours: bool = False,
+         each=None) -> Walk:
     """Every file under `root`.
 
     The folders this app made - _Culled, _NoLocation, _Duplicates, _BeforeRetime - are skipped
@@ -40,6 +41,9 @@ def walk(root: str, skip_names: set[str] | None = None,
     by name (`core/exclude.py`). Every one actually met is recorded, with how
     many files were inside it, so the plan can say what it did not look at
     rather than simply reporting a smaller library.
+
+    `each` is told every folder as it is opened. Listing a large tree on a disk
+    that was asleep takes minutes, and it is where a run is stopped meanwhile.
     """
     out = Walk()
     skip = {s.lower() for s in (skip_names or set())}
@@ -68,6 +72,8 @@ def walk(root: str, skip_names: set[str] | None = None,
                     keep.append(d)
             dirs[:] = keep
         out.folders += 1
+        if each:
+            each(here)
         for n in names:
             if not include_junk and n.lower() in JUNK:
                 continue
