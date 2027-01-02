@@ -279,7 +279,7 @@ object Backup {
         return when { n <= 0 -> rel; n == 1 -> "SD card/$rel"; else -> "SD card $n/$rel" }
     }
 
-    private fun changed(f: File): Long = try {
+    internal fun changed(f: File): Long = try {
         (java.nio.file.Files.getAttribute(f.toPath(), "unix:ctime") as java.nio.file.attribute.FileTime).toMillis()
     } catch (e: Exception) { 0 }              // not every storage keeps one
 

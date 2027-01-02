@@ -92,7 +92,8 @@ fun SettingsScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 val away = known.count { !it.local }
                 Door("Servers", when (away) { 0 -> "None yet"; 1 -> "1 server"; else -> "$away servers" }) { model.go(Where.SERVERS) }
                 Door("Camera", "Port ${send.ftpPort}, " + if (send.locating == Locate.NEVER) "locations off" else "locations on") { model.go(Where.CAMERA) }
-                Door("Phone backup", if (send.auto) "Every hour" else "By hand", last = true) { model.go(Where.BACKUP) }
+                Door("Phone backup", if (send.auto) "Every hour" else "By hand") { model.go(Where.BACKUP) }
+                Door("Synced folders", if (send.sync) "On" else "Off", last = true) { model.go(Where.SYNC) }
             }
         }
         item {

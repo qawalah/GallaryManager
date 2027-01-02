@@ -176,6 +176,12 @@ class PicturesTest {
         until(20_000) { vm.transfer.settings.value.hours.on }
         ui.waitForIdle(); ui.onNodeWithText("Send now does not wait for these.").performScrollTo(); shot("18-backup-hours")
         vm.transfer.change { was }
+        vm.go(Where.SYNC); shot("18-sync-off")
+        ui.runOnUiThread { vm.transfer.sync(true) }; until(30_000) { vm.transfer.synced.value.me != null }
+        ui.runOnUiThread { vm.transfer.keep(com.photomanager.client.phone.Share.PREVIEWS, true) }
+        until(30_000) { vm.transfer.synced.value.me?.wants?.get("previews") == true }; shot("18-sync")
+        ui.onNodeWithText("Open Camera").performScrollTo(); shot("18-sync-end")
+        ui.runOnUiThread { vm.transfer.sync(false) }; until(30_000) { !vm.transfer.settings.value.sync }
         vm.go(Where.SERVERS); shot("19-servers")
         vm.go(Where.SETTINGS); until(20_000) { vm.tools.list.value.settings.isNotEmpty() }; shot("19-settings")
         ui.onNodeWithTag("settings").performScrollToIndex(4); shot("19-settings-datebar"); ui.onNodeWithTag("settings").performScrollToIndex(5); shot("19-settings-library")

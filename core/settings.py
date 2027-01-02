@@ -173,6 +173,10 @@ DEFAULTS = {
     # exports come back to
     "develop": "",
     "inbox": "",
+    # Where new photos wait: what a phone or a camera sends. Until 4.10.0 one
+    # setting was this and Lightroom's export folder both, so a blank one here
+    # still means that one (`arrivals()` below).
+    "arrivals": "",
     # On a PC with no ALLOWED_ROOTS the app reaches only the folders above and
     # these: a GeoNames download, an export folder, a phone's camera roll.
     # Newline-separated paths. Read by `app.server.fence`.
@@ -423,6 +427,18 @@ def _read(path: str) -> tuple:
     except (OSError, ValueError):
         pass                        # no file, or a damaged one: the defaults stand
     return values, existed
+
+
+def arrivals(saved=None) -> str:
+    """The Inbox: where new photos wait to be sorted, or ""."""
+    saved = load() if saved is None else saved
+    return str(saved["arrivals"] or "").strip() or str(saved["inbox"] or "").strip()
+
+
+def tree(key: str, saved=None) -> str:
+    """The folder a Setup key names, with the Inbox answered as above."""
+    saved = load() if saved is None else saved
+    return arrivals(saved) if key == "arrivals" else str(saved[key] or "").strip()
 
 
 # The settings that are trees of folders, rather than words or switches.

@@ -974,6 +974,12 @@ stays unfolded at a desk, because it is read through rather than filled in once.
 On a phone all but the trees start folded. In the Checklist a part never set up that
 nothing is waiting for is "Optional" rather than "Worth a look".
 
+**The other folders are offered, not asked for.** Once there is a library, the
+Inbox, the RAW, previews and video trees, Develop and Developed are filled in
+beside it, named after it (`start.beside`). Beside and not inside, because a
+folder inside the library is read as photos. Nothing is offered where nothing
+may be written. A box already set shows what is set.
+
 **The sample is one press** and a yes, in a new folder named on the button's own
 line (`start.sample_folder`). It is the Sample library tool that runs, so its
 History entry and its Remove are the usual ones.
@@ -1002,6 +1008,34 @@ app could give. Choose another folder and the destination goes back to blank.
 
 A phone app can tell a server that is not set up yet from an empty library:
 `GET /api/client`, once signed in, has no `library` entry in `trees`.
+
+## Devices that keep a folder
+
+A tablet needs the previews to rate them away from home, and the develop tree to
+edit it. Another program used to carry those, so the app could not say whether
+the tablet had them. Now the Android app copies them and the server remembers
+(`core/synced.py`, `devices.json`).
+
+**What a device takes is kept on the server**, one answer for both ends. So
+previews can go to the tablet and not to the phone, and the switch on Activity
+and the one on the device cannot disagree. A folder is off until asked for: it
+is gigabytes on somebody's phone.
+
+**In sync is compared, not assumed.** A device hands back the digest of the
+listing it finished, and the server makes the digest of the listing now. A
+folder that is gone or cannot be read whole is refused, never listed as empty,
+because the device takes what is not listed for removed.
+
+**Marks are merged against what both sides agreed on last.** With only two
+values, a star taken off looks like one never given. With the last agreed one, the
+side that changed wins; where both did, the newer write wins, and tags add up.
+The photo does not travel for it. A device removes only copies it made and
+nobody has written into since.
+
+**The Inbox is not where exports arrive.** One Setup key, `inbox`, was both. It
+stays Lightroom's folder, called Developed, and `arrivals` is the Inbox. Left
+blank it falls back to `inbox` (`settings.arrivals`), so an older install is as
+it was. `/api/client` still says `inbox` for the Inbox, which is what phones ask.
 
 ## Running it on the NAS
 

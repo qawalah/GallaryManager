@@ -37,7 +37,7 @@ WORDS = 128 * 1024                 # what stars, tags and a place can add
 MOST = 500                         # files in one question
 STRANGERS = 20                     # of one size and another name, looked into
 FRESH = 60.0
-TREES = ("library", "raw", "video", "inbox")
+TREES = ("library", "raw", "video", "inbox", "arrivals")
 _NOT_HERE = {"#recycle", "@recycle", "@eadir", "$recycle.bin",
              "system volume information"}
 _NUMBER = re.compile(r"\d{3,}")

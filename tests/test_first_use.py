@@ -413,6 +413,45 @@ class OnThePage(unittest.TestCase):
             self.assertFalse(pg.is_visible("#o_bracket_gap"))
         self.page(work, phone=True)
 
+    def test_get_started_offers_the_other_folders_and_keeps_a_changed_one(self):
+        was = {k: settings.load()[k] for k in ("arrivals", "raw", "previews", "video",
+                                               "develop", "inbox")}
+        self.addCleanup(settings.save, was)
+        settings.save({k: "" for k in was})
+        other = os.path.join(self.dir, "Camera")
+
+        def work(pg):
+            pg.evaluate("() => goScreen('start')")
+            pg.wait_for_selector("#startf-previews", timeout=10000)
+            self.assertEqual(pg.input_value("#startf-previews"), self.lib + " Previews")
+            pg.fill("#startf-arrivals", other)
+            pg.fill("#startf-video", "")
+            pg.click("#start-folders button[type=submit]")
+            pg.wait_for_function("() => START.beside.filter(f => f.chosen).length === 5",
+                                 timeout=10000)
+            self.assertEqual(settings.load()["arrivals"], other)
+            self.assertEqual(settings.load()["video"], "")
+            self.assertTrue(os.path.isdir(self.lib + " Develop"))
+        self.page(work, phone=True)
+
+    def test_a_device_is_switched_from_activity(self):
+        from core import synced
+        self.addCleanup(synced.forget, "tab")
+        synced.hello("tab", "Tablet")
+        synced.hello("ph", "Phone")
+        self.addCleanup(synced.forget, "ph")
+
+        def work(pg):
+            pg.evaluate("() => goScreen('activity')")
+            pg.wait_for_selector("[aria-label='Previews on Tablet']", state="attached", timeout=10000)
+            pg.click("label.switch:has([aria-label='Previews on Tablet'])")
+            pg.wait_for_function("() => DEVICES.devices.find(d => d.id === 'tab').wants.previews",
+                                 timeout=10000)
+            self.assertTrue(synced.one("tab")["wants"]["previews"])
+            self.assertFalse(synced.one("ph")["wants"]["previews"])
+            self.assertTrue(pg.is_checked("[aria-label='Previews on Tablet']"))
+        self.page(work)
+
 
 @unittest.skipUnless(a_browser()[0] and demo.have_pillow(), "no browser or Pillow here")
 class TryingItOut(OnThePage):

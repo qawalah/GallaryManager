@@ -330,9 +330,9 @@ RECIPES = [
     {"key": "inbox", "name": "Sort new photos from the Inbox", "every": 15,
      "line": "When photos arrive in the Inbox, moves them into year and month "
              "folders in the library.",
-     "needs": ("library", "inbox"),
-     "steps": [{"task": "bydate", "do": "run", "watch": "inbox",
-                "opts": {"folder": "inbox", "into": "library"}}]},
+     "needs": ("library", "arrivals"),
+     "steps": [{"task": "bydate", "do": "run", "watch": "arrivals",
+                "opts": {"folder": "arrivals", "into": "library"}}]},
     {"key": "duplicates", "name": "Look for duplicates", "every": 1440,
      "line": "Once a day, if the library changed, says how many photos you "
              "have twice. It moves nothing.",
@@ -388,7 +388,8 @@ TREES = [
     ("raw", "The RAW tree"),
     ("video", "The video tree"),
     ("develop", "The develop tree"),
-    ("inbox", "Lightroom's export folder"),
+    ("inbox", "The Developed folder"),
+    ("arrivals", "The Inbox"),
 ]
 TREE_NAMES = dict(TREES)
 
@@ -446,7 +447,7 @@ def watched(task, step=None, saved=None) -> tuple:
     key = watched_key(task, step)
     if not key:
         return [], ""
-    path = str(saved[key] or "").strip()
+    path = S.tree(key, saved)
     return ([path] if path else []), TREE_NAMES.get(key, key)
 
 
@@ -550,7 +551,7 @@ def trouble(flow: Flow, saved=None, tasks=None) -> list:
             continue
         known.append((step, task))
 
-    where = {key: str(saved[key] or "").strip() for key, _label in TREES}
+    where = {key: S.tree(key, saved) for key, _label in TREES}
 
     for step, task in known:
         if getattr(task, "within", False):

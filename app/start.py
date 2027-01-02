@@ -28,9 +28,6 @@ SAMPLE = "Gallery Manager sample"
 
 # What can wait, what it is for, and the tool that sets it up.
 LATER = [
-    ("RAW tree", "Keeps RAW files apart from the photos you browse.", "setup"),
-    ("Previews tree", "Smaller JPEGs, made for rating on a tablet.", "setup"),
-    ("Video tree", "Keeps videos apart from photos.", "setup"),
     ("Google Timeline", "Lets Geotag work out where a photo was taken.",
      "import-timeline"),
     ("Place names", "Puts town names into folder names.", "import-places"),
@@ -82,6 +79,73 @@ def suggestions(roots: list, on_pc: bool, env=None) -> list:
     return out[:MOST]
 
 
+# The folders beside the library: the Setup key, the word added to the
+# library's own name, what it is for, and whether it is made at once. The trees
+# the tools fill are made by the first tool that writes there.
+BESIDE = [
+    ("arrivals", "Inbox", "New photos from a camera, a card or a phone wait here.", True),
+    ("raw", "Raw", "RAW files, apart from the photos you browse.", False),
+    ("previews", "Previews", "Smaller photos, for rating on a tablet.", False),
+    ("video", "Video", "Videos, apart from photos.", False),
+    ("develop", "Develop", "Copies of the best photos, waiting to be edited.", True),
+    ("inbox", "Developed", "Finished edits from Lightroom arrive here.", True),
+]
+
+
+def _may_hold(folder: str, roots: list) -> bool:
+    """Could folders be made in here? Inside what the app was given, and writable."""
+    from core.paths import under
+    inside = not roots or any(
+        os.path.realpath(folder) == os.path.realpath(r)
+        or under(os.path.realpath(folder), os.path.realpath(r)) for r in roots)
+    return inside and os.path.isdir(folder) and os.access(folder, os.W_OK)
+
+
+def beside(library: str, roots: list) -> list:
+    """Each folder a library is used with: the one chosen, or the one offered.
+
+    Offered beside the library, named after it, because one inside it would be
+    read as photos. Nowhere to put it is an empty offer, and the box stays
+    there to choose a folder by hand."""
+    saved = S.load()
+    library = str(library or "").strip().rstrip("/\\")
+    up = os.path.dirname(library)
+    may = bool(library and up and up != library) and _may_hold(up, roots)
+    out = []
+    for key, word, what, _make in BESIDE:
+        # An older install has one folder for both the Inbox and Lightroom's
+        # exports. Photos may be waiting in it, so it is shown as it is.
+        has = S.tree(key, saved)
+        offer = os.path.join(up, f"{os.path.basename(library)} {word}") if may else ""
+        out.append({"key": key, "name": word, "what": what, "path": has or offer,
+                    "chosen": bool(has)})
+    return out
+
+
+def _keep_beside(given, refuse=None) -> str:
+    """Save the folders as the person left them. A blank one is not used."""
+    from core.paths import ensure_folder
+    given = given if isinstance(given, dict) else {}
+    raw = {key: str(given.get(key) or "").strip() for key, *_rest in BESIDE if key in given}
+    if not raw:
+        return "Nothing to save."
+    if raw.get("arrivals") and raw.get("arrivals") == raw.get("inbox"):
+        raw["arrivals"] = ""             # one folder for both, as before 4.10.0
+    chosen = [os.path.normcase(os.path.abspath(p)) for p in raw.values() if p]
+    if len(chosen) != len(set(chosen)):
+        return "Two of these are the same folder. Give each its own."
+    said = _through("setup", raw, refuse)
+    if said:
+        return said
+    for key, _word, _what, make in BESIDE:
+        if make and raw.get(key):
+            try:
+                ensure_folder(raw[key])
+            except OSError as exc:
+                return f"{raw[key]} could not be made: {exc.strerror or exc}"
+    return ""
+
+
 def sample_folder(roots: list) -> str:
     """A new folder the sample library can be built in, or "" with nowhere.
 
@@ -124,6 +188,7 @@ def status(roots: list, port: int, public_port: int,
         # On a PC another device may not choose the folders until a password
         # is set. Said up front rather than after the press.
         "may_choose": bool(may_choose) or not on_pc,
+        "beside": beside(library, roots) if library else [],
         "sample": _sample(roots, library),
         "password": {"on": access.is_on(), "fixed": access.from_environment()},
         "phone": {
@@ -197,6 +262,8 @@ def save(body: dict, refuse=None) -> str:
         if not library:
             return "Choose a folder first."
         return _through("setup", {"library": library}, refuse)
+    if "folders" in body:
+        return _keep_beside(body.get("folders"), refuse)
     if "server_name" in body:
         # Straight to the settings: Setup reads a blank box as "leave it", and
         # here an emptied name means the machine's own name again.

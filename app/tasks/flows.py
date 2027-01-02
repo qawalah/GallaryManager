@@ -204,7 +204,7 @@ def catalogue() -> list:
             "parent": t.parent,
             "watches": key,
             "watches_label": F.TREE_NAMES.get(key, ""),
-            "watches_path": str(saved[key] or "") if key else "",
+            "watches_path": S.tree(key, saved) if key else "",
             "reads": list(t.reads), "copies_to": list(t.copies_to),
             "moves_to": list(t.moves_to),
             "options": [o.describe() for o in t.options],
@@ -223,10 +223,10 @@ def recipes() -> list:
             "key": r["key"], "name": r["name"], "line": r["line"],
             "every": r["every"],
             "missing": [F.TREE_NAMES.get(k, k) for k in r["needs"]
-                        if not str(saved[k] or "").strip()],
+                        if not S.tree(k, saved)],
             "steps": [{"id": "", "task": s["task"], "on": True, "do": s["do"],
                        "watch": s.get("watch", ""),
-                       "opts": {o: str(saved[k] or "").strip()
+                       "opts": {o: S.tree(k, saved)
                                 for o, k in (s.get("opts") or {}).items()}}
                       for s in r["steps"]]})
     return out

@@ -43,7 +43,8 @@ PLACES = "places.tsv"
 # Which Setup boxes the sample borrows, and what it puts in each.
 TREES = [("library", demo.LIBRARY), ("raw", demo.RAWTREE),
          ("previews", "Previews"), ("video", "Video"),
-         ("develop", "Develop"), ("inbox", demo.INBOX)]
+         ("develop", "Develop"), ("inbox", demo.INBOX),
+         ("arrivals", demo.INBOX)]
 
 
 def _root(opts) -> str:

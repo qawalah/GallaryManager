@@ -27,7 +27,7 @@ from core import settings as S
 from core.paths import ensure_folder, safe_target, under
 
 KEYS = (("raw", "with_raw"), ("previews", "with_previews"), ("video", "with_video"))
-TREES = ("library", "raw", "previews", "video", "develop", "inbox")
+TREES = ("library", "raw", "previews", "video", "develop", "inbox", "arrivals")
 
 
 def _size(n: int) -> str:

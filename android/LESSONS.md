@@ -102,6 +102,10 @@ mark to `→ DevStore (sent <date>)`. See DevStore `docs/lessons/README.md`.
 - **What was chosen has to look like a thing in a box.** A folder shown as a bare path, cut at the end that told it
   apart, looked like text left over. Show its name large, the way to it small, and the key that removes it in the same
   row. (2027-01-02) → DevStore
+- **Two devices need the value they last agreed on, not only the two they have.** With only the two, a star taken off on one
+  looks like a star never given, and comes back. Keep the last common value and merge against it. (2027-01-02) → DevStore
+- **A folder that is missing is not an empty folder.** A copy that mirrors a server must be told "not there", or a drive
+  that did not come up empties every device. (2027-01-02) → DevStore
 - **A failure shown only until the next success is not shown.** The camera page named the last photo that was cut off, and
   the next one that arrived wiped it out, so after a batch nobody knew which to send again. Keep a list until each is
   settled. (2027-01-02) → DevStore

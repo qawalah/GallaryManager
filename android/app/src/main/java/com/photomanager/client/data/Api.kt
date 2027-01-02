@@ -215,17 +215,20 @@ class Api(
 
     suspend fun photo(path: String): JsonObject = getJson("/api/photo", "path" to path)
 
+    /** A mark that was saved. The other devices are to hear of it ([marked]). */
+    private suspend fun mark(body: String): JsonObject = postJson("/api/photo", body).also { marked?.invoke() }
+
     suspend fun stars(path: String, n: Int): JsonObject =
-        postJson("/api/photo", """{"do":"stars","path":${q(path)},"value":$n}""")
+        mark("""{"do":"stars","path":${q(path)},"value":$n}""")
 
     suspend fun colour(path: String, name: String): JsonObject =
-        postJson("/api/photo", """{"do":"colour","path":${q(path)},"value":${q(name)}}""")
+        mark("""{"do":"colour","path":${q(path)},"value":${q(name)}}""")
 
     suspend fun tag(path: String, word: String): JsonObject =
-        postJson("/api/photo", """{"do":"tag","path":${q(path)},"value":${q(word)}}""")
+        mark("""{"do":"tag","path":${q(path)},"value":${q(word)}}""")
 
     suspend fun untag(path: String, word: String): JsonObject =
-        postJson("/api/photo", """{"do":"untag","path":${q(path)},"value":${q(word)}}""")
+        mark("""{"do":"untag","path":${q(path)},"value":${q(word)}}""")
 
     suspend fun delete(path: String): JsonObject =
         postJson("/api/photo", """{"do":"delete","path":${q(path)}}""")
@@ -462,6 +465,8 @@ class Api(
     companion object {
         /** What this phone calls itself. Set once, as the app or a worker starts. */
         @Volatile var device = ""
+        /** Called after each mark given in the app, on whichever library. */
+        @Volatile var marked: (() -> Unit)? = null
         internal fun encoded(name: String): String = java.net.URLEncoder.encode(name.take(60), "UTF-8").replace("+", "%20")
 
         /**

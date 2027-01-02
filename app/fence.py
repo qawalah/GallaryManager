@@ -16,6 +16,7 @@ ALLOWED_ROOTS = [os.path.realpath(p) for p in
 
 # The Setup boxes that draw the fence where ALLOWED_ROOTS does not.
 FENCE_KEYS = ("library", "raw", "previews", "video", "develop", "inbox",
+              "arrivals",
               "also_allowed")
 # The fence of a copy where nothing is chosen yet. Not a path anything can be
 # under, and never shown: an empty list would mean "anywhere", the opposite.

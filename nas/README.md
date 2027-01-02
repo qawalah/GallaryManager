@@ -204,7 +204,11 @@ If it says `settings CANNOT BE SAVED`, the `config` volume path is wrong.
 It opens on **Get started**. Press the folder it suggests, or **Browse** to your
 own: it starts at your home folder. That is the only thing the app needs.
 
-The RAW tree and the previews tree are optional, under **Setup**, and named
+Get started then offers the other folders beside it: Inbox, Raw, Previews, Video,
+Develop and Developed. Change or empty any of them before you save. They need a
+parent folder the app may write to.
+
+All of those are optional, can be changed later under **Setup**, and are named
 whatever they are in File Station. Not `N:\Photos` - that is your PC's drive
 letter, the container has never heard of it.
 

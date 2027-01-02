@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /** The server, if it answers and proves who it is. */
-private suspend fun reach(context: Context, id: String): Api? {
+internal suspend fun reach(context: Context, id: String): Api? {
     val s = Servers(context).all.first().firstOrNull { it.id == id && !it.local } ?: return null
     val http = Api.http(); val link = Link(http)
     link.follow(s)

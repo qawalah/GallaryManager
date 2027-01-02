@@ -58,7 +58,7 @@ enum class Where(val mode: Mode?) {
     HOME(Mode.VIEW), PHOTOS(Mode.VIEW), ALBUMS(Mode.VIEW), FOLDERS(Mode.VIEW),
     SEARCH(Mode.VIEW), FILES(Mode.VIEW),
     TOOLS(Mode.TOOLS), RUNS(Mode.TOOLS), PAGE(Mode.TOOLS),
-    TRANSFER(Mode.TRANSFER), CAMERA(Mode.TRANSFER), CARD(Mode.TRANSFER), BACKUP(Mode.TRANSFER),
+    TRANSFER(Mode.TRANSFER), CAMERA(Mode.TRANSFER), CARD(Mode.TRANSFER), BACKUP(Mode.TRANSFER), SYNC(Mode.TRANSFER),
     TIMELINE(Mode.MAP), MAP(Mode.MAP),
     SETTINGS(null), SERVERS(null),
 }
@@ -355,6 +355,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         go(Where.FOLDERS)
     }
 
+    /** A folder of this phone in Files, whether its library covers it or not. */
+    fun seeOnPhone(path: String) = viewModelScope.launch {
+        val s = PhoneLibrary.start(getApplication()) ?: run { openPhone(); return@launch }
+        servers.rememberPhone(s, andShow = true)
+        _server.first { it?.url == s.url }
+        openFolder(path).join(); go(Where.FILES)
+    }
+
     /** A folder of the library showing, from the result of a tool. */
     fun seeFolder(path: String) { tools.close(); openInside(path); go(Where.FOLDERS) }
 
@@ -478,6 +486,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Where.TOOLS, Where.SETTINGS -> if (tools.list.value.families.isEmpty()) tools.load()
             Where.TRANSFER, Where.CAMERA, Where.BACKUP -> transfer.recount()
             Where.CARD -> transfer.listenForCards()
+            Where.SYNC -> transfer.lookAtSync()
             else -> {}
         }
     }

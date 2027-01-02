@@ -16,6 +16,7 @@ object Notices {
     const val TROUBLE = 3
     const val FLOW = 4
     const val TRACK = 5
+    const val SYNC = 6
     private const val CHANNEL = "work"
     private const val ALARMS = "trouble"
 

@@ -665,7 +665,7 @@ def _stops(stop_at) -> list:
     try:
         from . import settings
         saved = settings.load()
-        for key in settings.TREES + ("inbox",):
+        for key in settings.TREES + ("inbox", "arrivals"):
             try:
                 one = str(saved[key] or "").strip()
             except (KeyError, TypeError):

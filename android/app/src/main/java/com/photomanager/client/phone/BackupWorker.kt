@@ -241,8 +241,8 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             if (what == What.INBOX)
                 if (Storage.inbox.isDirectory) Backup.scan(listOf(Storage.inbox), listOf(Storage.inbox)) else emptyList()
             // The camera's photos have a folder of their own on the server.
-            else Backup.scan(folders(set), Storage.roots(context))
-                .filterNot { it.file.startsWith(Storage.inbox) }
+            else SyncWorker.copies(context, set).let { copies -> Backup.scan(folders(set), Storage.roots(context))
+                .filterNot { it.file.startsWith(Storage.inbox) || it.file.path in copies } }
 
         fun stop() { if (_sending.value.what != null) stop = true }
 

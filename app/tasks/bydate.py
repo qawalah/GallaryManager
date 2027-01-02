@@ -179,7 +179,7 @@ def folder_for(taken, shape: str, starts_on: str = "monday", place=None,
 def _in_inbox(folder: str) -> bool:
     """Is this the Inbox, outside the library, where nothing shows in Photos?"""
     saved = _S.load()
-    inbox = str(saved["inbox"] or "").strip()
+    inbox = _S.arrivals(saved)
     library = str(saved["library"] or "").strip()
     return bool(inbox and library and not under(folder, library)
                 and (folder == inbox or under(folder, inbox)))
@@ -193,14 +193,14 @@ def opens_with() -> dict:
     if not browse.waiting()["photos"]:
         return {}
     saved = _S.load()
-    return {"folder": str(saved["inbox"]).strip(),
+    return {"folder": _S.arrivals(saved),
             "into": str(saved["library"]).strip()}
 
 
 class _Exports:
     """What waits in the Inbox as a finished edit rather than a new photo.
 
-    One Setup folder is both the Inbox and where Lightroom's exports arrive.
+    One Setup folder may be both the Inbox and where Lightroom's exports arrive.
     Sorted as a new photo, an export became a second one of its original, and
     File developed never found it. Asked only when a develop tree is set."""
 
