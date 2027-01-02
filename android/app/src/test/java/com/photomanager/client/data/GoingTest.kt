@@ -49,10 +49,10 @@ class GoingTest {
         assertEquals("from Hamza's Pixel é  ·  3 new", jobs.first { it.title == "Received: Camera inbox" }.note)
     }
 
-    @Test fun aServerThatDoesNotListenIsAskedOnceAndThePhotosGo() = runBlocking {
-        var clock = 0L; var asked = 0
+    @Test fun aServerThatWillNotListenIsNoTroubleToTheSending() = runBlocking {
+        var clock = 0L
         // A folder it will not take: the same road as a server that has no such address.
-        val telling = Telling(nas.api, "/not/allowed", "Phone backup") { clock += 2000; asked++; clock }
+        val telling = Telling(nas.api, "/not/allowed", "Phone backup") { clock += 2000; clock }
         repeat(3) { telling.at(BackupProgress(it, 3)) }
         assertTrue(Going.jobs(nas.api.jobs()).none { it.title.startsWith("Receiving") })
     }

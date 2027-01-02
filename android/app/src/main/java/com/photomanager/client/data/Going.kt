@@ -27,7 +27,9 @@ class Telling(private val api: Api, private val into: String, private val what: 
 
     private suspend fun say(it: suspend () -> Unit) {
         if (deaf) return
-        try { it() } catch (e: CancellationException) { throw e } catch (e: Exception) { deaf = true }
+        try { it() } catch (e: CancellationException) { throw e }
+        // Out of reach for a moment is not a no: it is told again with the next file.
+        catch (e: ApiError) { deaf = e.code != 0 } catch (e: Exception) { deaf = true }
     }
 }
 

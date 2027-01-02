@@ -455,7 +455,8 @@ class ScreensTest {
         assertTrue(send.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
         @Suppress("DEPRECATION") val uri = send.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM)!!
         assertEquals(p.name, uri.lastPathSegment)
-        assertTrue(ui.activity.contentResolver.openInputStream(uri)!!.use { it.readBytes() }.size > 1000)
+        // Read where the app put it: its application is kept from the first test of a run, with that one's folders.
+        assertTrue(File(vm.getApplication<android.app.Application>().cacheDir, uri.path!!).length() > 1000)
         assertEquals(null, vm.batch.value)
         vm.closeViewer()
     }
