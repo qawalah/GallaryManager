@@ -3,6 +3,27 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## Android 3.11.0 - 2027-01-02
+
+Only the Android app changes. The server stays at 4.7.1 (4.4.0 or later is enough).
+
+### Added
+
+- **The phone can write down where it is all the time.** Under Locations, choose All the
+  time, every minute. It goes on with the app closed and after a restart, and a
+  notification shows that it is on. All day is still there and leaves the moments to Android.
+- **Send them to the server.** Off until you turn it on. The phone then hands the server
+  its positions every hour, from that day on. Photos another device sent, such as a tablet,
+  get their location from them.
+- Locations is on the Timeline page as well.
+
+### Changed
+
+- **Photos sent from the camera inbox or a card get their location on the server**, also
+  when the device that sent them knows nothing. What has no position near its time is
+  tried again for three days, and the Locations page says what came of it. Turn off
+  Put them into new photos to leave them alone.
+
 ## Android 3.10.0 - 2026-12-25
 
 Only the Android app changes. The server stays at 4.7.1.

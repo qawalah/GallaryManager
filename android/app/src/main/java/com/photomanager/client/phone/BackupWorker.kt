@@ -155,8 +155,18 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val enough = { isStopped || stop || over() }
         if (card != null) Card.send(api, into, place(set, what), card, ledger(app), enough, tell).let {
             if (set.insert && it.rels.isNotEmpty() && !it.offline) it.copy(placed = placed(api, into, it.rels, card)) else it }
-        else Backup.send(api, into, place(set, what), files, ledger(app), enough, tell)
-            .let { if (it.stopped.isBlank()) it.copy(stopped = without) else it }
+        else {
+            // Written down first: Android may end this between two photos, and those sent by then want
+            // their place too. A folder that waits already is left to PlaceWorker, whatever comes of this.
+            val before = if (what == What.INBOX && set.insert) Placing.folders(into, files.map { it.rel })
+                .filterNot { "${target.id}|$it" in set.unplaced } else emptyList()
+            PlaceWorker.wait(app, target.id, before)
+            val got = Backup.send(api, into, place(set, what), files, ledger(app), enough, tell)
+                .let { if (it.stopped.isBlank()) it.copy(stopped = without) else it }
+            if (what != What.INBOX || !set.insert || got.offline) got
+            else if (got.rels.isNotEmpty()) got.copy(placed = filled(api, into, got.rels, Placing.SURE, before))
+            else got.also { PlaceWorker.settled(app, target.id, before) }
+        }
     }
 
     /** Never a reason to call the sending failed: the photos are there, and Add locations can be pressed again. */
@@ -167,14 +177,28 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val own = if (PhoneLibrary.start(applicationContext) == null) emptyList() else {
             PhoneLibrary.scanPlaces(applicationContext, seconds = 60); PhoneLibrary.photoLines(days) }
         val some = (Whereabouts.kept(applicationContext).around(days) + own).sorted().distinctBy { it.substring(0, 16) }
-        if (some.isEmpty()) "" else {
-            val can = (api.client()["can"] as? kotlinx.serialization.json.JsonArray).orEmpty()
-                .any { (it as? kotlinx.serialization.json.JsonPrimitive)?.content == "positions" }
-            if (!can) "Adding locations there needs server 4.4.0"
-            else Placing.onServer(api, some, Placing.folders(into, rels)).let { "$it given a location" }
-        }
+        // With none of its own, another phone may have told the server.
+        if (some.isEmpty()) filled(api, into, rels, Placing.SURE)
+        else if (!api.can("positions")) "Adding locations there needs server 4.4.0"
+        else { for (part in some.chunked(5000)) api.positions(part); filled(api, into, rels, Placing.NEAR) }
     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
     catch (e: Exception) { "Locations were not added (${e.message})" }
+
+    /** The server's own Geotag on the folders just filled, and again later for what has no position near it yet. */
+    private suspend fun filled(api: Api, into: String, rels: List<String>, minutes: Int, before: List<String> = emptyList()): String {
+        val folders = Placing.folders(into, rels)
+        return try {
+            val got = Placing.fill(api, folders, minutes)
+            PlaceWorker.settled(applicationContext, api.server.id, before + folders - got.waiting.toSet())
+            PlaceWorker.wait(applicationContext, api.server.id, got.waiting)
+            listOfNotNull("${got.done} given a location".takeIf { got.done > 0 },
+                          "${got.left} wait for a position".takeIf { got.left > 0 }).joinToString(", ")
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
+            PlaceWorker.wait(applicationContext, api.server.id, folders)
+            "Locations were not added (${e.message})"
+        }
+    }
 
     override suspend fun getForegroundInfo() = info("Sending photos", 0, 0)
 

@@ -493,7 +493,8 @@ object Backup {
         stopped: () -> Boolean = { false }, tell: suspend (BackupProgress) -> Unit = {},
     ): BackupResult {
         var sent = 0; var already = 0; var bytes = 0L; var inARow = 0; var last = ""
-        val failed = ArrayList<Pair<String, String>>()
+        val failed = ArrayList<Pair<String, String>>(); val rels = ArrayList<String>()
+        fun end(why: String = "", lost: Boolean = false) = BackupResult(sent, already, failed, why, offline = lost, rels = rels, cut = lost)
         val all = files.sumOf { it.size }
         try {
             val there = HashMap<String, Map<String, String>>()
@@ -504,7 +505,7 @@ object Backup {
             val line = order(files)
             for ((i, f) in line.withIndex()) {
                 if (i % ASKED == 0) {
-                    if (stopped()) return BackupResult(sent, already, failed, "Stopped.")
+                    if (stopped()) return end("Stopped.")
                     val new = line.subList(i, minOf(i + ASKED, line.size)).filter { ledger.of(place, it.file.path) == null }
                     val got = elsewhere(api, into, new)
                     got?.filterTo(found) { (f, at) -> under(into, at) != null || shot(f.file.path).lowercase() !in marked }
@@ -512,7 +513,7 @@ object Backup {
                     for (part in pieces(if (got == null) new else new.filterNot { isShot(it.file.name) }))
                         there += api.uploadHave(into, part)
                 }
-                if (stopped()) return BackupResult(sent, already, failed, "Stopped.")
+                if (stopped()) return end("Stopped.")
                 tell(BackupProgress(i, files.size, f.file.name, bytes, all))
                 try {
                     val sha = fingerprint(f.file)
@@ -537,7 +538,7 @@ object Backup {
                                 f.file.length() != f.size || f.file.lastModified() != f.modified }
                             if (got.str("sha256") != sha)
                                 throw ApiError("the server did not confirm it")
-                            if (got.str("status") == "same") already++ else sent++
+                            if (got.str("status") == "same") already++ else { sent++; rels += got.str("rel").ifBlank { rel } }
                             if (got.bool("left_out"))
                                 failed += f.file.name to "the server's copy has other edits, so only its marks were joined"
                             got.str("rel").ifBlank { rel }
@@ -552,16 +553,16 @@ object Backup {
                     // a server with a problem, and it has said which.
                     inARow = if (e.message == last) inARow + 1 else 1
                     last = e.message.orEmpty()
-                    if (inARow >= 5) return BackupResult(sent, already, failed, e.message.orEmpty())
+                    if (inARow >= 5) return end(e.message.orEmpty())
                 } catch (e: java.io.IOException) {
                     failed += f.file.name to "it changed or was removed while it was being sent"
                 }
                 bytes += f.size
             }
             tell(BackupProgress(files.size, files.size, "", all, all))
-            return BackupResult(sent, already, failed)
+            return end()
         } catch (e: ApiError) {
-            return BackupResult(sent, already, failed, e.message.orEmpty(), offline = e.code == 0, cut = e.code == 0)
+            return end(e.message.orEmpty(), lost = e.code == 0)
         }
     }
 }
