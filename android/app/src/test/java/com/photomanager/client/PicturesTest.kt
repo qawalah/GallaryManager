@@ -136,9 +136,12 @@ class PicturesTest {
         ui.onNodeWithText("Show streets").performClick(); shot("16-map")
         vm.go(Where.CAMERA); shot("17-camera")
         com.photomanager.client.phone.PhoneService.roll(vm.getApplication()).let { r ->
-            for (n in listOf(4568, 4569, 4570, 4574, 4576)) r.came("DSC0$n.JPG")
-            r.failed("DSC04569.ARW", "the connection was lost"); r.failed("DSC04570.JPG", "this phone is full")
+            // Numbers of its own for each walk: what one hid stays hidden for the next.
+            val at = "DSC0" + (listOf("day", "night", "tablet", "large").indexOf(set) * 2 + 1)
+            for (n in listOf(568, 569, 570, 574, 576)) r.came("$at$n.JPG")
+            r.failed("${at}569.ARW", "the connection was lost"); r.failed("${at}570.JPG", "this phone is full")
             until(20_000) { vm.transfer.missing.value.failed.size == 2 }
+            ui.onNodeWithText("Did not all arrive").performScrollTo(); shot("17-camera-failed")
             ui.onNodeWithText("Hide these").performScrollTo(); shot("17-camera-missing")
             ui.onNodeWithText("Hide these").performClick(); until(20_000) { vm.transfer.missing.value.gaps.isEmpty() }
             ui.onNodeWithText("Clear this list").performScrollTo().performClick(); ui.onNodeWithText("Clear").performClick()
