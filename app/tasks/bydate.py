@@ -53,16 +53,16 @@ import shutil
 
 from app.registry import (Choice, Flag, Folder, Number, Option, Pattern, Plan,
                           Result, Row, Task, register)
-from core import moves
+from core import facts, moves
 from core import naming, places, shoots, video, walk
 from core import settings as _S
-from core.pairs import Claims, base_name, build_index, find_partner, why_left
+from core.pairs import Claims, build_index, find_partner, names_of, why_left
 from core.paths import (common_root, companions, developed_beside,
                         preview_for, same_content,
                         developed_name, developed_target, ensure_folder, mirror,
                         Claimed, number_together, relative_under, skip_folder,
                         tidy_empty_folders, roots_of, under, without_nested)
-from core.photo import VIDEO_COMPANION_EXTS, is_picture, kind, read_capture
+from core.photo import VIDEO_COMPANION_EXTS, is_picture, kind
 from core.store import store_path
 
 # What a folder ends up called. Dates and places in ONE list on purpose: they
@@ -204,15 +204,17 @@ class _Exports:
     Sorted as a new photo, an export became a second one of its original, and
     File developed never found it. Asked only when a develop tree is set."""
 
-    def __init__(self, scan: str, todo: list):
+    def __init__(self, scan: str, todo: list, reader, listing=None):
         saved = _S.load()
         library = str(saved["library"] or "").strip()
         self.scan, self.index = scan, None
         if (_in_inbox(scan) and str(saved["develop"] or "").strip()
                 and library and os.path.isdir(library)):
-            names = {base_name(t[0]) for t in todo if t[1] != "raw"}
-            files = [f for f in walk.walk(library).files if not under(f, scan)]
-            self.index = build_index(files, want=("jpeg", "image"), names=names)
+            names = names_of(t[0] for t in todo if t[1] != "raw")
+            files = [f for f in walk.walk(library, each=listing).files
+                     if not under(f, scan)]
+            self.index = build_index(files, want=("jpeg", "image"), names=names,
+                                     reader=reader)
 
     def of(self, path: str, cap) -> str:
         if self.index is None or not cap.taken:
@@ -371,9 +373,23 @@ def plan(opts, progress=None) -> Plan:
                               "(the tab beside this one) to place the rest by "
                               "their coordinates.")
 
-    found = walk.walk(picked[0])
+    # Where the looking has got to. Nothing has a count until the folders are
+    # listed, so until then only the folder being listed is named.
+    at = total = 0
+
+    def tell(name: str) -> None:
+        if progress:
+            progress(at, total, name)
+
+    def listing(folder: str) -> None:
+        tell("Listing " + (os.path.basename(folder) or folder))
+
+    # What the last look read is not read again while the file is unchanged.
+    reader = facts.reader()
+
+    found = walk.walk(picked[0], each=listing)
     for one in picked[1:]:
-        more = walk.walk(one)
+        more = walk.walk(one, each=listing)
         found.files.extend(more.files)
         found.errors.extend(more.errors)
     for path, why in found.errors:
@@ -381,10 +397,20 @@ def plan(opts, progress=None) -> Plan:
 
     raw_index = None
     if raw_root and os.path.isdir(raw_root):
-        got = walk.walk(raw_root)
+        got = walk.walk(raw_root, each=listing)
         for path, why in got.errors:
             p.errors.append(f"could not read {path}: {why}")
-        raw_index = build_index(got.files, want=("raw",))
+
+        def reading(i, n, path):
+            nonlocal at, total
+            at, total = i, n + len(found.files)
+            tell(os.path.basename(path))
+
+        # Only the RAW files that share a name with something being sorted. The
+        # whole tree was opened here once, so 205 new photos waited an hour for
+        # the negatives of every year before them.
+        raw_index = build_index(got.files, want=("raw",), progress=reading,
+                                names=names_of(found.files), reader=reader)
 
     # Which JPEG, if any, each RAW in the LIBRARY is the negative of.
     #
@@ -424,9 +450,10 @@ def plan(opts, progress=None) -> Plan:
     names |= {os.path.splitext(f)[0] for f in names
               if not f.endswith(".xmp")}
     todo: list = []                    # (path, kind, capture, place), read
-    for i, path in enumerate(files, 1):
-        if progress:
-            progress(i, len(files), os.path.basename(path))
+    total = at + len(files)
+    for path in files:
+        at += 1
+        tell(os.path.basename(path))
         k = kind(path)
         if k == "sidecar":
             # It travels with its file, not alone. One whose file is gone goes
@@ -465,7 +492,7 @@ def plan(opts, progress=None) -> Plan:
                 tagalong.append((path, mate))
                 continue
 
-        cap = read_capture(path)
+        cap = reader.capture(path)
         if not cap.taken and by_date:
             undated += 1
             p.skipped.append((
@@ -503,8 +530,9 @@ def plan(opts, progress=None) -> Plan:
     spans = (naming.shoots_of([t[2].taken for t in todo],
                               float(opts.get("range_gap_hours") or 24))
              if naming.needs_range(pattern) else {})
-    exports = _Exports(scan, todo)
+    exports = _Exports(scan, todo, reader, listing)
     for path, k, cap, where in todo:
+        tell(os.path.basename(path))
         edit_of = exports.of(path, cap) if k != "raw" else ""
         if edit_of:
             p.skipped.append((path, f"looks like a finished edit of {edit_of}. "
@@ -538,9 +566,12 @@ def plan(opts, progress=None) -> Plan:
         # the rest of the shot follows it
         if k != "raw" and raw_index is not None:
             m = find_partner(path, cap, raw_index)
-            if claims is None:
+            # The whole library is listed for this, so not before there is a RAW
+            # to ask about. New photos usually bring theirs with them.
+            if claims is None and m.jpeg:
                 claims = Claims(files if scan == anchor
-                                else walk.walk(anchor).files, raw_index, read_capture)
+                                else walk.walk(anchor, each=listing).files,
+                                raw_index, reader.capture)
             # A RAW already standing where another photo of it says it should is
             # that one's: a copy in the Inbox must not pull it away.
             theirs = [o for o in claims.others(m.jpeg, path)
@@ -677,6 +708,7 @@ def plan(opts, progress=None) -> Plan:
             _move(p, side, os.path.join(home, os.path.basename(side)),
                   f"travels with {os.path.basename(path)}", shot=_shot(path))
 
+    reader.save()
     numbered = _number_shots(p)
     if numbered:
         p.notes.append(f"{numbered:,} file(s) get a number because the name is "

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -131,6 +132,12 @@ class PicturesTest {
         ui.runOnUiThread { vm.openTool(tool) }; until(20_000) { vm.tools.run.value != null }; shot("14-tool")
         ui.runOnUiThread { vm.tools.look() }
         until(60_000) { vm.tools.run.value?.let { it.step == Step.CHECK || it.error.isNotBlank() } == true }; shot("15-tool-list")
+        val check = ui.onNodeWithTag("check")
+        vm.tools.run.value!!.plan!!.groups.first().let { g ->
+            check.performScrollToNode(androidx.compose.ui.test.hasText(g.label.substringBefore("  ("))); ui.onNodeWithText(g.label.substringBefore("  (")).performClick(); shot("15-tool-list-folder")
+            ui.onNodeWithText(g.label.substringBefore("  (")).performScrollTo().performClick() }
+        check.performScrollToNode(androidx.compose.ui.test.hasText("Details")); ui.onNodeWithText("Details").performClick()
+        check.performTouchInput { swipeUp() }; shot("15-tool-list-details")
         ui.runOnUiThread { vm.toolBack(); vm.toolBack() }
         // Folders as they stand on a form: none, one with a long way to it, several, and where they are chosen.
         val long = "/volume1/homes/Somebody/Photos/Inbox/2027-01-01 23.56"

@@ -60,9 +60,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `450` |
-| `versionName` | `3.15.0` |
-| APK name | `PhotoManager-3.15.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.15.0.apk` |
+| `versionCode` | `460` |
+| `versionName` | `3.16.0` |
+| APK name | `PhotoManager-3.16.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.16.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -72,7 +72,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **257 unit tests, 0 failures; lint 0 errors**.
+  **280 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -354,3 +354,6 @@ network** by that name, so renaming that button means changing `startFind` in
 10. Never print or hard-code Abu's NAS path anywhere — code, tests, docs.
 11. Versioned releases; the version goes in the APK file name. Say plainly what
     was tested and what was not.
+12. **Nothing a plan sends may be dropped** (`data/Glance.kt`). What is not on the page at once is under Details, under
+    "left alone" or in its folder, and `GlanceTest.nothingSentIsLost` holds it. The server marks no note as urgent, so
+    `Glance.isLoud` tells them by their words: a new warning in `app/tasks` worth seeing at once needs its words there.

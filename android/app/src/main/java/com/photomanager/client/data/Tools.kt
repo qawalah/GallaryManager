@@ -71,7 +71,12 @@ data class Family(val label: String, val note: String, val tools: List<Tool>,
 data class RowAct(val label: String, val task: String, val option: String, val value: String)
 
 data class PlanRow(val name: String, val detail: String, val source: String, val target: String,
-                   val act: RowAct?)
+                   val act: RowAct?,
+                   /** Which of [PlanView.groups] it belongs under, and what it says in each of [PlanView.columns] after its name. */
+                   val group: String = "", val cells: List<String> = emptyList())
+
+/** A heading the server gathers rows under, and what it comes to. A folder that is filled has a key that begins "to:". */
+data class PlanHeading(val key: String, val label: String, val says: String, val note: String)
 
 data class PlanView(
     val title: String, val blocked: String, val writes: Boolean, val headline: String,
@@ -80,6 +85,7 @@ data class PlanView(
     val skipped: List<Pair<String, String>>, val errors: List<String>, val button: String,
     /** Charts, a tree or an editor: drawn by the server's own page, not here. */
     val moreOnPage: Boolean,
+    val columns: List<String> = emptyList(), val groups: List<PlanHeading> = emptyList(),
 )
 
 data class ToolResult(val done: Int, val failed: Int, val cancelled: Boolean,
@@ -184,13 +190,17 @@ object Tools {
                         r.str("detail").ifBlank { r.words("cells").filter { it.isNotBlank() }.joinToString("  ·  ") },
                         r.str("source"), r.str("target"),
                         a?.takeIf { it.str("task").isNotBlank() }?.let {
-                            RowAct(it.str("label"), it.str("task"), it.str("option"), text(it["value"])) })
+                            RowAct(it.str("label"), it.str("task"), it.str("option"), text(it["value"])) },
+                        r.str("group"), r.words("cells"))
             },
             skipped = pairs(p["skipped"]), errors = p.words("errors"),
             button = "$verb ${"%,d".format(count)}",
             moreOnPage = (p["charts"] as? JsonObject)?.isNotEmpty() == true ||
                 (p["tree"] as? JsonArray)?.isNotEmpty() == true || p.str("editor").isNotBlank() ||
                 (p["picks"] as? JsonObject)?.isNotEmpty() == true,
+            columns = p.words("columns"),
+            groups = p.list("groups").map { g ->
+                PlanHeading(g.str("key"), g.str("label"), g.words("cells").filter { it.isNotBlank() }.joinToString("  ·  "), g.str("note")) },
         )
     }
 

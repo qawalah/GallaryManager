@@ -28,7 +28,7 @@ from app.registry import Flag, Folder, Option, Plan, Result, Row, Task, register
 from core import facts
 from core import settings as S
 from core import tagwrite, walk
-from core.pairs import build_index, find_partner
+from core.pairs import build_index, find_partner, names_of
 from core.photo import read_capture
 
 
@@ -45,12 +45,14 @@ def plan(opts) -> Plan:
     for path, why in found.errors:
         p.errors.append(f"could not read {path}: {why}")
 
+    facts_for = facts.reader()
     raw_index = None
     if tag and raw_root and os.path.isdir(raw_root):
         got_raw = walk.walk(raw_root)
         for path, why in got_raw.errors:
             p.errors.append(f"could not read {path}: {why}")
-        raw_index = build_index(got_raw.files, want=("raw",))
+        raw_index = build_index(got_raw.files, want=("raw",),
+                                names=names_of(found.files), reader=facts_for)
 
     # A report until a word is typed in. Offering "Apply" for a report, or
     # withholding it when there IS something to write, are both lies about what
@@ -58,7 +60,6 @@ def plan(opts) -> Plan:
     p.writes = bool(tag)
     p.columns = ["Set", "Frames", "Exposure bias", "Keeps", "How sure", "Tag"]
 
-    facts_for = facts.reader()
     got = sets_for(found.files, {"brackets": True}, p, reader=facts_for)
     in_sets = 0
     negatives = 0
