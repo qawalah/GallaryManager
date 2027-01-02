@@ -439,6 +439,45 @@ class ScreensTest {
         assertEquals(Where.RUNS, vm.where.value)
     }
 
+    /** Share fetches the photo and offers exactly that one to the other apps, to read and no more. */
+    @Test fun anOpenPhotoIsSharedToAnotherApp() {
+        page("Photos")
+        until(15_000) { vm.grid.value.items.isNotEmpty() }
+        vm.openViewer(Source.PHOTOS, 0)
+        until(5_000) { ui.onAllNodes(hasContentDescription("Share")).fetchSemanticsNodes().isNotEmpty() }
+        val p = vm.grid.value.items.first()
+        ui.onNodeWithContentDescription("Share").performClick()
+        var got: android.content.Intent? = null
+        until(20_000) { shadowOf(ui.activity).nextStartedActivity?.let { got = it }; got != null }
+        @Suppress("DEPRECATION") val send = got!!.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)!!
+        assertEquals(android.content.Intent.ACTION_SEND, send.action)
+        assertTrue(send.type!!, send.type!!.startsWith("image/"))
+        assertTrue(send.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        @Suppress("DEPRECATION") val uri = send.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM)!!
+        assertEquals(p.name, uri.lastPathSegment)
+        assertTrue(ui.activity.contentResolver.openInputStream(uri)!!.use { it.readBytes() }.size > 1000)
+        assertEquals(null, vm.batch.value)
+        vm.closeViewer()
+    }
+
+    /** New folder is offered while choosing where the camera's photos go. */
+    @Test fun aFolderCanBeMadeWhereTheCameraPhotosGo() {
+        vm.go(Where.CAMERA)
+        val s = vm.server.value!!
+        vm.transfer.choose(s)
+        until(15_000) { vm.transfer.settings.value.inboxInto.isNotBlank() }
+        val was = vm.transfer.settings.value
+        ui.waitForIdle()
+        ui.onNodeWithText("Change folder").performScrollTo().performClick()
+        until(15_000) { ui.onAllNodes(hasContentDescription("New folder")).fetchSemanticsNodes().isNotEmpty() }
+        // A text box in a dialog never comes to rest under Robolectric, so the name is given past it.
+        // GoingTest makes the folder on a real server, and the typing was tried on an emulator.
+        val name = "Batch ${System.nanoTime()}"
+        val made = kotlinx.coroutines.runBlocking { vm.tools.makeFolder(vm.tools.browse("").items.first().path, name) }
+        assertTrue(made, made.endsWith("/$name"))
+        vm.transfer.change { was }
+    }
+
     /** A photo found is a photo opened, with the rest of what was found beside it. */
     @Test fun whatSearchFindsOpensAndTheNextSearchStillSeesTheWholeLibrary() {
         page("Files")

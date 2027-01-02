@@ -68,6 +68,8 @@ class Api(
      * header cannot be carried on to somewhere else by a hop.
      */
     private fun signed(builder: Request.Builder, to: HttpUrl): Request.Builder {
+        // Its name, so that the server's page can say which phone is doing what.
+        if (device.isNotBlank() && link.proven(to)) builder.header("X-PM-Device", encoded(device))
         if (server.password.isNotEmpty() && link.proven(to)) {
             builder.header("Authorization",
                            Credentials.basic(server.username.ifBlank { "photos" },
@@ -373,13 +375,47 @@ class Api(
                        replaces: String = "", from: Long? = null, broken: () -> Boolean): JsonObject = withContext(Dispatchers.IO) {
         val to = build(where(), "/api/upload", "into" to into, "rel" to rel, "sha256" to sha,
                        "mtime" to (modified / 1000.0).toString(),
-                       "replaces" to replaces.ifBlank { null }, "from" to from?.toString())
+                       "replaces" to replaces.ifBlank { null }, "from" to from?.toString(),
+                       "batch" to batch.ifBlank { null })
         val request = signed(Request.Builder().url(to).post(body), to).build()
         val said = try { call(request, patient) } catch (e: ApiError) {
             if (e.code == 0 && broken()) throw IOException("the file changed")
             throw e
         }
         json.parseToJsonElement(said) as? JsonObject ?: JsonObject(emptyMap())
+    }
+
+    /** The sending its uploads belong to ([Telling]). */
+    @Volatile var batch = ""
+
+    /** How far a batch is, for the server's own page. With [end] it is over. */
+    suspend fun sending(into: String, what: String, p: BackupProgress, end: BackupResult? = null) {
+        val over = end?.let { ""","over":true,"sent":${it.sent},"same":${it.already},"failed":${it.failed.size},"why":${q(it.stopped)}""" }.orEmpty()
+        postJson("/api/sending", """{"batch":${q(batch)},"into":${q(into)},"what":${q(what)},"done":${p.done},"total":${p.total},""" +
+            """"bytes":${p.bytes},"all":${p.allBytes},"now":${q(p.now)}$over}""")
+    }
+
+    /** One file as it is, to a place on this phone. Nothing is left of one that did not come whole. */
+    suspend fun download(path: String, to: java.io.File): Unit = withContext(Dispatchers.IO) {
+        val at = build(where(), "/api/download", "path" to path)
+        var whole = false
+        try {
+            patient.newCall(signed(Request.Builder().url(at).get(), at).build()).execute().use {
+                if (!it.isSuccessful) throw when (it.code) {
+                    401 -> ApiError("${server.name} needs its password.", 401, true)
+                    404 -> ApiError("That is not there any more.", 404)
+                    413 -> ApiError("That file is over 2 GB, which is too large to share from here.", 413)
+                    else -> ApiError("${server.name} said no (${it.code}).", it.code)
+                }
+                val body = it.body ?: throw ApiError("Nothing came.")
+                val n = to.outputStream().use { out -> body.byteStream().copyTo(out, 1 shl 18) }
+                if (body.contentLength() >= 0 && n != body.contentLength()) throw ApiError("It did not come whole.")
+            }
+            whole = true
+        } catch (e: ApiError) { throw e                    // it has said why; it is an IOException as well
+        } catch (e: IOException) {
+            throw ApiError("It could not be fetched. ${to.parentFile?.usableSpace?.let { s -> if (s < 50_000_000) "This phone is nearly full." else "" }.orEmpty()}".trim())
+        } finally { if (!whole) to.delete() }
     }
 
     /** Where this phone was (data/Positions.kt), into that server's Timeline. */
@@ -420,6 +456,10 @@ class Api(
     suspend fun cancel(id: String): JsonObject = postJson("/api/cancel", """{"id":${q(id)}}""")
 
     companion object {
+        /** What this phone calls itself. Set once, as the app or a worker starts. */
+        @Volatile var device = ""
+        internal fun encoded(name: String): String = java.net.URLEncoder.encode(name.take(60), "UTF-8").replace("+", "%20")
+
         /**
          * The image loader's client: the API's, plus the same gate on every hop.
          * A NETWORK interceptor, so a redirect is judged again on its own host

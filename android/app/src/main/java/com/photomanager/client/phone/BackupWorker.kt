@@ -143,19 +143,23 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // notification every hour to say nothing happened is one people turn off.
         try { setForeground(info("Sending $many to ${target.name}", 0, many)) }
         catch (e: Exception) { }                 // in the background, not always allowed
+        Api.device = PhoneLibrary.deviceName(app)
+        val api = Api(target, http, link)
+        val telling = com.photomanager.client.data.Telling(api, into, what.words)
         var told = 0L
         val tell: suspend (BackupProgress) -> Unit = { p ->
             _sending.value = _sending.value.copy(progress = p)
+            telling.at(p)
             if (System.currentTimeMillis() - told > 1500) {
                 told = System.currentTimeMillis()
                 try { setForeground(info("Sending to ${target.name}", p.done, p.total)) } catch (e: Exception) { }
             }
         }
-        val api = Api(target, http, link)
         val enough = { isStopped || stop || over() }
-        if (card != null) Card.send(api, into, place(set, what), card, ledger(app), enough, tell).let {
+        if (card != null) Card.send(api, into, place(set, what), card, ledger(app), enough, tell).also { telling.end(_sending.value.progress, it) }.let {
             if (set.insert && it.rels.isNotEmpty() && !it.offline) it.copy(placed = placed(api, into, it.rels, card)) else it }
         else Backup.send(api, into, place(set, what), files, ledger(app), enough, tell)
+            .also { telling.end(_sending.value.progress, it) }
             .let { if (it.stopped.isBlank()) it.copy(stopped = without) else it }
     }
 

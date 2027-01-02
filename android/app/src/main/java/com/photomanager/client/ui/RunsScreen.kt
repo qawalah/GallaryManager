@@ -33,6 +33,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun RunsScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val jobs by model.jobs.collectAsStateWithLifecycle()
+    val disk by model.disk.collectAsStateWithLifecycle()
     val server by model.server.collectAsStateWithLifecycle()
 
     LaunchedEffect(server?.id) {
@@ -50,13 +51,15 @@ fun RunsScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 Text(server?.name.orEmpty(),
                      style = MaterialTheme.typography.bodySmall,
                      color = MaterialTheme.colorScheme.onSurfaceVariant)
+                disk.forEach { Line(it) }
             }
             if (jobs.isEmpty()) item {
                 Empty(Thing.REEL, "Nothing is running", "And nothing has finished since this server started.")
             }
             items(jobs, key = { it.id + it.running.toString() }) { job ->
                 Panel(Modifier.fillMaxWidth()) {
-                    if (job.running) FilmProgress(Modifier.fillMaxWidth())
+                    if (job.running && job.total > 0) FilmProgress(progress = { (job.done / job.total.toFloat()).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    else if (job.running) FilmProgress(Modifier.fillMaxWidth())
                     Row(Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -66,7 +69,7 @@ fun RunsScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                                  style = MaterialTheme.typography.bodySmall,
                                  color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (job.running) TextButton(onClick = { model.stop(job.id) }) {
+                        if (job.stops) TextButton(onClick = { model.stop(job.id) }) {
                             Text("Stop")
                         }
                     }

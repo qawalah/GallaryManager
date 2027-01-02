@@ -1,0 +1,37 @@
+
+/* ACTIVITY. Large light figures, then ruled lines: the disk, the work, the
+   machine. The chip in the header is the Flows chip's twin. */
+#diskbar{display:inline-flex;align-items:center;gap:8px;height:var(--chip-h);padding:0 12px;
+  border:1px solid var(--line);border-radius:var(--r-pill);background:var(--wash);
+  color:var(--ink);font-size:var(--chip-fs);font-weight:500;font-variant-numeric:tabular-nums}
+#diskbar b{display:inline-flex;align-items:center;gap:4px;font-weight:600}
+#diskbar .autolab{color:var(--dim);font-weight:600}
+#diskbar b .ic{width:12px;height:12px;transform:rotate(-90deg)}
+#diskbar b.w .ic{transform:rotate(90deg)}
+#activity{max-width:820px;display:grid;gap:36px}
+#activity > section[hidden]{display:none}
+#activity h3{margin:0 0 4px;font-size:var(--t-xl);font-weight:750}
+.gofigs{display:flex;flex-wrap:wrap;gap:12px 48px}
+.gobig{font-size:var(--t-2xl);font-weight:300;font-variant-numeric:tabular-nums;line-height:1.2}
+.gostate{display:flex;align-items:flex-start;gap:8px}
+.gostate .ic{flex:none;margin-top:2px}
+#activity > section{padding-inline:0;min-width:0}
+.gostate.bad{color:var(--bad);font-weight:650}
+.gowho{width:100%;border-collapse:collapse;margin-top:12px;font-variant-numeric:tabular-nums}
+.gowho th,.gowho td{padding:10px 0;border-top:1px solid var(--line);text-align:right;vertical-align:top}
+.gowho td{white-space:nowrap;padding-left:16px}
+.gowho th:first-child{text-align:left;font-weight:600;padding-right:16px}
+.gowho thead th{border-top:0;color:var(--dim);font-size:12px;font-weight:600}
+.gowho small{display:block;color:var(--dim);font-size:12px;font-weight:400;max-width:44ch}
+.goline{border-top:1px solid var(--line);padding:12px 0}
+.goline .note{overflow-wrap:anywhere}
+.gohead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gopace{margin-left:auto;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
+.goline .jbar{display:block;height:6px;margin:8px 0;background:var(--wash);border:1px solid var(--line);overflow:hidden}
+.goline .jbar i{display:block;height:100%;background:var(--accent);transition:width var(--t-mid)}
+.goline .jbar.guess i{animation:slide 1.4s ease-in-out infinite}
+.gofacts{margin:0}
+.gofacts > div{display:flex;gap:16px;border-top:1px solid var(--line);padding:10px 0}
+.gofacts dt{flex:0 0 min(240px,40%);color:var(--dim)}
+.gofacts dd{margin:0;overflow-wrap:anywhere}
+@media (max-width:1060px){#diskbar{display:none}}

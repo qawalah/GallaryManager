@@ -6225,6 +6225,36 @@ class InABrowser(unittest.TestCase):
         if os.path.exists(side):
             os.remove(side)
 
+    def test_what_a_phone_sends_is_in_the_bar_and_on_activity(self):
+        from core import going
+        going._SENDING.clear()
+        said = {"batch": "b", "into": self.lib, "what": "Camera inbox",
+                "done": 182, "total": 422, "now": "<b>A7C05192</b>.ARW"}
+        going.told(said, "Pixel <i>9</i>")
+        def work(pg):
+            bar = pg.locator("#running .job", has_text="Receiving: Camera inbox")
+            bar.wait_for(timeout=8000)
+            self.assertIn("182 of 422", bar.inner_text())
+            self.assertIn("from Pixel <i>9</i>", bar.inner_text())
+            bar.click()
+            line = pg.locator("#golive .goline", has_text="Camera inbox")
+            line.wait_for(timeout=8000)
+            self.assertIn("182 of 422 · <b>A7C05192</b>.ARW", line.inner_text())
+            self.assertTrue(pg.locator("#gohost dd").count() >= 3)
+            self.assertIn("Your library can be read and written",
+                          pg.locator("#godisk").inner_text())
+            going.told(dict(said, done=422, over=True, sent=420, same=2), "Pixel")
+            over = pg.locator("#gosent .goline")
+            over.wait_for(timeout=8000)
+            self.assertIn("420 new · 2 here already", over.inner_text())
+            self.assertIn("Nothing is being done", pg.locator("#golive").inner_text())
+            pg.evaluate("goBack()")
+            pg.wait_for_function("SCREEN === 'home'")
+        try:
+            self.page(work)
+        finally:
+            going._SENDING.clear()
+
     def test_with_nothing_running_it_asks_what_is_running_rarely(self):
         """It asked every 0.7 s whatever was happening - all night, in a tab
         nobody was looking at. Idle, it is every 2.5 s."""

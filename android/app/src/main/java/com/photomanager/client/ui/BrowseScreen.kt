@@ -57,6 +57,7 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     val kept by model.prefs.now.collectAsStateWithLifecycle()
 
     val picked by model.files.picked.collectAsStateWithLifecycle()
+    val fetching by model.batch.collectAsStateWithLifecycle()
     val carrying by model.files.carrying.collectAsStateWithLifecycle()
     var making by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf<String?>(null) }
@@ -178,6 +179,13 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                 FilmProgress(progress = { if (c.total == 0) 0f else c.done / c.total.toFloat() }, modifier = Modifier.fillMaxWidth())
             }
         }
+        else if (fetching?.running == true) Surface(color = MaterialTheme.colorScheme.surface) {
+            Row(Modifier.topRule(MaterialTheme.colorScheme.outlineVariant).padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("${fetching!!.label}: ${fetching!!.done} of ${fetching!!.total}", Modifier.weight(1f))
+                TextButton(onClick = { model.stop() }) { Text("Stop") }
+            }
+        }
         else if (picked.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.topRule(MaterialTheme.colorScheme.outlineVariant).padding(horizontal = 14.dp, vertical = 8.dp),
                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -189,6 +197,8 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
                     SideKey(onClick = { carry = false }) { Text("Copy") }
                     SideKey(onClick = { carry = true }) { Text("Move") }
                     if (picked.size == 1) SideKey(onClick = { naming = picked.first() }) { Text("Rename") }
+                    // A folder is not something another app can take.
+                    if (folder.folders.none { it.path in picked }) SignKey(Ico.Share, "Share") { model.share(picked.toList()) }
                     SignKey(Ico.Trash, "Delete", tint = MaterialTheme.colorScheme.error) { model.files.delete() }
                 }
             }
@@ -196,7 +206,7 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
     }
 
     carry?.let { move ->
-        FolderPicker(if (move) "Move to" else "Copy to", folder.path, look = { model.tools.browse(it) }, onDismiss = { carry = null }) { into ->
+        FolderPicker(if (move) "Move to" else "Copy to", folder.path, look = { model.tools.browse(it) }, make = model.tools::makeFolder, onDismiss = { carry = null }) { into ->
             carry = null; model.files.carry(into, move)
         }
     }
@@ -205,7 +215,7 @@ fun BrowseScreen(model: AppViewModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Named(title: String, was: String, yes: String, onDismiss: () -> Unit, onYes: (String) -> Unit) {
+internal fun Named(title: String, was: String, yes: String, onDismiss: () -> Unit, onYes: (String) -> Unit) {
     var name by remember { mutableStateOf(was) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
         text = { TextBox(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true) },
