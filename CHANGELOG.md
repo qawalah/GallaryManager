@@ -3,7 +3,7 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
-## 4.8.0 and Android 3.11.0 - 2027-01-02
+## 4.8.0 and Android 3.12.0 - 2027-01-02
 
 ### Added
 
