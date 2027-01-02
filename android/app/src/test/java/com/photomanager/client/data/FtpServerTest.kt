@@ -24,6 +24,7 @@ class FtpServerTest {
     private val known = HashMap<Pair<String, String>, File>()
     private val twice = CopyOnWriteArrayList<File>()
     private val lost = CopyOnWriteArrayList<String>()
+    private val told = CopyOnWriteArrayList<String>()
 
     @Before fun open() {
         inbox = tmp.newFolder("Inbox")
@@ -35,7 +36,9 @@ class FtpServerTest {
             // Writing it down takes a moment, and the camera is answered after it.
             override fun arrived(file: File, sha: String, size: Long) = Thread.sleep(150)
             override fun received(file: File) { got += file }
-            override fun failed(name: String, why: String) { lost += name }
+            override fun failed(name: String, why: String) { lost += name; told += "failed $name, $why" }
+            override fun began(name: String) { told += "began $name" }
+            override fun came(name: String) { told += "came $name" }
             override fun already(name: String, sha: String, size: Long) = known[name to sha]
             override fun again(file: File) { twice += file }
         }, folders = folders)
@@ -186,6 +189,22 @@ class FtpServerTest {
         assertEquals(listOf("DSC2.JPG"), lost.toList())
         assertTrue(got.isEmpty())
         assertEquals("still signed in, and can send it again", 226, c.store("DSC2.JPG", ByteArray(10)))
+    }
+
+    /** By the camera's own name for it, told before the camera has its answer: the list of what is missing goes by this. */
+    @Test fun whatBeganEndsInCameOrFailed() = Camera().use { c ->
+        c.store("DSC1.JPG", byteArrayOf(1)); assertEquals(listOf("began DSC1.JPG", "came DSC1.JPG"), told.toList()); told.clear()
+        c.store("/101/DSC1.JPG", byteArrayOf(2))
+        assertEquals("kept as DSC1_1, and still DSC1 to the camera", listOf("began DSC1.JPG", "came DSC1.JPG"), told.toList()); told.clear()
+        known["DSC1.JPG" to Backup.fingerprint(byteArrayOf(3).inputStream())] = File(inbox, "DSC1.JPG")
+        c.store("DSC1.JPG", byteArrayOf(3)); assertEquals("here already", "came DSC1.JPG", told.last()); told.clear()
+        c.cut("DSC2.JPG", ByteArray(100_000))
+        assertEquals(listOf("began DSC2.JPG", "failed DSC2.JPG, the connection was lost"), told.toList()); told.clear()
+        c.store("DSC3.JPG", ByteArray(0)); assertEquals("failed DSC3.JPG, nothing of it came", told.last()); told.clear()
+        assertEquals(150, c.say("STOR DSC4.JPG")); assertEquals(425, c.answered())
+        assertEquals(listOf("failed DSC4.JPG, the connection did not open"), told.toList()); told.clear()
+        c.store("T.TMP", byteArrayOf(4)); c.say("RNFR T.TMP"); c.say("RNTO DSC5.JPG")
+        assertEquals("came DSC5.JPG", told.last())
     }
 
     @Test fun nothingLeavesTheInboxOrThePhone() = Camera().use { c ->

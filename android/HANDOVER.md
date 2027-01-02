@@ -60,9 +60,9 @@ NAS) and is **not** in this repo.
 |---|---|
 | Name on the phone | **Gallery Manager** since 1.3.1 (owner, 2026-12-22; was Photo Manager). The `applicationId`, code names and the APK's file name keep the old one: the first would make it a different app, and Obtainium may match the last |
 | `applicationId` | `com.photomanager.client` (also the namespace) |
-| `versionCode` | `420` |
-| `versionName` | `3.12.0` |
-| APK name | `PhotoManager-3.12.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.12.0.apk` |
+| `versionCode` | `430` |
+| `versionName` | `3.13.0` |
+| APK name | `PhotoManager-3.13.0-debug.apk` locally (`base.archivesName` in `app/build.gradle.kts`); releases are `PhotoManager-3.13.0.apk` |
 | Signing | **Since onboarding (2026-12-22): release APKs are signed in CI with the DevStore key** (see `CLAUDE.md`); debug builds stay debug-signed. Before that: **no release key of its own.** Every build so far is debug-signed. The 1.0.1–1.3.0 builds Abu installed used one debug key; this rebuild used another, so it will **not install over** what is on his phone — uninstall first (nothing is lost: marks live on the server; only the saved server list and password go). A proper key from DevStore fixes this for good. |
 | minSdk / targetSdk / compileSdk | 26 / 35 / 35 |
 
@@ -72,7 +72,7 @@ NAS) and is **not** in this repo.
   with JDK 21). Versions are pinned in `gradle/libs.versions.toml` on purpose;
   upgrade as its own step.
 - `./gradlew assembleDebug testDebugUnitTest lintDebug` — all three pass:
-  **213 unit tests, 0 failures; lint 0 errors**.
+  **225 unit tests, 0 failures; lint 0 errors**.
 - Needs `local.properties` with `sdk.dir` (not committed).
 - **Python 3.13** has to be on the building machine: Chaquopy 17.2 compiles
   `app/` and `core/` with it. The APK is about 43 MB, arm64 only (`-Pemulator`
@@ -95,7 +95,7 @@ NAS) and is **not** in this repo.
   Backups are off (`allowBackup=false`, data-extraction rules exclude it).
 - The same DataStore holds `transfer.v1` (backup and camera settings, the FTP
   password among them). `filesDir/sent.jsonl` is the record of what each server
-  confirmed (a line with `gone` is a photo removed from the phone since), `filesDir/track.tsv` where the phone was (a year; copies of the days asked for leave it, and with Send them to the server on all that is written from that day),
+  confirmed (a line with `gone` is a photo removed from the phone since), `filesDir/camera.jsonl` what came over FTP and what did not, by name, `filesDir/track.tsv` where the phone was (a year; copies of the days asked for leave it, and with Send them to the server on all that is written from that day),
   `filesDir/library/` the settings and index of "This phone".
 - `SharedPreferences` `app` (`data/AppPrefs.kt`): look, opening page, photo size, what
   Home shows and in what order, which of its sections are open. Apart from the DataStore because it is read before the
@@ -193,6 +193,13 @@ as backed up, so culled photos do not come back. Nothing is ever written to a ca
 **The app's folder wins over the camera's** (owner, 2026-12-24, since 3.8.0). `FtpServer` lets a camera make and enter any
 folder and remembers what it sent by that path, and every photo goes into the load's folder. Two folders with one
 file name give `DSC1` and `DSC1_1`. "Keep the camera's folders" (`cameraFolders`) makes them inside the load as before.
+
+**What did not come over FTP is two lists, never one** (owner, 2027-01-02, since 3.13.0; `data/Missing.kt`, `Roll`).
+*Did not all arrive* is known: a file began and was cut off, or the app was ended meanwhile. It stays until the file
+comes, a look at the card finds it on the server, or a person clears it. *Possibly missing* is a guess from numbers
+left out between two that came, in the last 30 days and at most 999 apart, and the page must always say so. Any file with
+the number fills the gap, so a RAW missing beside its JPEG is listed only when its sending was seen to fail. FTP
+cannot ask the camera what it has. Names are the camera's own, not the `DSC1_1` a photo may be kept as.
 
 The camera's hotspot (`phone/Hotspot.kt`, since 3.7.0) is a Wi-Fi Direct group with this phone as its owner, **not the
 phone's own hotspot**: no app may start that one, and Android gives it a random address after a restart. A group's

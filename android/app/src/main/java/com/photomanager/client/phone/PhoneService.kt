@@ -22,6 +22,7 @@ import com.photomanager.client.data.Every
 import com.photomanager.client.data.FtpServer
 import com.photomanager.client.data.Loads
 import com.photomanager.client.data.Placing
+import com.photomanager.client.data.Roll
 import com.photomanager.client.data.Tools
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,13 +103,15 @@ class PhoneService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
 
+    private fun lost() = roll(this).now.value.failed.size.let { if (it > 0) ", $it did not all arrive" else "" }
+
     private fun show() {
         val r = state.value
         val n: Notification = if (ftp != null || r.on)
             // Android has no sign of its own for this hotspot, so this is it.
             Notices.quiet(this, if (r.hotspot?.address.isNullOrEmpty()) "Ready for the camera" else "Hotspot on, ready for the camera",
                 r.hotspot?.error.orEmpty().ifBlank { r.doing.ifBlank { r.now.ifBlank {
-                    "${r.count} received  ·  ${r.addresses.firstOrNull() ?: "no Wi-Fi"}" } } },
+                    "${r.count} received" + lost() + "  ·  ${r.addresses.firstOrNull() ?: "no Wi-Fi"}" } } },
                 action = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_notice), "Stop",
                     PendingIntent.getService(this, 1, Intent(this, PhoneService::class.java).setAction(STOP),
                                              PendingIntent.FLAG_IMMUTABLE)).build())
@@ -185,11 +188,14 @@ class PhoneService : Service() {
     private inner class Ears : FtpServer.Events {
         override fun connected(who: String) = _state.update { it.copy(cameras = it.cameras + 1, error = "") }
         override fun left(who: String) = _state.update { it.copy(cameras = (it.cameras - 1).coerceAtLeast(0)) }
+        override fun began(name: String) = roll(this@PhoneService).began(name)
+        override fun came(name: String) = roll(this@PhoneService).came(name)
         override fun receiving(name: String, bytes: Long) {
             if (state.value.now != name) { settle?.cancel(); _state.update { it.copy(now = name) }; show() }
         }
         override fun failed(name: String, why: String) {
-            _state.update { it.copy(now = "", error = "$name did not all arrive ($why). The camera can send it again.") }
+            roll(this@PhoneService).failed(name, why)
+            _state.update { it.copy(now = "") }; show()
             if (arrived.isNotEmpty()) after()
         }
         override fun arrived(file: File, sha: String, size: Long) =
@@ -344,6 +350,12 @@ class PhoneService : Service() {
 
         private val _state = MutableStateFlow(Receiving())
         val state: StateFlow<Receiving> = _state.asStateFlow()
+
+        private var names: Roll? = null
+
+        /** What came and what did not. One for the whole app: two would each miss what the other wrote. */
+        @Synchronized fun roll(context: Context): Roll =
+            names ?: Roll(File(context.applicationContext.filesDir, "camera.jsonl")).also { names = it }
 
         private fun go(context: Context, action: String) = context.startForegroundService(
             Intent(context, PhoneService::class.java).setAction(action))
