@@ -89,7 +89,7 @@ function startPickFolder(i){
 function startKeepFolders(){
   const folders = {};
   for (const f of START.beside) folders[f.key] = document.getElementById("startf-" + f.key).value.trim();
-  return startSave("folders", {folders});
+  return startSave("folders", {beside: folders});
 }
 
 function startPassword(){

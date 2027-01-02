@@ -262,8 +262,8 @@ def save(body: dict, refuse=None) -> str:
         if not library:
             return "Choose a folder first."
         return _through("setup", {"library": library}, refuse)
-    if "folders" in body:
-        return _keep_beside(body.get("folders"), refuse)
+    if "beside" in body:
+        return _keep_beside(body.get("beside"), refuse)
     if "server_name" in body:
         # Straight to the settings: Setup reads a blank box as "leave it", and
         # here an emptied name means the machine's own name again.

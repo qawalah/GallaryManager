@@ -206,9 +206,9 @@ class TheRoute(Trees):
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
 
-    def ask(self, **body):
+    def ask(self, route="/api/sync", **body):
         r = urllib.request.Request(
-            f"http://127.0.0.1:{self.srv.server_port}/api/sync",
+            f"http://127.0.0.1:{self.srv.server_port}{route}",
             data=json.dumps(body).encode() if body else None,
             headers={"Content-Type": "application/json"})
         try:
@@ -231,6 +231,14 @@ class TheRoute(Trees):
         self.assertEqual(self.ask(do="want", id="nobody")[0], 409)
         self.assertEqual(self.ask(do="list", id="tab", tree="library")[0], 409)
         self.assertEqual(self.ask(do="dance")[0], 400)
+
+    def test_get_started_sends_the_folders_by_the_same_road(self):
+        # "folders" has to be a list in any request, so the page's own answer was refused.
+        S.save({"previews": "", "develop": ""})
+        offer = {f["key"]: f["path"] for f in self.ask("/api/start")[1]["beside"]}
+        code, got = self.ask("/api/start", beside=dict(offer, previews=self.at["previews"]))
+        self.assertEqual(code, 200, got)
+        self.assertEqual(S.load()["previews"], self.at["previews"])
 
     def test_a_phone_learns_that_this_server_can(self):
         self.assertIn("sync", identity.CAN)
@@ -269,7 +277,7 @@ class TheFirstDay(Trees):
         self.assertEqual(offer["arrivals"], self.at["arrivals"])
         self.assertEqual(offer["inbox"], self.at["inbox"])
         self.assertEqual(offer["previews"], self.at["previews"])
-        self.assertEqual(start.save({"folders": offer}), "")
+        self.assertEqual(start.save({"beside": offer}), "")
         self.assertEqual(S.load()["develop"], self.at["develop"])
         self.assertTrue(os.path.isdir(self.at["arrivals"]))
         self.assertTrue(all(f["chosen"] for f in start.beside(self.at["library"], [self.dir])))
@@ -278,14 +286,14 @@ class TheFirstDay(Trees):
         offer = self.offered()
         offer["arrivals"] = os.path.join(self.dir, "Camera")
         offer["video"] = ""
-        self.assertEqual(start.save({"folders": offer}), "")
+        self.assertEqual(start.save({"beside": offer}), "")
         self.assertEqual(S.load()["arrivals"], offer["arrivals"])
         self.assertEqual(S.load()["video"], "")
 
     def test_two_the_same_are_refused_and_nothing_is_saved(self):
         offer = self.offered()
         offer["develop"] = offer["previews"]
-        self.assertIn("same folder", start.save({"folders": offer}))
+        self.assertIn("same folder", start.save({"beside": offer}))
         self.assertEqual(S.load()["previews"], "")
 
     def test_nothing_is_offered_where_nothing_may_be_made(self):
@@ -296,7 +304,7 @@ class TheFirstDay(Trees):
         S.save({"inbox": self.at["inbox"]})
         offer = self.offered()
         self.assertEqual(offer["arrivals"], self.at["inbox"])
-        self.assertEqual(start.save({"folders": offer}), "")
+        self.assertEqual(start.save({"beside": offer}), "")
         self.assertEqual(S.arrivals(), self.at["inbox"])
 
 
