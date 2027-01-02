@@ -345,3 +345,6 @@ network** by that name, so renaming that button means changing `startFind` in
 10. Never print or hard-code Abu's NAS path anywhere — code, tests, docs.
 11. Versioned releases; the version goes in the APK file name. Say plainly what
     was tested and what was not.
+12. **Nothing a plan sends may be dropped** (`data/Glance.kt`). What is not on the page at once is under Details, under
+    "left alone" or in its folder, and `GlanceTest.nothingSentIsLost` holds it. The server marks no note as urgent, so
+    `Glance.isLoud` tells them by their words: a new warning in `app/tasks` worth seeing at once needs its words there.
