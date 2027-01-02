@@ -5,7 +5,7 @@ in `app/version.py`, and the page header shows it.
 
 ## Android 3.13.0 - 2027-01-02
 
-Only the Android app changes. The server stays at 4.8.0.
+Only the Android app changes. The server stays at 4.8.1.
 
 ### Added
 
@@ -19,6 +19,13 @@ Only the Android app changes. The server stays at 4.8.0.
 
 - The page named only the last photo that failed, and the next one to arrive wiped it out.
 - A photo whose connection never opened was not mentioned at all.
+
+## 4.8.1 - 2027-01-02
+
+### Fixed
+
+- **A container with a password no longer reports itself as unhealthy.** Its health check
+  asked without the password and took being asked for one as a failure.
 
 ## 4.8.0 and Android 3.12.0 - 2027-01-02
 
