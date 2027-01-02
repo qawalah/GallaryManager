@@ -39,7 +39,7 @@ from core import moves
 from core import facts
 from core import walk
 from core.exifwrite import rating_of
-from core.pairs import Claims, build_index, find_partner, why_left
+from core.pairs import Claims, build_index, find_partner, names_of, why_left
 from core.paths import (CULLED, companions, mirror_anchor, ensure_folder, mirror, preview_for,
                         relative_under, tidy_empty_folders, roots_of, under)
 from core.photo import read_capture
@@ -120,14 +120,15 @@ def plan(opts, progress=None) -> Plan:
     for path, why in found.errors:
         p.errors.append(f"could not read {path}: {why}")
 
+    facts_for = facts.reader()
     raw_index = None
     if raw_root and os.path.isdir(raw_root):
         got = walk.walk(raw_root)
         for path, why in got.errors:
             p.errors.append(f"could not read {path}: {why}")
-        raw_index = build_index(got.files, want=("raw",))
+        raw_index = build_index(got.files, want=("raw",),
+                                names=names_of(found.files), reader=facts_for)
 
-    facts_for = facts.reader()
     sets = sets_for(found.files, {"brackets": True}, p, reader=facts_for,
                     probable=include_probable)
     p.columns = ["File", "Set", "Kept instead", "Why that one", "Rating",

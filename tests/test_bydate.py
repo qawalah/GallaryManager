@@ -74,6 +74,85 @@ class Messy(unittest.TestCase):
         return sorted(os.path.relpath(f, root) for f in walk.walk(root).files)
 
 
+class SortingAFewPhotosDoesNotReadTheLibrary(Messy):
+    """205 new photos took over an hour to list: every RAW file in the RAW tree
+    was opened, every time, and the page could only say that it was working."""
+
+    def setUp(self):
+        super().setUp()
+        self.inbox = os.path.join(self.lib, "Inbox", "2027-01-01 23.56")
+        os.makedirs(self.inbox)
+        for n in range(4):
+            self.put(self.inbox, f"DSC0000{n}.JPG")
+            self.put(self.inbox, f"DSC0000{n}.RW2")
+        for n in range(30):
+            self.put(os.path.join(self.raw, "2021", "05"), f"OLD{n:05}.RW2")
+            self.put(os.path.join(self.lib, "2021", "05"), f"OLD{n:05}.JPG")
+
+    def put(self, folder, name):
+        os.makedirs(folder, exist_ok=True)
+        shutil.copy(os.path.join(FIX, "plain.jpg"), os.path.join(folder, name))
+
+    def look(self, progress=None, **over):
+        """The list, and every photo that was opened to make it."""
+        from core import facts, pairs
+        opened, real = [], facts.read_capture
+        facts.read_capture = pairs.read_capture = (
+            lambda p: opened.append(os.path.basename(p)) or real(p))
+        try:
+            p = R.get("bydate").make_plan(
+                {"folder": self.inbox, "shape": "year_month", **over}, progress)
+        finally:
+            facts.read_capture = pairs.read_capture = real
+        self.assertFalse(p.blocked, p.blocked)
+        return p, opened
+
+    def test_only_the_photos_being_sorted_are_opened(self):
+        p, opened = self.look()
+        self.assertEqual(len(p.rows), 8)
+        self.assertEqual(sorted(opened), [f"DSC0000{n}.JPG" for n in range(4)])
+
+    def test_a_raw_in_the_tree_with_the_same_name_is_still_found(self):
+        os.remove(os.path.join(self.inbox, "DSC00002.RW2"))
+        self.put(os.path.join(self.raw, "elsewhere"), "dsc00002.RW2")
+        p, opened = self.look()
+        self.assertIn("dsc00002.RW2", opened)
+        row = [r for r in p.rows if r.name == "dsc00002.RW2"][0]
+        self.assertEqual(os.path.relpath(row.target, self.raw), os.path.join(
+            "Inbox", "2027-01-01 23.56", "2022", "07", "dsc00002.RW2"))
+
+    def test_a_second_look_opens_nothing_and_says_the_same(self):
+        first, _ = self.look()
+        again, opened = self.look()
+        self.assertEqual(opened, [])
+        self.assertEqual([(r.name, r.target) for r in again.rows],
+                         [(r.name, r.target) for r in first.rows])
+
+    def test_a_photo_changed_since_is_read_again(self):
+        self.look()
+        shutil.copy(os.path.join(FIX, "rated.jpg"),
+                    os.path.join(self.inbox, "DSC00001.JPG"))
+        self.assertEqual(self.look()[1], ["DSC00001.JPG"])
+
+    def test_it_says_where_it_is_from_the_first_folder_on(self):
+        self.put(os.path.join(self.raw, "elsewhere"), "DSC00002.RW2")
+        said = []
+        self.look(lambda i, n, name, status="OK": said.append((i, n, name)))
+        self.assertEqual(said[0], (0, 0, "Listing 2027-01-01 23.56"))
+        self.assertIn("Listing Photos Raw", [x[2] for x in said])
+        counted = [x for x in said if x[1]]
+        self.assertEqual([x[0] for x in counted], sorted(x[0] for x in counted))
+        self.assertEqual({x[1] for x in counted}, {9})     # 8 here, 1 in the tree
+        self.assertEqual(counted[-1][0], 9)
+
+    def test_stop_is_heard_while_the_folders_are_listed(self):
+        def stop(i, n, name, status="OK"):
+            if name == "Listing Photos Raw":
+                raise R.Stopped()
+        with self.assertRaises(R.Stopped):
+            self.look(stop)
+
+
 class FinishedExportsTravelWithTheirOriginal(Messy):
     """Restructure a library and the finished exports were left behind.
 

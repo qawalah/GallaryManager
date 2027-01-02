@@ -3,6 +3,17 @@
 What changed in each release, newest first. The release number is `RELEASE`
 in `app/version.py`, and the page header shows it.
 
+## 4.9.1 - 2027-01-02
+
+### Fixed
+
+- **Sort into folders no longer takes an hour over a few new photos.** It opened every RAW
+  file in the RAW tree, every time, to find the ones that belong to the photos being sorted.
+  It now opens only those with the same name, and remembers what it read.
+- It says which folder it is listing and how many files are left, and Stop works from the start.
+- Find blurry, Find brackets, Thin brackets and Fix the clock look for RAW files in the same
+  quicker way.
+
 ## 4.9.0 and Android 3.14.0 - 2027-01-02
 
 ### Added

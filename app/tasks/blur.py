@@ -38,7 +38,7 @@ import statistics
 from app.registry import Choice, Flag, Folder, Number, Option, Plan, Result, Row, Task, register
 from core import moves
 from core import facts, tagwrite, walk
-from core.pairs import Claims, build_index, find_partner, why_left
+from core.pairs import Claims, build_index, find_partner, names_of, why_left
 from core.paths import CULLED, companions, preview_for, under
 from core.photo import kind
 
@@ -155,7 +155,8 @@ def plan(opts, progress=None) -> Plan:
     raw_index = None
     if action == "aside" and raw_root and os.path.isdir(raw_root):
         got = walk.walk(raw_root)
-        raw_index = build_index(got.files, want=("raw",), reader=reader)
+        raw_index = build_index(got.files, want=("raw",),
+                                names=names_of(photos), reader=reader)
         claims = Claims(found.files if scan == library
                         else walk.walk(library).files, raw_index, reader.capture)
 
